@@ -2,5 +2,9 @@ if git diff --cached --name-only | grep -qE '\.(env|pem|key)$'; then
   echo "❌ Blocked: attempting to commit secrets"
   exit 1
 fi
+if bash build/doc-only.sh --staged; then
+  echo "Doc-only commit: skipping lint-staged and lint:boundaries"
+  exit 0
+fi
 bun x lint-staged --concurrent false --relative
 bun run lint:boundaries

@@ -6,6 +6,11 @@
   `bun run env:check`, `bun test` and `bun run build` run in the `ci`
   workflow. Pre-commit runs lint-staged on the staged files and
   `lint:boundaries`; pre-push runs typecheck and the tests.
+- `build/doc-only.sh` is the one doc-only classifier. When every changed
+  path is on its allowlist, pre-commit keeps only the secret-filename guard,
+  pre-push skips typecheck and tests, and `ci` skips everything after the
+  classify step but still passes. Anything off the allowlist, `docs/perf/`
+  included, runs the full checks.
 - `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig*.json` are the source of
   truth for formatting, lint and type rules.
 - The Review section is the Standard's fixed text. The ruleset it describes
