@@ -10,22 +10,6 @@ afterEach(() => {
 
 const prompt = '<job><jobTitle>Software Developer</jobTitle></job>';
 
-describe('createSummaries', () => {
-  test('returns schema-shaped output with an injected language model', async () => {
-    const summaries = [
-      {
-        title: 'Software Developer',
-        text: 'Builds reliable web applications with measurable results.',
-      },
-    ];
-    const model = createMockJsonModel({ summaries });
-
-    const result = await createSummaries(prompt, model);
-
-    expect(result).toEqual(summaries);
-  });
-});
-
 const sectionGenerators = [
   ['createSummaries', createSummaries, { summaries: [] }, 6000],
   ['createSkills', createSkills, { expertRecommended: [], other: [] }, 3000],

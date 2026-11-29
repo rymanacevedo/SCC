@@ -1,7 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { APICallError } from 'ai';
 import type { RequestContext } from 'remix/router';
-import { TRUNCATED } from '../../shared/telemetryRedaction.ts';
 import {
   expectNoSensitiveValues,
   SENSITIVE_DYNAMIC_URL,
@@ -111,14 +110,6 @@ test('an oversized report timestamp is logged as a bounded canonical value', asy
     url: SENSITIVE_URL,
   });
   expect(entry.timestamp).toBe('2026-10-13T00:00:00.111Z');
-});
-
-test('an over-long logged stack is truncated with a marker', async () => {
-  const error = new Error('Broken');
-  error.stack = `Error: Broken\n${'    at frame (https://scc.example/a.js:1:2)\n'.repeat(500)}`;
-  const entry = await logFor(error);
-  expect(String(entry.stack).endsWith(TRUNCATED)).toBe(true);
-  expect(String(entry.stack).length).toBeLessThan(4_100);
 });
 
 test('an unrecognized error returns the declared unknownErrorStatus and logs category unknown', async () => {

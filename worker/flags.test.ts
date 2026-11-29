@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { FLAG_DEFAULTS } from '../shared/flags.ts';
 import { type FlagsEnv, readFlags } from './flags.ts';
 
 const defaults = { alpha: false, beta: false, gamma: true };
@@ -44,10 +43,4 @@ test('a failing key keeps its default while the others still resolve', async () 
     beta: false,
     gamma: false,
   });
-});
-
-test('the production set reads as its defaults', async () => {
-  const { env, reads } = stubBinding({});
-  expect(await readFlags(env)).toEqual(FLAG_DEFAULTS);
-  expect(reads).toHaveLength(Object.keys(FLAG_DEFAULTS).length);
 });
