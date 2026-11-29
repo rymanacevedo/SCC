@@ -16,9 +16,12 @@
   reverts still forces the full checks. `ci` judges only the net diff of
   `BASE...HEAD`, because it checks the PR head.
 - The classifier never judges its own edit. Pre-commit runs the copy
-  committed at `HEAD`, pre-push the copy at `<remote>/HEAD`, and `ci` the
-  copy at the PR base SHA. Where that copy is missing, as on a first
-  commit, the full checks run.
+  committed at `HEAD` and `ci` the copy at the PR base SHA. Pre-push runs
+  the copy committed at `HEAD` only when its blob matches
+  `<remote>/HEAD:build/doc-only.sh`, and never runs code from a remote
+  ref. Each copy must be a non-empty regular file. Where that copy is
+  missing, mismatched, empty or a symlink, as on a first commit, the full
+  checks run.
 - A new-branch push is judged from its merge-base with `origin/HEAD`, so
   run `git remote set-head origin -a` once if it is unset. Without it the
   push runs the full checks.

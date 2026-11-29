@@ -2,7 +2,8 @@ if git diff --cached --name-only | grep -qE '\.(env|pem|key)$'; then
   echo "❌ Blocked: attempting to commit secrets"
   exit 1
 fi
-if classifier=$(git show HEAD:build/doc-only.sh 2>/dev/null) &&
+. .husky/classifier.sh
+if load_classifier HEAD &&
   bash -c "$classifier" doc-only.sh --staged; then
   echo "Doc-only commit: skipping lint-staged and lint:boundaries"
   exit 0

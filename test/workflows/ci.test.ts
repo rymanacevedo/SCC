@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   commit,
@@ -61,14 +61,18 @@ describe('ci workflow contract', () => {
     }
   });
 
-  test('fetches history, then classifies with the base copy of the classifier', () => {
+  test('fetches history, then classifies with a regular, non-empty base copy of the classifier', () => {
     const checkout = steps[0];
     expect(checkout.uses).toStartWith('actions/checkout@');
     expect(checkout.with?.['fetch-depth']).toBe(0);
     expect(steps[1]?.id).toBe('classify');
     expect(classifyStep?.run).toContain(
+      'git ls-tree "$BASE_SHA" -- build/doc-only.sh',
+    );
+    expect(classifyStep?.run).toContain(
       'git show "$BASE_SHA:build/doc-only.sh"',
     );
+    expect(classifyStep?.run).toContain('[ -n "$classifier" ]');
     expect(classifyStep?.run).toContain('--range "$BASE_SHA...$HEAD_SHA"');
     expect(classifyStep?.run).not.toContain('bash build/doc-only.sh');
     expect(classifyStep?.env).toEqual({
@@ -142,6 +146,29 @@ describe('ci classify step', () => {
     git(dir, 'checkout', '-q', '-b', 'feature');
     const head = commit(dir, 'docs/adr/0003-x.md');
     write(dir, 'build/doc-only.sh', readFileSync(classifier, 'utf8'));
+    expect(docOnly(dir, base, head)).toBe('doc_only=false');
+  });
+
+  test.each([
+    ['an empty', (dir: string) => write(dir, 'build/doc-only.sh', '')],
+    [
+      'a symlinked',
+      (dir: string) => {
+        rmSync(join(dir, 'build/doc-only.sh'));
+        symlinkSync('true', join(dir, 'build/doc-only.sh'));
+      },
+    ],
+  ])('%s classifier at the base runs the heavy steps', (_, replace) => {
+    const dir = createRepo('ci-', {
+      copied: ['build/doc-only.sh'],
+      files: ['README.md'],
+    });
+    replace(dir);
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '--amend', '--no-edit');
+    const base = git(dir, 'rev-parse', 'HEAD');
+    git(dir, 'checkout', '-q', '-b', 'feature');
+    const head = commit(dir, 'docs/adr/0003-x.md');
     expect(docOnly(dir, base, head)).toBe('doc_only=false');
   });
 

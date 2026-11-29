@@ -1,5 +1,9 @@
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-if classifier=$(git show "refs/remotes/$1/HEAD:build/doc-only.sh" 2>/dev/null) &&
+. .husky/classifier.sh
+if git remote | grep -qxF -- "$1" &&
+  trusted=$(git rev-parse -q --verify "refs/remotes/$1/HEAD:build/doc-only.sh") &&
+  [ "$(git rev-parse -q --verify HEAD:build/doc-only.sh)" = "$trusted" ] &&
+  load_classifier HEAD &&
   bash -c "$classifier" doc-only.sh --push "$1"; then
   echo "Doc-only push: skipping typecheck and tests"
   exit 0

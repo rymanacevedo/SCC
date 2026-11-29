@@ -56,7 +56,7 @@ is_endpoint() {
 }
 
 range_paths() {
-  local separator from to
+  local separator from to bases
   case "$1" in
     *...*) separator=... ;;
     *..*) separator=.. ;;
@@ -65,7 +65,13 @@ range_paths() {
   from=${1%%"$separator"*}
   to=${1#*"$separator"}
   is_endpoint "$from" && is_endpoint "$to" || return 1
-  changed_paths "$from$separator$to"
+  [ "$separator" = .. ] && {
+    changed_paths "$from" "$to"
+    return
+  }
+  bases=$(git merge-base --all "$from" "$to") || return 1
+  is_sha "$bases" || return 1
+  changed_paths "$bases" "$to"
 }
 
 is_sha() {

@@ -224,6 +224,28 @@ describe('revision range', () => {
     expect(classify(dir, ['--range', 'main...HEAD'])).toBe(0);
   });
 
+  test('a three-dot range with two merge-bases is not doc-only', () => {
+    const dir = repo();
+    const root = git(dir, 'rev-parse', 'HEAD');
+    const left = commit(dir, 'app/left.ts');
+    git(dir, 'checkout', '-q', '-b', 'right', root);
+    const right = commit(dir, 'app/right.ts');
+    git(dir, 'checkout', '-q', 'main');
+    git(dir, 'merge', '-q', '--no-edit', right);
+    const reverts = [
+      [left, right],
+      [right, left],
+    ].map(([kept, dropped], index) => {
+      git(dir, 'checkout', '-q', '-b', `revert-${index}`, kept);
+      git(dir, 'merge', '-q', '--no-edit', '-s', 'ours', dropped);
+      return commit(dir, 'NOTES.md');
+    });
+    for (const head of reverts) {
+      expect(git(dir, 'merge-base', '--all', 'main', head).split('\n')).toHaveLength(2);
+      expect(classify(dir, ['--range', `main...${head}`])).not.toBe(0);
+    }
+  });
+
   test('an unresolvable range is not doc-only', () => {
     const dir = branch(['NOTES.md']);
     const missing = 'f'.repeat(40);

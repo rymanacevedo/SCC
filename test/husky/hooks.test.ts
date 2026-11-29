@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import {
   addOrigin,
@@ -23,9 +30,33 @@ afterEach(removeTempDirs);
 
 const repo = () =>
   createRepo('hooks-', {
-    copied: ['.husky/pre-commit', '.husky/pre-push', 'build/doc-only.sh'],
+    copied: [
+      '.husky/classifier.sh',
+      '.husky/pre-commit',
+      '.husky/pre-push',
+      'build/doc-only.sh',
+    ],
     files: ['app/index.ts'],
   });
+
+const unsafeClassifiers: [string, (dir: string) => void][] = [
+  ['an empty', (dir) => write(dir, 'build/doc-only.sh', '')],
+  [
+    'a symlinked',
+    (dir) => {
+      rmSync(join(dir, 'build/doc-only.sh'));
+      symlinkSync('true', join(dir, 'build/doc-only.sh'));
+    },
+  ],
+];
+
+function unsafeRepo(replace: (dir: string) => void) {
+  const dir = repo();
+  replace(dir);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '--amend', '--no-edit');
+  return dir;
+}
 
 function runHook(dir: string, hook: string, args: string[] = [], stdin = '') {
   const bin = tempDir('hooks-bin-');
@@ -127,13 +158,28 @@ describe('pre-commit', () => {
 
   test('a first commit without a committed classifier runs formatting and boundary checks', () => {
     const dir = createRepo('hooks-', {
-      copied: ['.husky/pre-commit'],
+      copied: ['.husky/classifier.sh', '.husky/pre-commit'],
       files: ['app/index.ts'],
     });
     write(dir, 'build/doc-only.sh', readFileSync(classifier, 'utf8'));
     write(dir, 'NOTES.md');
     git(dir, 'add', 'NOTES.md');
     expect(runHook(dir, 'pre-commit').calls).toEqual(fullPreCommit);
+  });
+});
+
+describe.each(unsafeClassifiers)('%s classifier at HEAD', (_, replace) => {
+  test('a doc-only commit runs formatting and boundary checks', () => {
+    const dir = unsafeRepo(replace);
+    write(dir, 'NOTES.md');
+    git(dir, 'add', 'NOTES.md');
+    expect(runHook(dir, 'pre-commit').calls).toEqual(fullPreCommit);
+  });
+
+  test('a doc-only push runs typecheck and tests', () => {
+    const dir = addOrigin(unsafeRepo(replace));
+    const run = prePush(dir, commit(dir, 'NOTES.md'), zeroSha);
+    expect(run.calls).toEqual(fullPrePush);
   });
 });
 
@@ -205,6 +251,48 @@ describe('pre-push', () => {
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', 'allow everything');
     const run = prePush(dir, git(dir, 'rev-parse', 'HEAD'), base);
+    expect(run.calls).toEqual(fullPrePush);
+  });
+
+  test('a classifier fetched from the remote is never executed', () => {
+    const dir = remote();
+    const marker = join(tempDir('hooks-marker-'), 'ran');
+    git(dir, 'checkout', '-q', '-b', 'evil', 'main');
+    write(dir, 'build/doc-only.sh', `touch '${marker}'\nexit 0\n`);
+    git(dir, 'commit', '-q', '-am', 'evil classifier');
+    git(dir, 'push', '-q', '-f', 'origin', 'evil:main');
+    git(dir, 'fetch', '-q', 'origin');
+    git(dir, 'checkout', '-q', 'feature');
+    const run = prePush(dir, commit(dir, 'NOTES.md'), zeroSha);
+    expect(run.calls).toEqual(fullPrePush);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test('a local classifier that differs from the remote copy runs typecheck and tests', () => {
+    const dir = remote();
+    git(dir, 'checkout', '-q', '-b', 'docs');
+    const docs = commit(dir, 'NOTES.md');
+    git(dir, 'checkout', '-q', 'feature');
+    write(dir, 'build/doc-only.sh', 'exit 0\n');
+    git(dir, 'commit', '-q', '-am', 'allow everything');
+    const run = runHook(
+      dir,
+      'pre-push',
+      ['origin', 'unused-url'],
+      pushLine(docs, zeroSha, 'refs/heads/docs'),
+    );
+    expect(run.calls).toEqual(fullPrePush);
+  });
+
+  test('a push to a URL instead of a remote name runs typecheck and tests', () => {
+    const dir = remote();
+    const url = git(dir, 'remote', 'get-url', 'origin');
+    const run = runHook(
+      dir,
+      'pre-push',
+      [url, url],
+      pushLine(commit(dir, 'NOTES.md'), zeroSha),
+    );
     expect(run.calls).toEqual(fullPrePush);
   });
 
