@@ -29,22 +29,66 @@ is_doc() {
   esac
 }
 
+is_clean_path() {
+  case "/$1/" in
+    *//* | */./* | */../*) return 1 ;;
+  esac
+}
+
 is_doc_only() {
   local path count=0
   while IFS= read -r -d '' path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     count=$((count + 1))
-    is_doc "$path" || return 1
+    is_clean_path "$path" && is_doc "$path" || return 1
   done
   [ "$count" -gt 0 ]
 }
 
+is_regular_mode() {
+  [ "$1" = 100644 ] || [ "$1" = 100755 ]
+}
+
+is_object_id() {
+  case "$1" in
+    '' | *[!0-9a-f]*) return 1 ;;
+  esac
+}
+
+is_regular_record() {
+  local old new old_id new_id status extra
+  case "$1" in
+    :*) ;;
+    *) return 1 ;;
+  esac
+  read -r old new old_id new_id status extra <<<"${1#:}" || return 1
+  [ -z "$extra" ] && is_object_id "$old_id" && is_object_id "$new_id" ||
+    return 1
+  case "$status" in
+    A) [ "$old" = 000000 ] && is_regular_mode "$new" ;;
+    D) is_regular_mode "$old" && [ "$new" = 000000 ] ;;
+    M) is_regular_mode "$old" && is_regular_mode "$new" ;;
+    *) return 1 ;;
+  esac
+}
+
+record_paths() {
+  local record path
+  while IFS= read -r -d '' record; do
+    IFS= read -r -d '' path && is_regular_record "$record" || return 1
+    printf '%s\0' "$path"
+  done
+  [ -z "$record" ]
+}
+
 changed_paths() {
-  git diff --name-only --no-renames -z "$@" --
+  git diff --raw --no-renames -z --ignore-submodules=none "$@" -- |
+    record_paths
 }
 
 commit_paths() {
-  git log -m --format= --name-only --no-renames -z "$1..$2" -- || return 1
+  git log --raw -m --no-renames -z --ignore-submodules=none --format= \
+    "$1..$2" -- | record_paths || return 1
   changed_paths "$1" "$2"
 }
 

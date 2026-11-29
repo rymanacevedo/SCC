@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -158,6 +159,19 @@ describe('allowlist', () => {
       0,
     );
     expect(classify(tmpdir(), ['--paths'], 'README.md')).toBe(0);
+  });
+
+  test.each([
+    'docs/../src/x.md',
+    'docs/./x.md',
+    './README.md',
+    '../README.md',
+    'docs/..',
+    '/README.md',
+    '//README.md',
+    'docs//x.md',
+  ])('a path with an unsafe segment (%s) is not doc-only', (path) => {
+    expect(classify(tmpdir(), ['--paths'], `${path}\n`)).not.toBe(0);
   });
 
   test('an empty path list is not doc-only', () => {
@@ -414,4 +428,83 @@ describe('pushed refs', () => {
     const dir = pushed();
     expect(push(dir, '')).not.toBe(0);
   });
+});
+
+describe('file modes', () => {
+  type Change = (dir: string) => void;
+
+  const gitlink = (dir: string, path: string) =>
+    git(
+      dir,
+      'update-index',
+      '--add',
+      '--cacheinfo',
+      `160000,${git(dir, 'rev-parse', 'HEAD')},${path}`,
+    );
+
+  const full: Record<string, Change> = {
+    'a symlink added at a doc path': (dir) => {
+      write(dir, 'docs/target.md');
+      symlinkSync('target.md', join(dir, 'docs/link.md'));
+      git(dir, 'add', '-A');
+    },
+    'a doc turned into a symlink': (dir) => {
+      rmSync(join(dir, 'README.md'));
+      symlinkSync('app/index.ts', join(dir, 'README.md'));
+      git(dir, 'add', '-A');
+    },
+    'a gitlink at a doc path': (dir) => gitlink(dir, 'docs/link.md'),
+    'a gitlink beside a doc edit with diff.ignoreSubmodules=all': (dir) => {
+      git(dir, 'config', 'diff.ignoreSubmodules', 'all');
+      gitlink(dir, 'vendor/lib');
+      write(dir, 'NOTES.md');
+      git(dir, 'add', 'NOTES.md');
+    },
+  };
+
+  const docOnly: Record<string, Change> = {
+    'a doc made executable': (dir) => {
+      chmodSync(join(dir, 'README.md'), 0o755);
+      git(dir, 'add', '-A');
+    },
+    'a deleted doc': (dir) => git(dir, 'rm', '-q', 'README.md'),
+  };
+
+  const commitChange = (dir: string, change: Change) => {
+    change(dir);
+    git(dir, 'commit', '-q', '-m', 'change modes');
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+
+  const modes: Record<string, (change: Change) => number | null> = {
+    staged: (change) => {
+      const dir = repo();
+      change(dir);
+      return classify(dir, ['--staged']);
+    },
+    range: (change) => {
+      const dir = repo();
+      git(dir, 'checkout', '-q', '-b', 'feature');
+      commitChange(dir, change);
+      return classify(dir, ['--range', 'main...HEAD']);
+    },
+    push: (change) => {
+      const dir = addOrigin(repo());
+      const remote = git(dir, 'rev-parse', 'HEAD');
+      const local = commitChange(dir, change);
+      return classify(dir, ['--push', 'origin'], pushLine(local, remote));
+    },
+  };
+
+  for (const [mode, run] of Object.entries(modes)) {
+    describe(mode, () => {
+      test.each(Object.keys(full))('%s is not doc-only', (name) => {
+        expect(run(full[name]!)).not.toBe(0);
+      });
+
+      test.each(Object.keys(docOnly))('%s is doc-only', (name) => {
+        expect(run(docOnly[name]!)).toBe(0);
+      });
+    });
+  }
 });
