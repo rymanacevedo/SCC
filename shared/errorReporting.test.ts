@@ -4,7 +4,6 @@ import {
   buildSanitizedTelemetryFingerprint,
   type ErrorTelemetryPayload,
   errorTelemetrySchema,
-  REPORT_FIELD_LIMITS,
   resetReportedTelemetryForTests,
   sanitizeErrorTelemetry,
   sanitizeReportTimestamp,
@@ -142,7 +141,6 @@ test('sanitizing keeps structure only: free text is reduced to its length', () =
 test('an over-limit URL is the unknown route, well inside its limit', () => {
   const url = `https://scc.example/${'segment/'.repeat(400)}end`;
   const report = sanitizeUserIssueReport({ timestamp: reportTime, url });
-  expect(report.url.length).toBeLessThanOrEqual(REPORT_FIELD_LIMITS.url);
   expect(report.url).toBe('https://app.invalid/[unknown-route]');
   expect(userIssueReportSchema.safeParse(report).success).toBe(true);
   expect(
@@ -253,7 +251,7 @@ test("an older client's description is stripped by the schema, not refused", () 
   expect(parsed.data).toEqual(report);
 });
 
-test('sanitizing bounds oversized fields so both reports stay valid', () => {
+test('sanitizing bounds oversized telemetry fields so the report stays valid', () => {
   const frame = '    at frame (https://scc.example/assets/a.js:1:2)';
   const telemetry = sanitizeErrorTelemetry(
     {
@@ -265,15 +263,7 @@ test('sanitizing bounds oversized fields so both reports stay valid', () => {
     { knownAssets: KNOWN_TEST_ASSETS },
   );
   expect(telemetry.message).toBe('[message omitted: 7500 characters]');
-  expect(telemetry.stackTrace?.length).toBeLessThanOrEqual(
-    REPORT_FIELD_LIMITS.stackTrace,
-  );
+  expect(telemetry.stackTrace?.length).toBeLessThanOrEqual(16_000);
   expect(telemetry.stackTrace?.endsWith('… [truncated]')).toBe(true);
   expect(errorTelemetrySchema.safeParse(telemetry).success).toBe(true);
-  const report = sanitizeUserIssueReport({
-    timestamp: '2026-10-14T00:00:00.000Z',
-    url: longUrl(5_000),
-  });
-  expect(report.url.length).toBeLessThanOrEqual(REPORT_FIELD_LIMITS.url);
-  expect(userIssueReportSchema.safeParse(report).success).toBe(true);
 });

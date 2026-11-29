@@ -5,7 +5,6 @@ import {
   omittedText,
   REPORT_ORIGIN,
   sanitizeErrorName,
-  TRUNCATED,
   toRouteUrl,
 } from './telemetryRedaction.ts';
 
@@ -163,11 +162,11 @@ describe('KNOWN_ERROR_NAMES stays in step with the code', () => {
 describe('markTruncated', () => {
   test('cuts to the limit, visible marker included, without splitting a surrogate pair', () => {
     expect(markTruncated('word '.repeat(50), 23)).toBe(
-      `word word ${TRUNCATED}`,
+      'word word … [truncated]',
     );
     const cut = markTruncated(`${'a'.repeat(9)}${'😀'.repeat(10)}`, 23);
-    expect(cut).toBe(`${'a'.repeat(9)}${TRUNCATED}`);
+    expect(cut).toBe('aaaaaaaaa… [truncated]');
     expect(cut.isWellFormed()).toBe(true);
-    expect(markTruncated('short', 23)).toBe(`short${TRUNCATED}`);
+    expect(markTruncated('short', 23)).toBe('short… [truncated]');
   });
 });
