@@ -63,6 +63,10 @@ Source: `docs/agents/domain.md`.
   directories are created with the first ADR. A change that contradicts an
   ADR says so and records the new decision; it does not override silently.
 
+## Test quality
+
+Tests verify observable external behavior through public interfaces using independent oracles (known-good literals, worked examples, or documented specs). Tautological tests—whose expected value is derived from the implementation, mock, or constant under test so they pass by construction—are blocking in review. Avoid implementation-coupled tests (mocking internal collaborators, reaching into private internals, or breaking on behavior-preserving refactors), and delete redundant or trivial tests instead of padding coverage. Deliberate contract, schema, or security-boundary pin assertions (where pinning an exact constant or configuration invariant is the documented safety contract) are exempt.
+
 ## Comments
 
 Source: issue #275 and the ADRs in `docs/adr/`.
