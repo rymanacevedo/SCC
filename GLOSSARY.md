@@ -5,7 +5,7 @@ Terms that span every context of SCC: how the code and the generated content are
 ## Quality measurement
 
 ### Test
-A deterministic check of *code* behavior. A failing test means the code is wrong. Every test is written against the `bun:test` API; all kinds except the Flow test run under a bare `bun test` and in the pre-push hook. No test touches the network or a real model.
+A deterministic check of *code* behavior. A failing test means the code is wrong. Every test is written against the `bun:test` API; all kinds except the Flow test run under a bare `bun test` and in the pre-push hook, which skips them when every pushed path is documentation (`build/doc-only.sh`). No test touches the network or a real model.
 _Avoid_: spec, check
 
 ### Component test

@@ -11,6 +11,9 @@
   pre-push skips typecheck and tests, and `ci` skips everything after the
   classify step but still passes. Anything off the allowlist, `docs/perf/`
   included, runs the full checks.
+- For a push or a PR range the classifier judges the net diff between the
+  endpoints, the same diff as `ci`'s `BASE...HEAD`, so a code change that
+  a later commit in the same push reverts does not force the full checks.
 - `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig*.json` are the source of
   truth for formatting, lint and type rules.
 - The Review section is the Standard's fixed text. The ruleset it describes
@@ -24,8 +27,9 @@ Source: the repo layout (`app/`, `shared/`, `worker/`, `packages/`).
 - Tests sit beside the module they cover, as `<module>.test.ts` or
   `.test.tsx`, not in a separate tree.
   - Exception: `bun test` skips dot-directories, so tests for code under
-    `.claude/` sit in `test/` at the same relative path (e.g.
-    `test/hooks/` for `.claude/hooks/`).
+    a dot-directory sit in `test/` named after it: `test/hooks/` for
+    `.claude/hooks/`, `test/husky/` for `.husky/` and `test/workflows/`
+    for `.github/workflows/`.
   - Exception: a package under `packages/` keeps its tests in its `tests/`
     folder (`packages/README.md`).
 - A behaviour change comes with a test in that file.

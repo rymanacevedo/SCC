@@ -1,60 +1,29 @@
-import {
-  afterEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import {
+  addOrigin,
+  commit,
+  createRepo,
+  git,
+  gitEnv,
+  removeTempDirs,
+  write,
+} from '../test/git-repo.ts';
 
 const classifier = join(import.meta.dir, 'doc-only.sh');
 
 setDefaultTimeout(60_000);
 
-const env = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_AUTHOR_NAME: 'Test',
-  GIT_AUTHOR_EMAIL: 'test@example.com',
-  GIT_COMMITTER_NAME: 'Test',
-  GIT_COMMITTER_EMAIL: 'test@example.com',
-};
+afterEach(removeTempDirs);
 
-const repos: string[] = [];
-
-afterEach(() => {
-  for (const repo of repos.splice(0)) rmSync(repo, { recursive: true });
-});
-
-function git(cwd: string, ...args: string[]) {
-  const run = Bun.spawnSync(['git', ...args], { cwd, env });
-  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-  return run.stdout.toString().trim();
-}
-
-function write(repo: string, path: string, content = `${path}\n`) {
-  mkdirSync(dirname(join(repo, path)), { recursive: true });
-  writeFileSync(join(repo, path), content);
-}
-
-function repo() {
-  const dir = mkdtempSync(join(tmpdir(), 'doc-only-'));
-  repos.push(dir);
-  git(dir, 'init', '-q', '-b', 'main');
-  write(dir, 'app/index.ts', 'export {};\n');
-  write(dir, 'README.md');
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'init');
-  return dir;
-}
+const repo = () =>
+  createRepo('doc-only-', { files: ['app/index.ts', 'README.md'] });
 
 function classify(cwd: string, args: string[], stdin = '') {
   return Bun.spawnSync(['bash', classifier, ...args], {
     cwd,
-    env,
+    env: gitEnv,
     stdin: Buffer.from(stdin),
   }).exitCode;
 }
@@ -106,6 +75,8 @@ describe('allowlist', () => {
     'GLOSSARY.md',
     'app/GLOSSARY.md',
     'worker/GLOSSARY.md',
+    'app/docs/adr/0002-new-decision.md',
+    'worker/docs/adr/0002-new-decision.md',
     'docs/adr/0003-new-decision.md',
     'docs/agents/domain.md',
     'docs/runbooks/feature-flags.md',
@@ -131,6 +102,13 @@ describe('allowlist', () => {
     'e2e/README.md',
     'packages/README.md',
     '.sandcastle/plan-prompt.md',
+    '.sandcastle/GLOSSARY.md',
+    'e2e/GLOSSARY.md',
+    'shared/GLOSSARY.md',
+    'app/docs/adr/fixture.json',
+    'app/docs/adr/nested/0002-x.md',
+    'app/docs/notes.md',
+    'shared/docs/adr/0001-x.md',
     '.env',
     'docs/perf/verdict-remix-v3.md',
     'docs/perf/thresholds.json',
@@ -215,6 +193,30 @@ describe('revision range', () => {
     expect(classify(dir, ['--range', 'main...HEAD'])).not.toBe(0);
   });
 
+  test.each(['HEAD', 'main', 'main..', '...HEAD', 'main....HEAD'])(
+    'a range without two endpoints (%s) is not doc-only',
+    (range) => {
+      const dir = branch(['NOTES.md']);
+      write(dir, 'NOTES.md', 'working tree edit\n');
+      expect(classify(dir, ['--range', range])).not.toBe(0);
+    },
+  );
+
+  test('a two-dot range of doc-only commits is doc-only', () => {
+    const dir = branch(['NOTES.md']);
+    expect(classify(dir, ['--range', 'main..HEAD'])).toBe(0);
+  });
+
+  test('a code change reverted within the range is doc-only', () => {
+    const dir = branch(['app/other.ts']);
+    git(dir, 'rm', '-q', 'app/other.ts');
+    git(dir, 'commit', '-q', '-m', 'revert');
+    write(dir, 'NOTES.md');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'notes');
+    expect(classify(dir, ['--range', 'main...HEAD'])).toBe(0);
+  });
+
   test('an unresolvable range is not doc-only', () => {
     const dir = branch(['NOTES.md']);
     const missing = 'f'.repeat(40);
@@ -226,25 +228,7 @@ describe('revision range', () => {
 describe('pushed refs', () => {
   const zero = '0'.repeat(40);
 
-  function pushed() {
-    const dir = repo();
-    const origin = mkdtempSync(join(tmpdir(), 'doc-only-origin-'));
-    repos.push(origin);
-    git(origin, 'init', '-q', '--bare', '-b', 'main');
-    git(dir, 'remote', 'add', 'origin', origin);
-    git(dir, 'push', '-q', 'origin', 'main');
-    git(dir, 'fetch', '-q', 'origin');
-    git(dir, 'remote', 'set-head', 'origin', 'main');
-    git(dir, 'checkout', '-q', '-b', 'feature');
-    return dir;
-  }
-
-  function commit(dir: string, path: string) {
-    write(dir, path, `${path} ${Math.random()}\n`);
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '-q', '-m', `change ${path}`);
-    return git(dir, 'rev-parse', 'HEAD');
-  }
+  const pushed = () => addOrigin(repo());
 
   function update(local: string, remote: string, ref = 'refs/heads/feature') {
     return `${ref} ${local} ${ref} ${remote}\n`;
@@ -279,6 +263,16 @@ describe('pushed refs', () => {
     commit(dir, 'docs/adr/0003-x.md');
     const local = commit(dir, 'app/GLOSSARY.md');
     expect(push(dir, update(local, zero))).toBe(0);
+  });
+
+  test('a code change reverted within the push is doc-only', () => {
+    const dir = pushed();
+    const remote = existing(dir);
+    commit(dir, 'app/other.ts');
+    git(dir, 'rm', '-q', 'app/other.ts');
+    git(dir, 'commit', '-q', '-m', 'revert');
+    const local = commit(dir, 'NOTES.md');
+    expect(push(dir, update(local, remote))).toBe(0);
   });
 
   test('a new branch with a code commit is not doc-only', () => {

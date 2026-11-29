@@ -20,15 +20,17 @@ is_doc() {
     docs/perf/*) return 1 ;;
     docs/*) is_prose_or_media "$1" ;;
     .claude/* | .agents/* | .codex/*) is_agent_doc "$1" ;;
+    app/GLOSSARY.md | worker/GLOSSARY.md) return 0 ;;
+    app/docs/adr/*/* | worker/docs/adr/*/*) return 1 ;;
+    app/docs/adr/*.md | worker/docs/adr/*.md) return 0 ;;
     */*/*) return 1 ;;
-    */GLOSSARY.md) return 0 ;;
     */*) return 1 ;;
     *.md) return 0 ;;
     *) return 1 ;;
   esac
 }
 
-classify() {
+is_doc_only() {
   local path count=0
   while IFS= read -r -d '' path; do
     [ -n "$path" ] || continue
@@ -38,8 +40,28 @@ classify() {
   [ "$count" -gt 0 ]
 }
 
-changed() {
-  git diff --name-only --no-renames -z "$1" "$2" --
+changed_paths() {
+  git diff --name-only --no-renames -z "$@" --
+}
+
+is_endpoint() {
+  case "$1" in
+    '' | -* | .* | *..*) return 1 ;;
+  esac
+  git rev-parse -q --verify "$1^{commit}" >/dev/null
+}
+
+range_paths() {
+  local separator from to
+  case "$1" in
+    *...*) separator=... ;;
+    *..*) separator=.. ;;
+    *) return 1 ;;
+  esac
+  from=${1%%"$separator"*}
+  to=${1#*"$separator"}
+  is_endpoint "$from" && is_endpoint "$to" || return 1
+  changed_paths "$from$separator$to"
 }
 
 is_sha() {
@@ -55,7 +77,7 @@ is_zero() {
   esac
 }
 
-pushed() {
+pushed_paths() {
   local remote=$1 local_ref local_sha _ remote_sha extra base default
   while read -r local_ref local_sha _ remote_sha extra || [ -n "$local_ref" ]; do
     [ -n "$remote_sha" ] && [ -z "$extra" ] || return 1
@@ -68,7 +90,7 @@ pushed() {
       git cat-file -e "$remote_sha^{commit}" 2>/dev/null || return 1
       base=$remote_sha
     fi
-    changed "$base" "$local_sha" || return 1
+    changed_paths "$base" "$local_sha" || return 1
   done
 }
 
@@ -77,17 +99,14 @@ trap 'rm -f "$paths"' EXIT
 
 case "${1:-}" in
   --staged)
-    git diff --cached --name-only --no-renames -z >"$paths" || exit 1
+    changed_paths --cached >"$paths" || exit 1
     ;;
   --range)
-    case "${2:-}" in
-      '' | -*) exit 1 ;;
-    esac
-    git diff --name-only --no-renames -z "$2" -- >"$paths" || exit 1
+    range_paths "${2:-}" >"$paths" || exit 1
     ;;
   --push)
     [ -n "${2:-}" ] || exit 1
-    pushed "$2" >"$paths" || exit 1
+    pushed_paths "$2" >"$paths" || exit 1
     ;;
   --paths)
     tr '\n' '\0' >"$paths" || exit 1
@@ -95,4 +114,4 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 
-classify <"$paths"
+is_doc_only <"$paths"

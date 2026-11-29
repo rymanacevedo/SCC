@@ -1,72 +1,31 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+  addOrigin,
+  commit,
+  createRepo,
+  git,
+  gitEnv,
+  removeTempDirs,
+  tempDir,
+  write,
+} from '../git-repo.ts';
 
 setDefaultTimeout(60_000);
 
-const root = join(import.meta.dir, '../..');
 const zero = '0'.repeat(40);
-const dirs: string[] = [];
 
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
-});
+afterEach(removeTempDirs);
 
-function temp(prefix: string) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  dirs.push(dir);
-  return dir;
-}
-
-const gitEnv = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_AUTHOR_NAME: 'Test',
-  GIT_AUTHOR_EMAIL: 'test@example.com',
-  GIT_COMMITTER_NAME: 'Test',
-  GIT_COMMITTER_EMAIL: 'test@example.com',
-};
-
-function git(cwd: string, ...args: string[]) {
-  const run = Bun.spawnSync(['git', ...args], { cwd, env: gitEnv });
-  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-  return run.stdout.toString().trim();
-}
-
-function write(repo: string, path: string, content = `${path}\n`) {
-  mkdirSync(dirname(join(repo, path)), { recursive: true });
-  writeFileSync(join(repo, path), content);
-}
-
-function repo() {
-  const dir = temp('hooks-');
-  git(dir, 'init', '-q', '-b', 'main');
-  for (const file of [
-    '.husky/pre-commit',
-    '.husky/pre-push',
-    'build/doc-only.sh',
-  ]) {
-    mkdirSync(dirname(join(dir, file)), { recursive: true });
-    copyFileSync(join(root, file), join(dir, file));
-  }
-  write(dir, 'app/index.ts', 'export {};\n');
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'init');
-  return dir;
-}
+const repo = () =>
+  createRepo('hooks-', {
+    copied: ['.husky/pre-commit', '.husky/pre-push', 'build/doc-only.sh'],
+    files: ['app/index.ts'],
+  });
 
 function runHook(dir: string, hook: string, args: string[] = [], stdin = '') {
-  const bin = temp('hooks-bin-');
+  const bin = tempDir('hooks-bin-');
   const log = join(bin, 'calls.log');
   writeFileSync(log, '');
   writeFileSync(join(bin, 'bun'), `#!/bin/sh\necho "bun $*" >> "${log}"\n`);
@@ -152,24 +111,7 @@ describe('pre-commit', () => {
 
 const fullPrePush = ['bun run typecheck', 'bun run test'];
 
-function remote() {
-  const dir = repo();
-  const origin = temp('hooks-origin-');
-  git(origin, 'init', '-q', '--bare', '-b', 'main');
-  git(dir, 'remote', 'add', 'origin', origin);
-  git(dir, 'push', '-q', 'origin', 'main');
-  git(dir, 'fetch', '-q', 'origin');
-  git(dir, 'remote', 'set-head', 'origin', 'main');
-  git(dir, 'checkout', '-q', '-b', 'feature');
-  return dir;
-}
-
-function commit(dir: string, path: string) {
-  write(dir, path, `${path} ${Math.random()}\n`);
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', `docs: change ${path}`);
-  return git(dir, 'rev-parse', 'HEAD');
-}
+const remote = () => addOrigin(repo());
 
 function prePush(dir: string, local: string, remoteSha: string) {
   const ref = 'refs/heads/feature';
