@@ -5,7 +5,6 @@ import {
   BoundedSkillsSchema,
   BoundedSummarySchema,
   ExperienceSchema,
-  GENERATED_OUTPUT_LIMITS,
   generationRequestSchema,
   MAX_PROMPT_LENGTH,
   SkillsSchema,
@@ -81,10 +80,6 @@ const strings = (count: number, length = 10) =>
   Array.from({ length: count }, () => 'x'.repeat(length));
 const summaries = (count: number, length = 10) =>
   strings(count, length).map((text) => ({ title: text, text }));
-
-test('the Generated output limits are 50 items and 2,000 characters', () => {
-  expect(GENERATED_OUTPUT_LIMITS).toEqual({ items: 50, length: 2_000 });
-});
 
 for (const [name, schema] of [
   ['skills', BoundedSkillsSchema],

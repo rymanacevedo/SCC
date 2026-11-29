@@ -3,7 +3,6 @@ import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { info, summary } from '../../test/builder-fixtures.ts';
 import { BuilderLayout } from '../builder/layout.tsx';
-import { SUGGESTION_FAILURE_MESSAGES } from '../builder/suggestions.ts';
 import { buttonClass } from '../ui/button.tsx';
 import { ExperienceEntryPage } from './experience-entry.tsx';
 import { InfoPage } from './info.tsx';
@@ -136,32 +135,29 @@ test('a region Suggestion failure says why and offers no Retry', async () => {
     Response.json({ error: 'sensitive' }, { status: 403 }),
   );
   expect(view.$('aside [role="status"]')?.textContent).toBe(
-    SUGGESTION_FAILURE_MESSAGES.region,
+    "Suggestions aren't available in your region. You can still write your own answer.",
   );
   expect(view.container.textContent).not.toContain('sensitive');
   expect(retry()).toBeUndefined();
   expect(view.$('textarea[name="summary"]')).not.toBeNull();
 });
-for (const [failure, fail] of [
+for (const [failure, fail, message] of [
   [
     'offline',
     async () => {
       throw new TypeError('Failed to fetch');
     },
+    "Suggestions couldn't load. Check your internet connection and try again. You can still write your own answer.",
   ],
   [
     'generator',
     async () => Response.json({ error: 'provider' }, { status: 502 }),
+    "Suggestions couldn't be generated right now. Please try again. You can still write your own answer.",
   ],
 ] as const) {
   test(`a ${failure} Suggestion failure says why and Retry loads Suggestions`, async () => {
     const { view, settle, retry, calls } = await renderFailedSummary(fail);
-    expect(view.$('aside [role="status"]')?.textContent).toBe(
-      SUGGESTION_FAILURE_MESSAGES[failure],
-    );
-    expect(SUGGESTION_FAILURE_MESSAGES[failure]).toContain(
-      'You can still write your own answer.',
-    );
+    expect(view.$('aside [role="status"]')?.textContent).toBe(message);
     await view.act(() => retry()?.click());
     expect(view.$('[role="status"]')?.textContent).toContain('Loading');
     await settle();

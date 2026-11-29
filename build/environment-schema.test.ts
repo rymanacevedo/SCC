@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { z } from 'zod';
 import { evalEnvironmentSchema } from '../evals/env.ts';
 import {
   environmentSchema,
@@ -51,13 +52,25 @@ function loadedSchema(): LoadedSchema {
   return loaded;
 }
 
-test(
-  'the environment schema loads with the four required Worker keys and no values file',
-  () => {
-    expect(loadedSchema().keys).toEqual(expect.arrayContaining(workerKeys));
-  },
-  SPAWN_TIMEOUT,
-);
+const REQUIRED_WORKER_KEYS = [
+  'ALLOWED_COUNTRIES',
+  'GITHUB_REPO',
+  'GITHUB_TOKEN',
+  'OPENAI_API_KEY',
+];
+const OPTIONAL_WORKER_KEYS = ['OPENAI_BASE_URL', 'OPENAI_MODEL'];
+
+test('the Worker environment schema declares four required keys and two optional ones', () => {
+  const shape: Record<string, z.ZodType> = environmentSchema.shape;
+  expect(
+    Object.fromEntries(
+      workerKeys.map((key) => [key, shape[key].safeParse(undefined).success]),
+    ),
+  ).toEqual({
+    ...Object.fromEntries(REQUIRED_WORKER_KEYS.map((key) => [key, false])),
+    ...Object.fromEntries(OPTIONAL_WORKER_KEYS.map((key) => [key, true])),
+  });
+});
 
 test(
   'Varlock sends no telemetry from this repo',
@@ -252,12 +265,8 @@ function changed(
   };
 }
 
-function missing(key: string): SchemaCase {
+function missing(key: string, required: boolean): SchemaCase {
   const { [key]: _, ...values }: Record<string, string> = FLOW_TEST_VALUES;
-  const required =
-    !environmentSchema.shape[
-      key as keyof typeof environmentSchema.shape
-    ].safeParse(undefined).success;
   return {
     name: `values with no ${key}`,
     values,
@@ -271,7 +280,8 @@ function missing(key: string): SchemaCase {
 const MATCH = /must match regex/;
 
 const SCHEMA_CASES: SchemaCase[] = [
-  ...workerKeys.map(missing),
+  ...REQUIRED_WORKER_KEYS.map((key) => missing(key, true)),
+  ...OPTIONAL_WORKER_KEYS.map((key) => missing(key, false)),
   changed('the values the Flow test runner writes', {}, true),
   changed(
     'lower-case country codes with spaces around them',

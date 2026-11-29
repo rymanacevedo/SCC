@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { TRUNCATED } from '../../shared/telemetryRedaction.ts';
 import {
   expectNoSensitiveValues,
   SENSITIVE_AKIA_NAME,
@@ -160,7 +159,7 @@ test('a logged stack is capped at 4,000 characters with a marker', () => {
   error.stack = `Error: Broken\n${'    at frame (https://scc.example/assets/a-abcdef12.js:1:2)\n'.repeat(500)}`;
   const { stack } = describeErrorForLog(error) as { stack: string };
   expect(
-    stack.endsWith(`(https://app.invalid/[redacted]:1:2)\n${TRUNCATED}`),
+    stack.endsWith('(https://app.invalid/[redacted]:1:2)\n… [truncated]'),
   ).toBe(true);
   expect(stack.length).toBeLessThanOrEqual(4_000);
   expect(stack.length).toBeGreaterThan(3_900);

@@ -1,10 +1,8 @@
 import { afterEach, expect, jest, mock, spyOn, test } from 'bun:test';
 import { APICallError } from 'ai';
 import {
-  ERROR_TELEMETRY_MAX_LENGTH,
   sanitizeErrorTelemetry,
   sanitizeUserIssueReport,
-  USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
 import { MAX_PROMPT_LENGTH } from '../shared/schemas/generation.ts';
 import { withSignal } from '../test/abortable-request.ts';
@@ -18,7 +16,6 @@ import {
   SENSITIVE_STACK,
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
-import { jsonBodyLimit } from './lib/body.ts';
 import { createApiRouter } from './router.ts';
 
 const env = {
@@ -669,9 +666,9 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
 });
 
 const bodyLimits = {
-  '/api/summaries': jsonBodyLimit(MAX_PROMPT_LENGTH),
-  '/api/errors': jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH),
-  '/api/report-issue': jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH),
+  '/api/summaries': 301_024,
+  '/api/errors': 115_696,
+  '/api/report-issue': 13_696,
 } as const;
 const paddedBody = (payload: unknown, bytes: number) => {
   const json = JSON.stringify(payload);
@@ -693,8 +690,8 @@ test('each route accepts a body of exactly its limit and refuses one byte over w
       ? Response.json([])
       : Response.json({ number: 1 }, { status: 201 }),
   ) as unknown as typeof fetch;
-  const resolveModel = mock(() => createMockJsonModel({ summaries: [] }));
-  const router = createApiRouter(env, { resolveModel });
+  const model = createMockJsonModel({ summaries: [] });
+  const router = createApiRouter(env, { resolveModel: () => model });
   const payloads = {
     '/api/summaries': { prompt: '<job>Software Developer</job>' },
     '/api/errors': report,
@@ -732,7 +729,7 @@ test('each route accepts a body of exactly its limit and refuses one byte over w
     expect(chunked.headers.get('Content-Length')).toBeNull();
     await assertResponse(await router.fetch(chunked), 413);
   }
-  expect(resolveModel).toHaveBeenCalledTimes(1);
+  expect(model.doGenerateCalls).toHaveLength(2);
 });
 
 test('a prompt over its cap is a 400 validation failure, not a model call', async () => {

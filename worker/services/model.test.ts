@@ -1,53 +1,46 @@
-import { describe, expect, test } from 'bun:test';
-import type { LanguageModel } from 'ai';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { generateText } from 'ai';
 import { validateOpenAiEnvironment } from '../lib/environment.ts';
-import { DEFAULT_MODEL, resolveModel } from './model.ts';
+import { resolveModel } from './model.ts';
 
-type InspectableModel = {
-  modelId: string;
-  config: {
-    url: (args: { path: string; modelId: string }) => string;
-  };
-};
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
-function inspectModel(model: LanguageModel): InspectableModel {
-  if (
-    typeof model !== 'object' ||
-    model === null ||
-    !('modelId' in model) ||
-    !('config' in model)
-  ) {
-    throw new Error(
-      'Expected resolveModel to return an inspectable OpenAI model.',
-    );
-  }
-
-  return model as InspectableModel;
+async function providerRequest(env: Record<string, string>) {
+  const requests: { url: string; model: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({
+      url: String(input),
+      model: JSON.parse(String(init?.body)).model,
+    });
+    return Response.json({ error: { message: 'stub' } }, { status: 400 });
+  }) as unknown as typeof fetch;
+  await generateText({
+    model: resolveModel(validateOpenAiEnvironment(env)),
+    prompt: 'hello',
+    maxRetries: 0,
+  }).catch(() => {});
+  return requests;
 }
 
 describe('resolveModel', () => {
-  test('falls back to DEFAULT_MODEL when OPENAI_MODEL is unset', () => {
-    const env = validateOpenAiEnvironment({
-      OPENAI_API_KEY: 'openai-123',
-    });
-
-    const model = inspectModel(resolveModel(env));
-
-    expect(model.modelId).toBe(DEFAULT_MODEL);
+  test('asks OpenAI for gpt-5-nano when OPENAI_MODEL is unset', async () => {
+    expect(await providerRequest({ OPENAI_API_KEY: 'openai-123' })).toEqual([
+      { url: 'https://api.openai.com/v1/responses', model: 'gpt-5-nano' },
+    ]);
   });
 
-  test('uses the configured model id and base URL when provided', () => {
-    const env = validateOpenAiEnvironment({
-      OPENAI_API_KEY: 'openai-123',
-      OPENAI_BASE_URL: 'http://localhost:11434/v1',
-      OPENAI_MODEL: 'llama3.1',
-    });
-
-    const model = inspectModel(resolveModel(env));
-
-    expect(model.modelId).toBe('llama3.1');
+  test('uses the configured model id and base URL when provided', async () => {
     expect(
-      model.config.url({ path: '/responses', modelId: model.modelId }),
-    ).toBe('http://localhost:11434/v1/responses');
+      await providerRequest({
+        OPENAI_API_KEY: 'openai-123',
+        OPENAI_BASE_URL: 'http://localhost:11434/v1',
+        OPENAI_MODEL: 'llama3.1',
+      }),
+    ).toEqual([
+      { url: 'http://localhost:11434/v1/responses', model: 'llama3.1' },
+    ]);
   });
 });

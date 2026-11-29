@@ -7,7 +7,6 @@ import {
   stackSummary,
   stackWithHeader,
 } from './stackFrames.ts';
-import { TRUNCATED } from './telemetryRedaction.ts';
 
 const DASHED_KEY = ['sk', 'live', 'abcdefghijklmnopqrstuvwx'].join('-');
 const AKIA_NAME = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
@@ -383,7 +382,11 @@ describe('sanitizeStackTrace', () => {
       4_000,
       { knownAssets: PUBLISHED },
     );
-    expect(sanitized.endsWith('… [truncated]')).toBe(true);
+    expect(
+      sanitized.endsWith(
+        '    at <anonymous> (https://app.invalid/assets/a-abcdef12.js:1:2)\n… [truncated]',
+      ),
+    ).toBe(true);
     expect(sanitized.length).toBeLessThanOrEqual(4_000);
   });
 
@@ -394,7 +397,7 @@ describe('sanitizeStackTrace', () => {
       4_000,
       { knownAssets: PUBLISHED },
     );
-    expect(once.endsWith(`\n${TRUNCATED}`)).toBe(true);
+    expect(once.endsWith('\n… [truncated]')).toBe(true);
     expect(once).not.toContain('[frame omitted]');
     expect(sanitizeStackTrace(once, 4_000, { knownAssets: PUBLISHED })).toBe(
       once,

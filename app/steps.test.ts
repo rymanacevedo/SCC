@@ -2,20 +2,40 @@ import { expect, test } from 'bun:test';
 import { summaryUser } from '../test/builder-fixtures.ts';
 import { builderNav, guardInitialUrl, guardStep, steps } from './steps.ts';
 
-test('twelve ordered Steps have explicit Previous links and prerequisites', () => {
-  expect(steps).toHaveLength(12);
-  expect(new Set(steps.map((step) => step.id)).size).toBe(12);
-  for (const [index, step] of steps.entries()) {
-    expect(
+test('twelve ordered Steps each link Previous to the Step before', () => {
+  const previous = Object.fromEntries(
+    steps.map((step) => [
+      step.path,
       builderNav(step.id, new URL(`https://scc.example${step.path}`)).previous,
-    ).toBe(index ? steps[index - 1].path : '/');
-    expect(step).toHaveProperty('section');
-    expect(step).toHaveProperty('prerequisites');
-  }
+    ]),
+  );
+  expect(previous).toEqual({
+    '/info': '/',
+    '/experience': '/info',
+    '/experience-entry': '/experience',
+    '/experience-summary': '/experience-entry',
+    '/education-level': '/experience-summary',
+    '/education': '/education-level',
+    '/education-entry': '/education',
+    '/education-summary': '/education-entry',
+    '/skills': '/education-summary',
+    '/summary': '/skills',
+    '/finish-up': '/summary',
+    '/resume': '/finish-up',
+  });
+});
+
+test('every Step has a distinct id', () => {
+  const ids = steps.map((step) => step.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test('a Step redirects to the first unmet prerequisite', () => {
   expect(guardStep('summary', {})).toBe('/info');
   expect(guardStep('summary', { info: summaryUser.info })).toBe('/experience');
   expect(guardStep('summary', summaryUser)).toBeUndefined();
 });
+
 test('builderNav validates same-origin root-relative Revisit paths', () => {
   for (const value of [
     '//evil',

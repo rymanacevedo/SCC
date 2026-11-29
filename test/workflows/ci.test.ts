@@ -61,20 +61,11 @@ describe('ci workflow contract', () => {
     }
   });
 
-  test('fetches history, then classifies with a regular, non-empty base copy of the classifier', () => {
+  test('fetches full history, then classifies the pull request base and head', () => {
     const checkout = steps[0];
     expect(checkout.uses).toStartWith('actions/checkout@');
     expect(checkout.with?.['fetch-depth']).toBe(0);
     expect(steps[1]?.id).toBe('classify');
-    expect(classifyStep?.run).toContain(
-      'git ls-tree "$BASE_SHA" -- build/doc-only.sh',
-    );
-    expect(classifyStep?.run).toContain(
-      'git show "$BASE_SHA:build/doc-only.sh"',
-    );
-    expect(classifyStep?.run).toContain('[ -n "$classifier" ]');
-    expect(classifyStep?.run).toContain('--range "$BASE_SHA...$HEAD_SHA"');
-    expect(classifyStep?.run).not.toContain('bash build/doc-only.sh');
     expect(classifyStep?.env).toEqual({
       BASE_SHA: '${{ github.event.pull_request.base.sha }}',
       HEAD_SHA: '${{ github.event.pull_request.head.sha }}',

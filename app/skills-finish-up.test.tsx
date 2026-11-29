@@ -9,7 +9,6 @@ import {
 } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { completedSections } from './builder/finish-up.tsx';
-import { SUGGESTION_FAILURE_MESSAGES } from './builder/suggestions.ts';
 import { FinishUpPage } from './pages/finish-up.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { builderPageIds, createAppRouter } from './router.tsx';
@@ -290,7 +289,7 @@ test('Skills failed Suggestions show fixed unavailable copy and still allow answ
     await new Promise((done) => setTimeout(done, 0));
   });
   expect(view.container.textContent).toContain(
-    SUGGESTION_FAILURE_MESSAGES.generator,
+    "Suggestions couldn't be generated right now. Please try again. You can still write your own answer.",
   );
   expect(view.container.textContent).not.toContain('private provider error');
   expect(view.$('#manual-skill')).not.toBeNull();

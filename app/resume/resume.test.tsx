@@ -53,9 +53,11 @@ test('full User produces the ordered semantic Outline without styling', () => {
   ]);
 });
 test('partial User includes only present content; education sorts without mutating User', () => {
-  expect(createOutline({ summary: { summary } })).toEqual(
-    outline.filter((block) => block.section === 'summary'),
-  );
+  expect(createOutline({ summary: { summary } })).toEqual([
+    { section: 'summary', kind: 'section-title', text: 'SUMMARY' },
+    { section: 'summary', kind: 'paragraph', text: summary },
+    { section: 'summary', kind: 'spacer', text: '' },
+  ]);
   expect(createOutline({ experience: [], education: [] })).toEqual([]);
   const education = [
     { educationId: 'old', schoolName: 'Old', graduationDate: '2000' },

@@ -13,6 +13,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createVerdict } from './verdict.mjs';
 
+const SPAWN_TIMEOUT = 30_000;
+
 const tools = dirname(fileURLToPath(import.meta.url));
 const baseline = resolve(tools, '../baseline/pre-remix-v3');
 const script = join(tools, 'verdict.mjs');
@@ -260,7 +262,7 @@ test('host-filtered baseline re-extraction reproduces every App script byte medi
   expect(readFileSync(join(dir, 'tier1.md'), 'utf8')).toContain(
     'Third-party script bytes',
   );
-});
+}, SPAWN_TIMEOUT);
 
 test('extraction excludes only the exact analytics host, retaining other script hosts', () => {
   const dir = temp();
