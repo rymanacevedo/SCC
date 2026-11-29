@@ -22,7 +22,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ] &&
-            bash build/doc-only.sh --range "$BASE_SHA...$HEAD_SHA"; then
+            classifier=$(git show "$BASE_SHA:build/doc-only.sh") &&
+            bash -c "$classifier" doc-only.sh --range "$BASE_SHA...$HEAD_SHA"; then
             echo "doc_only=true" >> "$GITHUB_OUTPUT"
           else
             echo "doc_only=false" >> "$GITHUB_OUTPUT"

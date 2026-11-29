@@ -7,8 +7,10 @@ import {
   createRepo,
   git,
   gitEnv,
+  pushLine,
   removeTempDirs,
   write,
+  zeroSha,
 } from '../test/git-repo.ts';
 
 const classifier = join(import.meta.dir, 'doc-only.sh');
@@ -137,32 +139,30 @@ describe('allowlist', () => {
     'build/doc-only.sh',
   ];
 
-  const dir = () => tmpdir();
-
   test.each(docs)('%s is doc-only', (path) => {
-    expect(classify(dir(), ['--paths'], `${path}\n`)).toBe(0);
+    expect(classify(tmpdir(), ['--paths'], `${path}\n`)).toBe(0);
   });
 
   test.each(code)('%s is not doc-only', (path) => {
-    expect(classify(dir(), ['--paths'], `${path}\n`)).not.toBe(0);
+    expect(classify(tmpdir(), ['--paths'], `${path}\n`)).not.toBe(0);
   });
 
   test('a doc list with one code path is not doc-only', () => {
     expect(
-      classify(dir(), ['--paths'], 'AGENTS.md\ndocs/perf/thresholds.json\n'),
+      classify(tmpdir(), ['--paths'], 'AGENTS.md\ndocs/perf/thresholds.json\n'),
     ).not.toBe(0);
   });
 
   test('an unterminated last path is still classified', () => {
-    expect(classify(dir(), ['--paths'], 'README.md\napp/index.ts')).not.toBe(
+    expect(classify(tmpdir(), ['--paths'], 'README.md\napp/index.ts')).not.toBe(
       0,
     );
-    expect(classify(dir(), ['--paths'], 'README.md')).toBe(0);
+    expect(classify(tmpdir(), ['--paths'], 'README.md')).toBe(0);
   });
 
   test('an empty path list is not doc-only', () => {
-    expect(classify(dir(), ['--paths'], '')).not.toBe(0);
-    expect(classify(dir(), ['--paths'], '\n')).not.toBe(0);
+    expect(classify(tmpdir(), ['--paths'], '')).not.toBe(0);
+    expect(classify(tmpdir(), ['--paths'], '\n')).not.toBe(0);
   });
 });
 
@@ -233,13 +233,7 @@ describe('revision range', () => {
 });
 
 describe('pushed refs', () => {
-  const zero = '0'.repeat(40);
-
   const pushed = () => addOrigin(repo());
-
-  function update(local: string, remote: string, ref = 'refs/heads/feature') {
-    return `${ref} ${local} ${ref} ${remote}\n`;
-  }
 
   function existing(dir: string) {
     commit(dir, 'NOTES.md');
@@ -254,7 +248,7 @@ describe('pushed refs', () => {
     const dir = pushed();
     const remote = existing(dir);
     const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, update(local, remote))).toBe(0);
+    expect(push(dir, pushLine(local, remote))).toBe(0);
   });
 
   test('a code commit on an existing remote branch is not doc-only', () => {
@@ -262,14 +256,14 @@ describe('pushed refs', () => {
     const remote = existing(dir);
     commit(dir, 'app/other.ts');
     const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, update(local, remote))).not.toBe(0);
+    expect(push(dir, pushLine(local, remote))).not.toBe(0);
   });
 
   test('a new branch of doc-only commits is classified from its merge-base', () => {
     const dir = pushed();
     commit(dir, 'docs/adr/0003-x.md');
     const local = commit(dir, 'app/GLOSSARY.md');
-    expect(push(dir, update(local, zero))).toBe(0);
+    expect(push(dir, pushLine(local, zeroSha))).toBe(0);
   });
 
   test('a code change reverted within the push is not doc-only', () => {
@@ -279,7 +273,7 @@ describe('pushed refs', () => {
     git(dir, 'rm', '-q', 'app/other.ts');
     git(dir, 'commit', '-q', '-m', 'revert');
     const local = commit(dir, 'NOTES.md');
-    expect(push(dir, update(local, remote))).not.toBe(0);
+    expect(push(dir, pushLine(local, remote))).not.toBe(0);
   });
 
   test('a merge of doc-only branches is doc-only', () => {
@@ -291,7 +285,7 @@ describe('pushed refs', () => {
     commit(dir, 'GLOSSARY.md');
     git(dir, 'merge', '-q', '--no-edit', 'side');
     const local = git(dir, 'rev-parse', 'HEAD');
-    expect(push(dir, update(local, remote))).toBe(0);
+    expect(push(dir, pushLine(local, remote))).toBe(0);
   });
 
   test('code changed while resolving merges is not doc-only', () => {
@@ -310,26 +304,45 @@ describe('pushed refs', () => {
     resolve('one', 'docs/adr/0003-x.md', 'export const evil = 1;\n');
     resolve('two', 'docs/adr/0004-x.md', 'app/index.ts\n');
     const local = git(dir, 'rev-parse', 'HEAD');
-    expect(push(dir, update(local, remote))).not.toBe(0);
+    expect(push(dir, pushLine(local, remote))).not.toBe(0);
   });
 
   test('a new branch with a code commit is not doc-only', () => {
     const dir = pushed();
     commit(dir, 'app/other.ts');
     const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, update(local, zero))).not.toBe(0);
+    expect(push(dir, pushLine(local, zeroSha))).not.toBe(0);
   });
 
   test('a new branch without a default remote branch is not doc-only', () => {
     const dir = pushed();
     const local = commit(dir, 'NOTES.md');
-    expect(push(dir, update(local, zero), 'upstream')).not.toBe(0);
+    expect(push(dir, pushLine(local, zeroSha), 'upstream')).not.toBe(0);
+  });
+
+  test('a new branch with origin/HEAD unset is not doc-only', () => {
+    const dir = pushed();
+    git(dir, 'remote', 'set-head', 'origin', '-d');
+    const local = commit(dir, 'NOTES.md');
+    expect(push(dir, pushLine(local, zeroSha))).not.toBe(0);
+  });
+
+  test('a new branch judged against a stale origin/HEAD includes the code it missed', () => {
+    const dir = pushed();
+    const stale = git(dir, 'rev-parse', 'origin/main');
+    git(dir, 'checkout', '-q', 'main');
+    commit(dir, 'app/other.ts');
+    git(dir, 'push', '-q', 'origin', 'main');
+    git(dir, 'update-ref', 'refs/remotes/origin/main', stale);
+    git(dir, 'checkout', '-q', '-b', 'docs');
+    const local = commit(dir, 'NOTES.md');
+    expect(push(dir, pushLine(local, zeroSha, 'refs/heads/docs'))).not.toBe(0);
   });
 
   test('a remote SHA missing locally is not doc-only', () => {
     const dir = pushed();
     const local = commit(dir, 'NOTES.md');
-    expect(push(dir, update(local, 'f'.repeat(40)))).not.toBe(0);
+    expect(push(dir, pushLine(local, 'f'.repeat(40)))).not.toBe(0);
   });
 
   test('a malformed ref update is not doc-only', () => {
@@ -341,7 +354,7 @@ describe('pushed refs', () => {
   test('a push of only deletions is not doc-only', () => {
     const dir = pushed();
     const remote = existing(dir);
-    expect(push(dir, `(delete) ${zero} refs/heads/feature ${remote}\n`)).not.toBe(
+    expect(push(dir, `(delete) ${zeroSha} refs/heads/feature ${remote}\n`)).not.toBe(
       0,
     );
   });
@@ -351,7 +364,7 @@ describe('pushed refs', () => {
     const remote = existing(dir);
     const local = commit(dir, 'NOTES.md');
     const stdin =
-      `(delete) ${zero} refs/heads/old ${remote}\n` + update(local, remote);
+      `(delete) ${zeroSha} refs/heads/old ${remote}\n` + pushLine(local, remote);
     expect(push(dir, stdin)).toBe(0);
   });
 
@@ -362,7 +375,7 @@ describe('pushed refs', () => {
     git(dir, 'checkout', '-q', '-b', 'other', 'main');
     const code = commit(dir, 'app/other.ts');
     const stdin =
-      update(docs, remote) + update(code, zero, 'refs/heads/other');
+      pushLine(docs, remote) + pushLine(code, zeroSha, 'refs/heads/other');
     expect(push(dir, stdin)).not.toBe(0);
   });
 
@@ -371,7 +384,7 @@ describe('pushed refs', () => {
     const remote = existing(dir);
     const docs = commit(dir, 'NOTES.md');
     const code = commit(dir, 'app/other.ts');
-    const stdin = update(docs, remote) + update(code, remote).trimEnd();
+    const stdin = pushLine(docs, remote) + pushLine(code, remote).trimEnd();
     expect(push(dir, stdin)).not.toBe(0);
   });
 

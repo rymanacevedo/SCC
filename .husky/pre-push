@@ -1,5 +1,6 @@
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-if bash build/doc-only.sh --push "$1"; then
+if classifier=$(git show "refs/remotes/$1/HEAD:build/doc-only.sh" 2>/dev/null) &&
+  bash -c "$classifier" doc-only.sh --push "$1"; then
   echo "Doc-only push: skipping typecheck and tests"
   exit 0
 fi

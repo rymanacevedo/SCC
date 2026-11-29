@@ -15,6 +15,13 @@
   the net diff, so a code change that a later commit in the same push
   reverts still forces the full checks. `ci` judges only the net diff of
   `BASE...HEAD`, because it checks the PR head.
+- The classifier never judges its own edit. Pre-commit runs the copy
+  committed at `HEAD`, pre-push the copy at `<remote>/HEAD`, and `ci` the
+  copy at the PR base SHA. Where that copy is missing, as on a first
+  commit, the full checks run.
+- A new-branch push is judged from its merge-base with `origin/HEAD`, so
+  run `git remote set-head origin -a` once if it is unset. Without it the
+  push runs the full checks.
 - `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig*.json` are the source of
   truth for formatting, lint and type rules.
 - The Review section is the Standard's fixed text. The ruleset it describes

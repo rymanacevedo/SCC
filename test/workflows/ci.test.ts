@@ -8,6 +8,7 @@ import {
   gitEnv,
   removeTempDirs,
   repoRoot,
+  write,
 } from '../git-repo.ts';
 
 setDefaultTimeout(60_000);
@@ -35,6 +36,7 @@ const steps = job.steps;
 const runsFullChecks = "steps.classify.outputs.doc_only != 'true'";
 const classifyStep = steps.find((step) => step.id === 'classify');
 const classifyScript = classifyStep?.run ?? 'exit 1';
+const classifier = join(repoRoot, 'build/doc-only.sh');
 
 describe('ci workflow contract', () => {
   test('runs on every pull request with no path filter', () => {
@@ -59,12 +61,16 @@ describe('ci workflow contract', () => {
     }
   });
 
-  test('fetches the history the classifier needs before classifying', () => {
+  test('fetches history, then classifies with the base copy of the classifier', () => {
     const checkout = steps[0];
     expect(checkout.uses).toStartWith('actions/checkout@');
     expect(checkout.with?.['fetch-depth']).toBe(0);
     expect(steps[1]?.id).toBe('classify');
-    expect(classifyStep?.run).toContain('build/doc-only.sh --range');
+    expect(classifyStep?.run).toContain(
+      'git show "$BASE_SHA:build/doc-only.sh"',
+    );
+    expect(classifyStep?.run).toContain('--range "$BASE_SHA...$HEAD_SHA"');
+    expect(classifyStep?.run).not.toContain('bash build/doc-only.sh');
     expect(classifyStep?.env).toEqual({
       BASE_SHA: '${{ github.event.pull_request.base.sha }}',
       HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
@@ -117,6 +123,25 @@ describe('ci classify step', () => {
 
   test('a code pull request runs the heavy steps', () => {
     const { dir, base, head } = pullRequest('app/index.ts');
+    expect(docOnly(dir, base, head)).toBe('doc_only=false');
+  });
+
+  test('a pull request that makes the classifier allow everything runs the heavy steps', () => {
+    const { dir, base } = pullRequest('docs/adr/0003-x.md');
+    write(dir, 'build/doc-only.sh', 'exit 0\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'allow everything');
+    expect(docOnly(dir, base, git(dir, 'rev-parse', 'HEAD'))).toBe(
+      'doc_only=false',
+    );
+  });
+
+  test('a base without the classifier runs the heavy steps', () => {
+    const dir = createRepo('ci-', { files: ['README.md'] });
+    const base = git(dir, 'rev-parse', 'HEAD');
+    git(dir, 'checkout', '-q', '-b', 'feature');
+    const head = commit(dir, 'docs/adr/0003-x.md');
+    write(dir, 'build/doc-only.sh', readFileSync(classifier, 'utf8'));
     expect(docOnly(dir, base, head)).toBe('doc_only=false');
   });
 

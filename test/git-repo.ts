@@ -76,3 +76,13 @@ export function commit(dir: string, path: string) {
   git(dir, 'commit', '-q', '-m', `change ${path}`);
   return git(dir, 'rev-parse', 'HEAD');
 }
+
+export const zeroSha = '0'.repeat(40);
+
+export function pushLine(
+  local: string,
+  remote: string,
+  ref = 'refs/heads/feature',
+) {
+  return `${ref} ${local} ${ref} ${remote}\n`;
+}
