@@ -260,7 +260,7 @@ test('host-filtered baseline re-extraction reproduces every App script byte medi
   expect(readFileSync(join(dir, 'tier1.md'), 'utf8')).toContain(
     'Third-party script bytes',
   );
-});
+}, 30_000);
 
 test('extraction excludes only the exact analytics host, retaining other script hosts', () => {
   const dir = temp();

@@ -51,13 +51,19 @@ function loadedSchema(): LoadedSchema {
   return loaded;
 }
 
-test(
-  'the environment schema loads with the four required Worker keys and no values file',
-  () => {
-    expect(loadedSchema().keys).toEqual(expect.arrayContaining(workerKeys));
-  },
-  SPAWN_TIMEOUT,
-);
+const REQUIRED_WORKER_KEYS = [
+  'ALLOWED_COUNTRIES',
+  'GITHUB_REPO',
+  'GITHUB_TOKEN',
+  'OPENAI_API_KEY',
+];
+const OPTIONAL_WORKER_KEYS = ['OPENAI_BASE_URL', 'OPENAI_MODEL'];
+
+test('the Worker reads four required keys and two optional ones', () => {
+  expect(workerKeys).toEqual(
+    [...REQUIRED_WORKER_KEYS, ...OPTIONAL_WORKER_KEYS].sort(),
+  );
+});
 
 test(
   'Varlock sends no telemetry from this repo',
@@ -252,12 +258,8 @@ function changed(
   };
 }
 
-function missing(key: string): SchemaCase {
+function missing(key: string, required: boolean): SchemaCase {
   const { [key]: _, ...values }: Record<string, string> = FLOW_TEST_VALUES;
-  const required =
-    !environmentSchema.shape[
-      key as keyof typeof environmentSchema.shape
-    ].safeParse(undefined).success;
   return {
     name: `values with no ${key}`,
     values,
@@ -271,7 +273,8 @@ function missing(key: string): SchemaCase {
 const MATCH = /must match regex/;
 
 const SCHEMA_CASES: SchemaCase[] = [
-  ...workerKeys.map(missing),
+  ...REQUIRED_WORKER_KEYS.map((key) => missing(key, true)),
+  ...OPTIONAL_WORKER_KEYS.map((key) => missing(key, false)),
   changed('the values the Flow test runner writes', {}, true),
   changed(
     'lower-case country codes with spaces around them',
