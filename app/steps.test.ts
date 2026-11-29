@@ -25,6 +25,11 @@ test('twelve ordered Steps each link Previous to the Step before', () => {
   });
 });
 
+test('every Step has a distinct id', () => {
+  const ids = steps.map((step) => step.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
 test('a Step redirects to the first unmet prerequisite', () => {
   expect(guardStep('summary', {})).toBe('/info');
   expect(guardStep('summary', { info: summaryUser.info })).toBe('/experience');

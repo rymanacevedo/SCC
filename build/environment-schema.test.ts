@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { z } from 'zod';
 import { evalEnvironmentSchema } from '../evals/env.ts';
 import {
   environmentSchema,
@@ -59,10 +60,16 @@ const REQUIRED_WORKER_KEYS = [
 ];
 const OPTIONAL_WORKER_KEYS = ['OPENAI_BASE_URL', 'OPENAI_MODEL'];
 
-test('the Worker reads four required keys and two optional ones', () => {
-  expect(workerKeys).toEqual(
-    [...REQUIRED_WORKER_KEYS, ...OPTIONAL_WORKER_KEYS].sort(),
-  );
+test('the Worker environment schema declares four required keys and two optional ones', () => {
+  const shape: Record<string, z.ZodType> = environmentSchema.shape;
+  expect(
+    Object.fromEntries(
+      workerKeys.map((key) => [key, shape[key].safeParse(undefined).success]),
+    ),
+  ).toEqual({
+    ...Object.fromEntries(REQUIRED_WORKER_KEYS.map((key) => [key, false])),
+    ...Object.fromEntries(OPTIONAL_WORKER_KEYS.map((key) => [key, true])),
+  });
 });
 
 test(

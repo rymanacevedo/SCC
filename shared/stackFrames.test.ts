@@ -397,6 +397,7 @@ describe('sanitizeStackTrace', () => {
       4_000,
       { knownAssets: PUBLISHED },
     );
+    expect(once.endsWith('\n… [truncated]')).toBe(true);
     expect(once).not.toContain('[frame omitted]');
     expect(sanitizeStackTrace(once, 4_000, { knownAssets: PUBLISHED })).toBe(
       once,
