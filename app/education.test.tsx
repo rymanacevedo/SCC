@@ -282,7 +282,7 @@ test('stored User with four schools parses, reloads and renders, while Hub clear
     Array.from(hub.querySelectorAll('article > span')).map(
       (badge) => badge.textContent,
     ),
-  ).toEqual(entries.map((_, index) => String(index + 1)));
+  ).toEqual(['1', '2', '3', '4']);
   expect(
     hub
       .querySelector('article input[name="educationId"]')

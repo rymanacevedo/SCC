@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import {
   errorTelemetrySchema,
-  REPORT_FIELD_LIMITS,
   resetReportedTelemetryForTests,
 } from '../shared/errorReporting.ts';
 import { NO_ASSETS } from '../shared/reportAssets.ts';
@@ -116,10 +115,8 @@ test('auto-report cuts oversized telemetry instead of sending a body the Worker 
     `https://scc.example/${'a/'.repeat(2_500)}`,
   );
   const sent = JSON.parse(bodies[0] ?? '{}');
-  expect(sent.message.length).toBeLessThanOrEqual(REPORT_FIELD_LIMITS.message);
-  expect(sent.stackTrace.length).toBeLessThanOrEqual(
-    REPORT_FIELD_LIMITS.stackTrace,
-  );
-  expect(sent.url.length).toBeLessThanOrEqual(REPORT_FIELD_LIMITS.url);
+  expect(sent.message.length).toBeLessThanOrEqual(1_000);
+  expect(sent.stackTrace.length).toBeLessThanOrEqual(16_000);
+  expect(sent.url.length).toBeLessThanOrEqual(2_048);
   expect(errorTelemetrySchema.safeParse(sent).success).toBe(true);
 });

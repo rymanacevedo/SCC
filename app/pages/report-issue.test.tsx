@@ -6,7 +6,6 @@ import {
   expectNoSensitiveValues,
   SENSITIVE_URL,
 } from '../../test/sensitive-reports.ts';
-import { ERROR_MODAL_MESSAGE } from '../error-reporting.ts';
 import { buttonClass } from '../ui/button.tsx';
 import { ErrorPage, NotFoundPage } from './error.tsx';
 import { Shell } from './shell.tsx';
@@ -24,7 +23,9 @@ test('error and 404 pages render the old error card with primary Report an issue
       <ErrorPage />
     </Shell>,
   );
-  expect(html).toContain(ERROR_MODAL_MESSAGE);
+  expect(html).toContain(
+    'An error has occurred. Please click Report an issue to report this error.',
+  );
   expect(html).toContain('<footer');
   for (const [page, title] of [
     [<ErrorPage />, 'Something went wrong'],

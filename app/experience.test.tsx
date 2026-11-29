@@ -1,10 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
-import { usStates } from '../shared/usStates.ts';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
-import { SUGGESTION_FAILURE_MESSAGES } from './builder/suggestions.ts';
 import { ExperienceEntryPage } from './pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from './pages/experience-summary.tsx';
 import { ExperiencePage } from './pages/experience.tsx';
@@ -246,7 +244,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
     await new Promise((done) => setTimeout(done, 0));
   });
   expect(view.container.textContent).toContain(
-    SUGGESTION_FAILURE_MESSAGES.region,
+    "Suggestions aren't available in your region. You can still write your own answer.",
   );
   expect((view.$('textarea') as HTMLTextAreaElement).value).toBe('Typed');
   expect(view.$('nav a')?.getAttribute('href')).toBe('/experience?jobId=job-1');
@@ -339,7 +337,7 @@ test('Experience lays out month dates and a State select, with stored values pre
   expect(html).toMatch(
     /<option value="MA" selected[^>]*>Massachusetts<\/option>/,
   );
-  expect(html.match(/<option value="[A-Z]{2}"/g)).toHaveLength(usStates.length);
+  expect(html.match(/<option value="[A-Z]{2}"/g)).toHaveLength(51);
 });
 test('"I currently work here" disables End date, and unticking enables it again', async () => {
   const stored = await renderToString(

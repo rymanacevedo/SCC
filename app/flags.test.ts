@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { FLAGS_PATH } from '../shared/flags.ts';
 import { createFlagClient } from './flags.ts';
 
 const defaults = { alpha: false, beta: false };
@@ -44,7 +43,7 @@ test('current() is the defaults until a delayed load settles, then subscribers h
   expect(await second).toBe(loaded);
   expect(client.current()).toBe(loaded);
   expect(seen).toEqual([loaded]);
-  expect(calls).toEqual([{ url: FLAGS_PATH, accept: 'application/json' }]);
+  expect(calls).toEqual([{ url: '/api/flags', accept: 'application/json' }]);
 
   unsubscribe();
   await client.load();
