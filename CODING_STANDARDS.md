@@ -11,9 +11,10 @@
   pre-push skips typecheck and tests, and `ci` skips everything after the
   classify step but still passes. Anything off the allowlist, `docs/perf/`
   included, runs the full checks.
-- For a push or a PR range the classifier judges the net diff between the
-  endpoints, the same diff as `ci`'s `BASE...HEAD`, so a code change that
-  a later commit in the same push reverts does not force the full checks.
+- Pre-push judges every pushed commit, each side of a merge included, plus
+  the net diff, so a code change that a later commit in the same push
+  reverts still forces the full checks. `ci` judges only the net diff of
+  `BASE...HEAD`, because it checks the PR head.
 - `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig*.json` are the source of
   truth for formatting, lint and type rules.
 - The Review section is the Standard's fixed text. The ruleset it describes

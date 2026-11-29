@@ -153,6 +153,13 @@ describe('allowlist', () => {
     ).not.toBe(0);
   });
 
+  test('an unterminated last path is still classified', () => {
+    expect(classify(dir(), ['--paths'], 'README.md\napp/index.ts')).not.toBe(
+      0,
+    );
+    expect(classify(dir(), ['--paths'], 'README.md')).toBe(0);
+  });
+
   test('an empty path list is not doc-only', () => {
     expect(classify(dir(), ['--paths'], '')).not.toBe(0);
     expect(classify(dir(), ['--paths'], '\n')).not.toBe(0);
@@ -265,14 +272,45 @@ describe('pushed refs', () => {
     expect(push(dir, update(local, zero))).toBe(0);
   });
 
-  test('a code change reverted within the push is doc-only', () => {
+  test('a code change reverted within the push is not doc-only', () => {
     const dir = pushed();
     const remote = existing(dir);
     commit(dir, 'app/other.ts');
     git(dir, 'rm', '-q', 'app/other.ts');
     git(dir, 'commit', '-q', '-m', 'revert');
     const local = commit(dir, 'NOTES.md');
+    expect(push(dir, update(local, remote))).not.toBe(0);
+  });
+
+  test('a merge of doc-only branches is doc-only', () => {
+    const dir = pushed();
+    const remote = existing(dir);
+    git(dir, 'checkout', '-q', '-b', 'side');
+    commit(dir, 'docs/adr/0003-x.md');
+    git(dir, 'checkout', '-q', 'feature');
+    commit(dir, 'GLOSSARY.md');
+    git(dir, 'merge', '-q', '--no-edit', 'side');
+    const local = git(dir, 'rev-parse', 'HEAD');
     expect(push(dir, update(local, remote))).toBe(0);
+  });
+
+  test('code changed while resolving merges is not doc-only', () => {
+    const dir = pushed();
+    const remote = existing(dir);
+    const resolve = (side: string, doc: string, code: string) => {
+      git(dir, 'checkout', '-q', '-b', side, remote);
+      commit(dir, doc);
+      git(dir, 'checkout', '-q', 'feature');
+      git(dir, 'merge', '-q', '--no-commit', side);
+      write(dir, 'app/index.ts', code);
+      git(dir, 'add', '-A');
+      git(dir, 'commit', '-q', '--no-edit');
+    };
+    commit(dir, 'GLOSSARY.md');
+    resolve('one', 'docs/adr/0003-x.md', 'export const evil = 1;\n');
+    resolve('two', 'docs/adr/0004-x.md', 'app/index.ts\n');
+    const local = git(dir, 'rev-parse', 'HEAD');
+    expect(push(dir, update(local, remote))).not.toBe(0);
   });
 
   test('a new branch with a code commit is not doc-only', () => {

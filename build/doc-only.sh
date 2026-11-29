@@ -23,7 +23,6 @@ is_doc() {
     app/GLOSSARY.md | worker/GLOSSARY.md) return 0 ;;
     app/docs/adr/*/* | worker/docs/adr/*/*) return 1 ;;
     app/docs/adr/*.md | worker/docs/adr/*.md) return 0 ;;
-    */*/*) return 1 ;;
     */*) return 1 ;;
     *.md) return 0 ;;
     *) return 1 ;;
@@ -32,7 +31,7 @@ is_doc() {
 
 is_doc_only() {
   local path count=0
-  while IFS= read -r -d '' path; do
+  while IFS= read -r -d '' path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     count=$((count + 1))
     is_doc "$path" || return 1
@@ -42,6 +41,11 @@ is_doc_only() {
 
 changed_paths() {
   git diff --name-only --no-renames -z "$@" --
+}
+
+commit_paths() {
+  git log -m --format= --name-only --no-renames -z "$1..$2" -- || return 1
+  changed_paths "$1" "$2"
 }
 
 is_endpoint() {
@@ -90,7 +94,7 @@ pushed_paths() {
       git cat-file -e "$remote_sha^{commit}" 2>/dev/null || return 1
       base=$remote_sha
     fi
-    changed_paths "$base" "$local_sha" || return 1
+    commit_paths "$base" "$local_sha" || return 1
   done
 }
 
