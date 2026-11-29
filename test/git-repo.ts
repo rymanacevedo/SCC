@@ -11,7 +11,9 @@ import { dirname, join } from 'node:path';
 export const repoRoot = join(import.meta.dir, '..');
 
 export const gitEnv = {
-  ...process.env,
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+  ),
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'Test',

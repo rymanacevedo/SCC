@@ -11,6 +11,13 @@
   pre-push skips typecheck and tests, and `ci` skips everything after the
   classify step but still passes. Anything off the allowlist, `docs/perf/`
   included, runs the full checks.
+- The classifier reads git's raw diff records, not names, because a
+  symlink or gitlink at a doc path is not a doc. Only regular files
+  (`100644`, `100755`) added, deleted or modified count; a type change, any
+  other mode or an unparseable record runs the full checks. It passes
+  `--ignore-submodules=none` so `diff.ignoreSubmodules` cannot hide a
+  gitlink. `--paths` has no modes, so it rejects a leading `/`, `//` and
+  `.` or `..` segments instead.
 - Pre-push judges every pushed commit, each side of a merge included, plus
   the net diff, so a code change that a later commit in the same push
   reverts still forces the full checks. `ci` judges only the net diff of
