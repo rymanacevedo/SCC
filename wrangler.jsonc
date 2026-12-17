@@ -10,6 +10,7 @@
     "run_worker_first": ["/api/*"],
   },
   "vars": {
+    "OPENAI_MODEL": "gpt-6-luna",
     "ALLOWED_COUNTRIES": "US",
     "GITHUB_REPO": "rymanacevedo/SCC",
   },
