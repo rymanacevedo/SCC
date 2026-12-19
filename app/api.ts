@@ -11,6 +11,7 @@ import {
   SummarySchema,
 } from '../shared/schemas/generation.ts';
 import type { z } from '../shared/zod.ts';
+import { fetchSuggestions } from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
   400: 'validation',
@@ -18,15 +19,17 @@ const failureCodeByStatus: Record<number, FailureCode> = {
   404: 'not-found',
   405: 'method',
   415: 'media-type',
+  429: 'rate-limited',
 };
 async function post<T>(
   path: string,
   body: unknown,
   schema: z.ZodMiniType<T>,
   signal?: AbortSignal,
+  send: typeof fetchSuggestions = fetch,
 ): Promise<Result<T>> {
   try {
-    const response = await fetch(path, {
+    const response = await send(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -55,13 +58,13 @@ async function post<T>(
 export const createSummaries = (
   input: GenerationRequest,
   signal?: AbortSignal,
-) => post('/api/summaries', input, SummarySchema, signal);
+) => post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
 export const createSkills = (input: GenerationRequest, signal?: AbortSignal) =>
-  post('/api/skills', input, SkillsSchema, signal);
+  post('/api/skills', input, SkillsSchema, signal, fetchSuggestions);
 export const createExperience = (
   input: GenerationRequest,
   signal?: AbortSignal,
-) => post('/api/experience', input, ExperienceSchema, signal);
+) => post('/api/experience', input, ExperienceSchema, signal, fetchSuggestions);
 export const reportError = (
   input: SanitizedErrorTelemetry,
   signal?: AbortSignal,

@@ -1,0 +1,76 @@
+const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+
+export type BudgetPolicy = {
+  pool: string;
+  dailyUnits: number;
+  unitsPerRequest: number;
+  visitorRequests: number;
+  networkRequestsPerMinute: number;
+};
+
+export type Visitor = {
+  session: string | undefined;
+  resume: string;
+  network: string;
+  verified: boolean;
+};
+
+type Counters = {
+  get(key: string): unknown;
+  put(key: string, value: number): void;
+  list(): Iterable<[string, unknown]>;
+  delete(key: string): boolean;
+};
+
+// One synchronous transaction per pool. Only admitted requests create entries.
+export function reserveBudget(
+  counters: Counters,
+  policy: BudgetPolicy,
+  route: string,
+  visitor: Visitor,
+  now: number,
+) {
+  const day = Math.floor(now / DAY_MS);
+  if (counters.get('day') !== day) {
+    for (const [key] of Array.from(counters.list())) counters.delete(key);
+    counters.put('day', day);
+  }
+  const retryAfter = Math.ceil(((day + 1) * DAY_MS - now) / 1000);
+  const used = Number(counters.get('used') ?? 0);
+  if (used + policy.unitsPerRequest > policy.dailyUnits)
+    return { allowed: false, scope: 'global', retryAfter } as const;
+
+  const minute = Math.floor(now / MINUTE_MS);
+  const networkKey = `network:${minute}:${visitor.network}`;
+  const networkRequests = Number(counters.get(networkKey) ?? 0);
+  if (networkRequests >= policy.networkRequestsPerMinute)
+    return {
+      allowed: false,
+      scope: 'network',
+      retryAfter: Math.ceil(((minute + 1) * MINUTE_MS - now) / 1000),
+    } as const;
+
+  // A new resume on a shared workstation needs its own verification. Neither
+  // a client-selected resume ID nor a fabricated cookie grants an allowance.
+  const known =
+    visitor.session && counters.get(`session:${visitor.session}`) === 1;
+  const session = known ? visitor.session : undefined;
+  if (
+    !visitor.verified &&
+    (!session || counters.get(`resume:${session}:${visitor.resume}`) !== 1)
+  )
+    return { allowed: false, scope: 'challenge' } as const;
+  const id = session ?? crypto.randomUUID();
+  const key = `${route}:${id}:${visitor.resume}`;
+  const requests = Number(counters.get(key) ?? 0);
+  if (requests >= policy.visitorRequests)
+    return { allowed: false, scope: 'visitor', retryAfter } as const;
+
+  if (!session) counters.put(`session:${id}`, 1);
+  if (visitor.verified) counters.put(`resume:${id}:${visitor.resume}`, 1);
+  counters.put(networkKey, networkRequests + 1);
+  counters.put(key, requests + 1);
+  counters.put('used', used + policy.unitsPerRequest);
+  return { allowed: true, newSession: session ? undefined : id } as const;
+}

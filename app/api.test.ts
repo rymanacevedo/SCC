@@ -102,6 +102,7 @@ for (const [status, error] of [
   [404, 'not-found'],
   [405, 'method'],
   [415, 'media-type'],
+  [429, 'rate-limited'],
   [500, 'server'],
   [502, 'server'],
 ] as const) {
@@ -213,3 +214,46 @@ for (const [name, send] of [
     expect(await result).toEqual({ ok: false, error: 'aborted' });
   });
 }
+
+test('a verification challenge retries once with the same resume and removes the widget', async () => {
+  const calls: Headers[] = [];
+  mockFetch(async (_, init) => {
+    calls.push(new Headers(init?.headers));
+    return Response.json(
+      { error: 'Verification required.' },
+      { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+    );
+  });
+  let removed = false;
+  const widget = {
+    render(
+      _element: HTMLElement,
+      options: {
+        callback: (token: string) => void;
+        sitekey: string;
+        action: string;
+      },
+    ) {
+      expect(options.sitekey).toBe('public');
+      expect(options.action).toBe('suggestions');
+      options.callback('proof');
+      return 'widget';
+    },
+    remove() {
+      removed = true;
+    },
+  };
+  const browser = window as Window & { turnstile?: typeof widget };
+  browser.turnstile = widget;
+  try {
+    expect((await createSkills({ prompt: 'developer' })).ok).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].get('X-SCC-Resume')).toBeTruthy();
+    expect(calls[1].get('X-SCC-Resume')).toBe(calls[0].get('X-SCC-Resume'));
+    expect(calls[0].has('X-SCC-Turnstile')).toBe(false);
+    expect(calls[1].get('X-SCC-Turnstile')).toBe('proof');
+    expect(removed).toBe(true);
+  } finally {
+    delete browser.turnstile;
+  }
+});

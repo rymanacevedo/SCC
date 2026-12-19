@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { createApiRouter } from './router.ts';
 import { createWorker } from './worker.ts';
+export { RequestBudget } from './request-budget.ts';
 
 let cachedEnv: Env | undefined;
 let worker: ReturnType<typeof createWorker> | undefined;

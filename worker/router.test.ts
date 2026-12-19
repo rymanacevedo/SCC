@@ -6,7 +6,7 @@ import {
 } from '../shared/errorReporting.ts';
 import { MAX_PROMPT_LENGTH } from '../shared/schemas/generation.ts';
 import { withSignal } from '../test/abortable-request.ts';
-import { contractRequest } from '../test/contract-request.ts';
+import { contractRequest, unlimitedBudget } from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import {
   expectNoSensitiveValues,
@@ -19,6 +19,7 @@ import {
 import { createApiRouter } from './router.ts';
 
 const env = {
+  REQUEST_BUDGET: unlimitedBudget,
   ALLOWED_COUNTRIES: 'US',
   OPENAI_API_KEY: 'test',
   GITHUB_REPO: 'acme/scc',
@@ -192,9 +193,10 @@ test('generation routes return schema-shaped JSON through the injected model', a
 test('config failures are 500 and provider APICallError is 502', async () => {
   const log = spyOn(console, 'error').mockImplementation(() => {});
   await assertResponse(
-    await createApiRouter({ ALLOWED_COUNTRIES: 'US' }).fetch(
-      contractRequest('/api/summaries'),
-    ),
+    await createApiRouter({
+      ALLOWED_COUNTRIES: 'US',
+      REQUEST_BUDGET: unlimitedBudget,
+    }).fetch(contractRequest('/api/summaries')),
     500,
   );
   await assertResponse(

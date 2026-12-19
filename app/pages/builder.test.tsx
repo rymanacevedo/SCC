@@ -130,6 +130,17 @@ async function renderFailedSummary(fail: () => Promise<Response>) {
     ) as HTMLButtonElement | undefined;
   return { view, settle, retry, calls: () => calls };
 }
+test('a 429 invites a later attempt and keeps manual entry available', async () => {
+  const { view, retry } = await renderFailedSummary(async () =>
+    Response.json({ error: 'sensitive' }, { status: 429 }),
+  );
+  expect(view.$('aside [role="status"]')?.textContent).toBe(
+    'Suggestion limit reached. Please try again later. You can still write your own answer.',
+  );
+  expect(retry()).toBeUndefined();
+  expect(view.$('textarea[name="summary"]')).not.toBeNull();
+});
+
 test('a region Suggestion failure says why and offers no Retry', async () => {
   const { view, retry } = await renderFailedSummary(async () =>
     Response.json({ error: 'sensitive' }, { status: 403 }),

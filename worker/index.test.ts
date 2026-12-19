@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import { withSignal } from '../test/abortable-request.ts';
-import { contractRequest } from '../test/contract-request.ts';
+import { contractRequest, unlimitedBudget } from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import {
   expectNoSensitiveValues,
@@ -148,7 +148,11 @@ test('the Worker logs a client disconnect during generation as a cancellation, n
   try {
     const worker = createWorker(
       createApiRouter(
-        { ALLOWED_COUNTRIES: 'US', OPENAI_API_KEY: 'test' },
+        {
+          ALLOWED_COUNTRIES: 'US',
+          OPENAI_API_KEY: 'test',
+          REQUEST_BUDGET: unlimitedBudget,
+        },
         { resolveModel: () => model },
       ),
     );

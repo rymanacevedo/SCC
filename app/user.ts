@@ -11,6 +11,7 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
+import { RESUME_KEY } from './visitor.ts';
 
 export type { Drafts, Section, User } from '../shared/schemas/user.ts';
 export const STORAGE_KEY = 'scc:user';
@@ -200,6 +201,7 @@ export function createUserStorage(
     try {
       storage().removeItem(STORAGE_KEY);
       storage().removeItem(BACKUP_KEY);
+      storage().removeItem(RESUME_KEY);
       return { ok: true, value: undefined };
     } catch {
       return { ok: false, error: 'storage' };

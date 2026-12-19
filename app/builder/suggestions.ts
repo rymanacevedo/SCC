@@ -1,23 +1,29 @@
 import type { Handle } from 'remix/component';
 import type { FailureCode, Result } from '../../shared/result.ts';
 
-export type SuggestionFailure = 'region' | 'offline' | 'generator';
+export type SuggestionFailure =
+  | 'region'
+  | 'offline'
+  | 'rate-limited'
+  | 'generator';
 
 const WRITE_YOUR_OWN = 'You can still write your own answer.';
 export const SUGGESTION_FAILURE_MESSAGES: Record<SuggestionFailure, string> = {
   region: `Suggestions aren't available in your region. ${WRITE_YOUR_OWN}`,
   offline: `Suggestions couldn't load. Check your internet connection and try again. ${WRITE_YOUR_OWN}`,
+  'rate-limited': `Suggestion limit reached. Please try again later. ${WRITE_YOUR_OWN}`,
   generator: `Suggestions couldn't be generated right now. Please try again. ${WRITE_YOUR_OWN}`,
 };
 
 export function suggestionFailure(code: FailureCode): SuggestionFailure {
   if (code === 'forbidden') return 'region';
+  if (code === 'rate-limited') return code;
   if (code === 'network') return 'offline';
   return 'generator';
 }
 
 export const canRetrySuggestions = (failure: SuggestionFailure) =>
-  failure !== 'region';
+  failure !== 'region' && failure !== 'rate-limited';
 
 export function loadSuggestions<T, P>(
   handle: Handle<P>,

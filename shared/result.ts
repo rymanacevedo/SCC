@@ -7,6 +7,7 @@ export type FailureCode =
   | 'not-found'
   | 'method'
   | 'media-type'
+  | 'rate-limited'
   | 'server';
 export type Result<T> =
   | { ok: true; value: T }

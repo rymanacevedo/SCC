@@ -12,6 +12,7 @@ import {
   STORAGE_KEY,
   serializePrompt,
 } from './user.ts';
+import { RESUME_KEY } from './visitor.ts';
 
 function setup() {
   const mock = createSessionStorageMock();
@@ -174,11 +175,13 @@ test('quota or inaccessible storage returns a failed Result', () => {
   ).toEqual({ ok: false, error: 'storage' });
 });
 test('Start over discards User and every Draft', () => {
-  const { storage } = setup();
+  const { storage, mock } = setup();
+  mock.setItem(RESUME_KEY, 'previous');
   storage.write('info', info);
   storage.writeDraft('experience', { jobTitle: 'typed' });
   storage.writeDraft('education', { schoolName: 'typed' });
   expect(storage.startOver().ok).toBe(true);
+  expect(mock.getItem(RESUME_KEY)).toBeNull();
   expect(storage.read()).toMatchObject({ value: { user: {}, drafts: {} } });
 });
 test('prompt serializer uses stored experience and escapes answer markup', () => {

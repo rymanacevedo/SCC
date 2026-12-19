@@ -14,6 +14,10 @@
     "ALLOWED_COUNTRIES": "US",
     "GITHUB_REPO": "rymanacevedo/SCC",
   },
+  "durable_objects": {
+    "bindings": [{ "name": "REQUEST_BUDGET", "class_name": "RequestBudget" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RequestBudget"] }],
   "observability": {
     "enabled": true,
   },

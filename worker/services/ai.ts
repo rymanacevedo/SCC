@@ -93,6 +93,12 @@ async function generateSection<OUTPUT>({
         }
         throw error;
       }
+      // oxlint-disable-next-line no-console
+      console.log({
+        category: 'generation_usage',
+        inputTokens: result.totalUsage.inputTokens,
+        outputTokens: result.totalUsage.outputTokens,
+      });
       if (result.finishReason === 'length') {
         try {
           return result.output;
