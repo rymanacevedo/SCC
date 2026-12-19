@@ -118,6 +118,45 @@ describe('editPhoneInput', () => {
     ).toEqual({ value: '720-775-5473', cursor: 3 });
   });
 
+  test('any insertion into a full number without a selection is dropped', () => {
+    for (const inputType of [
+      'insertFromPaste',
+      'insertReplacementText',
+      'insertCompositionText',
+      'insertFromDrop',
+    ])
+      expect(
+        editPhoneInput({
+          previous: '720-775-5473',
+          next: '720-9998-775-5473',
+          cursor: 8,
+          inputType,
+          hadSelection: false,
+        }),
+      ).toEqual({ value: '720-775-5473', cursor: 3 });
+  });
+
+  test('a paste over a selection or into a non-full number keeps the first 10 digits', () => {
+    expect(
+      editPhoneInput({
+        previous: '720-775-5473',
+        next: '720-99987-5473',
+        cursor: 9,
+        inputType: 'insertFromPaste',
+        hadSelection: true,
+      }),
+    ).toEqual({ value: '720-999-8754', cursor: 10 });
+    expect(
+      editPhoneInput({
+        previous: '720-775-547',
+        next: '720-775-5479999',
+        cursor: 15,
+        inputType: 'insertFromPaste',
+        hadSelection: false,
+      }),
+    ).toEqual({ value: '720-775-5479', cursor: 12 });
+  });
+
   test('a mid-number deletion keeps the cursor where the digit was', () => {
     expect(
       editPhoneInput({
