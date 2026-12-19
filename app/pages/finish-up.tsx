@@ -1,5 +1,6 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
+import { formatStoredPhone } from '../../shared/phone.ts';
 import { BuilderLayout, type BuilderPageProps } from '../builder/layout.tsx';
 import {
   getEducationGraduationLabel,
@@ -51,7 +52,7 @@ function SectionContent(handle: Handle<{ section: Section; user: User }>) {
               {[info?.city, info?.state].filter(Boolean).join(', ')}{' '}
               {info?.zipCode}
             </Detail>
-            <Detail label="Phone">{info?.phone}</Detail>
+            <Detail label="Phone">{formatStoredPhone(info?.phone)}</Detail>
             <Detail label="Email">{info?.email}</Detail>
           </div>
         );

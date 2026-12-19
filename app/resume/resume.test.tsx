@@ -24,7 +24,7 @@ test('full User produces the ordered semantic Outline without styling', () => {
     {
       section: 'info',
       kind: 'contact-line',
-      text: 'ada@example.com | 1234567890',
+      text: 'ada@example.com | 123-456-7890',
     },
     { section: 'info', kind: 'spacer', text: '' },
     { section: 'summary', kind: 'section-title', text: 'SUMMARY' },
@@ -71,6 +71,12 @@ test('partial User includes only present content; education sorts without mutati
       .map((block) => block.text),
   ).toEqual(['Current', 'New', 'Old', 'Certificate']);
   expect(education[0]!.schoolName).toBe('Old');
+});
+test('contact line passes an unexpected stored phone through unchanged and omits an empty one', () => {
+  const contact = (phone: string) =>
+    createOutline({ info: { ...summaryUser.info!, phone } })[1]!.text;
+  expect(contact('555-12')).toBe('ada@example.com | 555-12');
+  expect(contact('')).toBe('ada@example.com');
 });
 test('Preview contains every Block in order and one Edit link per Section that Revisits from the Preview', async () => {
   const html = await renderToString(<Preview outline={outline} />);

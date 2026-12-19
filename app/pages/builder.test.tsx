@@ -59,6 +59,51 @@ test('Info and Summary string render typed values, Field errors and Form errors'
     summaryHtml.indexOf('<aside'),
   );
 });
+test('Info Phone field shows the stored phone and partial Field error values formatted, with no placeholder', async () => {
+  const html = await renderToString(<InfoPage url={url} values={info} />);
+  const phone = new DOMParser()
+    .parseFromString(html, 'text/html')
+    .querySelector('#phone') as HTMLInputElement;
+  expect(phone.getAttribute('value')).toBe('123-456-7890');
+  expect(phone.hasAttribute('placeholder')).toBe(false);
+  const errored = await renderToString(
+    <InfoPage
+      url={url}
+      values={{ ...info, phone: '72077' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(errored).toContain('value="720-77"');
+  expect(errored).toContain('Phone number must be 10 digits');
+});
+test('Info Phone field formats typing, paste and Backspace across a dash live', async () => {
+  const view = render(<InfoPage url={url} values={{ ...info, phone: '' }} />);
+  cleanups.push(view.cleanup);
+  const phone = view.$('#phone') as HTMLInputElement;
+  const type = async (value: string, cursor: number, inputType: string) => {
+    phone.value = value;
+    phone.setSelectionRange(cursor, cursor);
+    await view.act(() => {
+      phone.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType }),
+      );
+    });
+  };
+  await type('7207', 4, 'insertText');
+  expect(phone.value).toBe('720-7');
+  expect(phone.selectionStart).toBe(5);
+  await type('(720) 775-5473 ext', 18, 'insertFromPaste');
+  expect(phone.value).toBe('720-775-5473');
+  await type('720775-5473', 3, 'deleteContentBackward');
+  expect(phone.value).toBe('727-755-473');
+  expect(phone.selectionStart).toBe(2);
+  const email = view.$('#email') as HTMLInputElement;
+  email.value = 'a-b@example.com';
+  await view.act(() => {
+    email.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  expect(email.value).toBe('a-b@example.com');
+});
 test('Suggestions reserve space during loading, pick only on click, and retain typed text on updates', async () => {
   let resolve!: (value: Response) => void;
   let calls = 0;

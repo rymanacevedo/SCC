@@ -62,6 +62,45 @@ describe('Personal info', () => {
       email: 'ada@example.com',
     });
   });
+
+  const person = {
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    city: 'Austin',
+    state: 'TX',
+    zipCode: '12345',
+    email: 'ada@example.com',
+  };
+
+  test('stores raw 10 digits from standard phone punctuation', () => {
+    for (const phone of [
+      '720-775-5473',
+      '(720) 775-5473',
+      '720 775 5473',
+      '720.775.5473',
+      '7207755473',
+    ])
+      expect(dataFor(PersonalInfoSchema, { ...person, phone }).phone).toBe(
+        '7207755473',
+      );
+  });
+
+  test('phone stays optional: missing, empty and whitespace-only pass', () => {
+    expect(dataFor(PersonalInfoSchema, person).phone).toBeUndefined();
+    expect(dataFor(PersonalInfoSchema, { ...person, phone: '' }).phone).toBe(
+      '',
+    );
+    expect(dataFor(PersonalInfoSchema, { ...person, phone: '   ' }).phone).toBe(
+      '',
+    );
+  });
+
+  test('rejects letters and wrong digit counts', () => {
+    for (const phone of ['abc', 'abc7207755473', '720-77', '1-720-775-5473'])
+      expect(errorsFor(PersonalInfoSchema, { ...person, phone })).toEqual({
+        phone: ['Phone number must be 10 digits'],
+      });
+  });
 });
 
 test('Summary requires 50 characters', () => {
