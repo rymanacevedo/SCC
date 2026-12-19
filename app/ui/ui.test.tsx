@@ -227,6 +227,38 @@ test('a masked Field on an input without a text selection still formats edits', 
   expect(input.value).toBe('720-7');
 });
 
+test('a masked Field leaves IME composition alone and masks once it ends', async () => {
+  const view = mount(<Field name="phone" label="Phone" mask={phoneMask} />);
+  const input = view.$('#phone') as HTMLInputElement;
+  const compose = async (value: string, isComposing: boolean) => {
+    const inputType = 'insertCompositionText';
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { bubbles: true, inputType, isComposing }),
+    );
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType, isComposing }),
+      );
+    });
+  };
+  input.dispatchEvent(
+    new CompositionEvent('compositionstart', { bubbles: true }),
+  );
+  await compose('7207', true);
+  expect(input.value).toBe('7207');
+  await compose('72077', false);
+  expect(input.value).toBe('72077');
+  await view.act(() => {
+    input.dispatchEvent(
+      new CompositionEvent('compositionend', { bubbles: true, data: '72077' }),
+    );
+  });
+  expect(input.value).toBe('720-77');
+  expect(input.selectionStart).toBe(6);
+});
+
 test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {
   const view = mount(
     <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,

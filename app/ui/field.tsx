@@ -66,29 +66,44 @@ const SELECTABLE_TYPES = new Set(['text', 'tel', 'search', 'url', 'password']);
 function inputMaskMixins(mask: InputMask) {
   let previous = '';
   let hadSelection: boolean | undefined;
+  const capture = (input: HTMLInputElement) => {
+    previous = input.value;
+    hadSelection = input.selectionStart !== input.selectionEnd;
+  };
+  const apply = (input: HTMLInputElement, inputType: string) => {
+    const edit = mask.edit({
+      previous,
+      next: input.value,
+      cursor: input.selectionStart ?? input.value.length,
+      inputType,
+      hadSelection,
+    });
+    input.value = edit.value;
+    if (SELECTABLE_TYPES.has(input.type))
+      input.setSelectionRange(edit.cursor, edit.cursor);
+    previous = edit.value;
+    hadSelection = undefined;
+  };
+  // Rewriting the value mid-composition breaks the IME, so composition
+  // updates pass through and the mask runs once on compositionend, against
+  // the value from before the composition started.
+  const composing = (event: InputEvent) =>
+    event.isComposing || event.inputType === 'insertCompositionText';
   return [
     ref((node: HTMLInputElement) => {
       previous = node.value;
     }),
+    on<HTMLInputElement, 'compositionstart'>('compositionstart', (event) => {
+      capture(event.currentTarget);
+    }),
+    on<HTMLInputElement, 'compositionend'>('compositionend', (event) => {
+      apply(event.currentTarget, 'insertCompositionText');
+    }),
     on<HTMLInputElement, 'beforeinput'>('beforeinput', (event) => {
-      const input = event.currentTarget;
-      previous = input.value;
-      hadSelection = input.selectionStart !== input.selectionEnd;
+      if (!composing(event)) capture(event.currentTarget);
     }),
     on<HTMLInputElement, 'input'>('input', (event) => {
-      const input = event.currentTarget;
-      const edit = mask.edit({
-        previous,
-        next: input.value,
-        cursor: input.selectionStart ?? input.value.length,
-        inputType: event.inputType,
-        hadSelection,
-      });
-      input.value = edit.value;
-      if (SELECTABLE_TYPES.has(input.type))
-        input.setSelectionRange(edit.cursor, edit.cursor);
-      previous = edit.value;
-      hadSelection = undefined;
+      if (!composing(event)) apply(event.currentTarget, event.inputType);
     }),
   ];
 }
