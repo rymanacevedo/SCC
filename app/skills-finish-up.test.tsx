@@ -159,6 +159,8 @@ test('Skills markup carries values and errors; finish-up lists completed Section
     />,
   );
   expect(finish).not.toContain('Start over');
+  expect(finish).toContain('123-456-7890');
+  expect(finish).not.toContain('1234567890');
   expect(finish).toMatch(
     /<button[^>]*type="submit"[^>]*>Preview Resume<\/button>/,
   );

@@ -1,3 +1,4 @@
+import { normalizePhone } from '../phone.ts';
 import { z } from '../zod.ts';
 
 export const PersonalInfoSchema = z.object({
@@ -9,7 +10,7 @@ export const PersonalInfoSchema = z.object({
   phone: z
     .pipe(
       z.optional(z.string()),
-      z.transform((val) => (val ? val.replace(/-/g, '') : val)),
+      z.transform((val) => (val === undefined ? val : normalizePhone(val))),
     )
     .check(
       z.refine((val) => !val || /^\d{10}$/.test(val), {

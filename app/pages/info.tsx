@@ -1,4 +1,5 @@
 import type { Handle } from 'remix/component';
+import { phoneMask } from '../../shared/phone.ts';
 import { usStates } from '../../shared/usStates.ts';
 import {
   BuilderField,
@@ -31,6 +32,7 @@ export function InfoPage(handle: Handle<BuilderPageProps>) {
             type={type}
             options={name === 'state' ? usStates : undefined}
             placeholder={name === 'state' ? 'Select a state' : undefined}
+            mask={name === 'phone' ? phoneMask : undefined}
             values={handle.props.values}
             errors={handle.props.errors}
           />
