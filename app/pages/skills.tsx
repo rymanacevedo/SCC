@@ -1,4 +1,5 @@
 import type { Handle } from 'remix/component';
+import { defaultSkills } from '../../shared/skill-suggestions.ts';
 import { createSkills } from '../api.ts';
 import type { FormValues } from '../builder/form.ts';
 import { BuilderLayout, type BuilderPageProps } from '../builder/layout.tsx';
@@ -44,9 +45,15 @@ export function SkillsPage(handle: Handle<BuilderPageProps>) {
       );
     void handle.update();
   }
-  const suggestions = loadSuggestions(handle, (signal) =>
-    createSkills({ prompt: handle.props.prompt ?? '' }, signal),
-  );
+  const prompt = handle.props.prompt;
+  const suggestions = prompt?.trim()
+    ? loadSuggestions(handle, (signal) => createSkills({ prompt }, signal))
+    : {
+        state: 'done' as const,
+        value: defaultSkills,
+        failure: undefined,
+        retry() {},
+      };
   return () => {
     const errored = categories.filter(
       (category) => handle.props.errors?.[category]?.length,
@@ -65,7 +72,7 @@ export function SkillsPage(handle: Handle<BuilderPageProps>) {
               groups={categories.map((category) => ({
                 title:
                   category === 'expertRecommended'
-                    ? 'Expert Skills'
+                    ? 'Recommended Skills'
                     : 'Other Skills',
                 items: suggestions.value?.[category] ?? [],
                 pick: (text) => add(text, category),

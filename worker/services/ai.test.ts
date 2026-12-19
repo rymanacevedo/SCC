@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import { APICallError } from 'ai';
+import {
+  defaultSkills,
+  reserveSkills,
+} from '../../shared/skill-suggestions.ts';
 import { createMockJsonModel } from '../../test/mock-model.ts';
 import { UpstreamTimeoutError } from '../lib/deadline.ts';
-import { createExperience, createSkills, createSummaries } from './ai.ts';
+import {
+  createExperience,
+  createSkills,
+  createSummaries,
+  generateSkills,
+} from './ai.ts';
 
 afterEach(() => {
   jest.useRealTimers();
@@ -78,3 +87,68 @@ describe.each(sectionGenerators)(
     });
   },
 );
+
+test('Skills keeps distinct ranked suggestions before filling either group', async () => {
+  const raw = {
+    expertRecommended: [
+      '  GOOD   ATTITUDE! ',
+      'good attitude',
+      '  ',
+      'Ability to work under pressure',
+      'Leadership (groups)',
+      'Attention To Detail.',
+      'leadership',
+      'Works well under pressure',
+      'Planning',
+      'Extra',
+    ],
+    other: [
+      'GOOD ATTITUDE',
+      'reliability',
+      'Reliability.',
+      'Patience',
+      'teamwork',
+      'Organization',
+      'Empathy',
+      'Extra',
+    ],
+  };
+  const model = createMockJsonModel(raw);
+  expect(await generateSkills(prompt, model)).toEqual({
+    raw,
+    suggestions: {
+      expertRecommended: [
+        'Good attitude',
+        'Attention to detail',
+        'Leadership',
+        'Works well under pressure',
+        'Planning',
+      ],
+      other: ['Reliability', 'Patience', 'Teamwork', 'Organization', 'Empathy'],
+    },
+    replacements: 0,
+  });
+  expect(model.doGenerateCalls).toHaveLength(1);
+});
+
+test('Skills preserves valid alternatives even when they match every recommended default', async () => {
+  const raw = {
+    expertRecommended: ['...'],
+    other: [...defaultSkills.expertRecommended],
+  };
+  const result = await generateSkills(prompt, createMockJsonModel(raw));
+  expect(result.suggestions.other).toEqual(raw.other);
+  expect(result.suggestions.expertRecommended).toEqual(
+    reserveSkills.slice(0, 5),
+  );
+  expect(result.replacements).toBe(5);
+});
+
+test('Skills fills an empty successful response without additional inference', async () => {
+  const model = createMockJsonModel({ expertRecommended: [], other: [] });
+  expect(await createSkills(prompt, model)).toEqual({
+    expertRecommended: [...defaultSkills.expertRecommended],
+    other: [...defaultSkills.other],
+  });
+  expect(model.doGenerateCalls).toHaveLength(1);
+});

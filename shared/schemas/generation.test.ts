@@ -56,7 +56,12 @@ test('the model is asked for summaries with their descriptions', async () => {
 });
 
 test('the model is asked for skills with their descriptions', async () => {
-  expect(await jsonSchemaFor(SkillsSchema)).toEqual(suggestions('skills'));
+  const expected = suggestions('skills');
+  expected.properties.expertRecommended.description =
+    'Five most relevant transferable soft skills, one per label, up to four words each.';
+  expected.properties.other.items.description =
+    'An additional distinct soft skill, up to four words. Return five alternatives.';
+  expect(await jsonSchemaFor(SkillsSchema)).toEqual(expected);
 });
 
 test('the model is asked for experience with their descriptions', async () => {

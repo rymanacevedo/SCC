@@ -54,7 +54,7 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await page.click('aside button');
     await submit(page, '/summary');
     expect((await stored(page)).user.skills.expertRecommended).toEqual([
-      'TypeScript',
+      'Teamwork',
     ]);
     await page.waitForSelector('aside button');
     await page.click('aside button');
