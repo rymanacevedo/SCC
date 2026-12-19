@@ -1,14 +1,26 @@
+// Three variants of resume-based job research, switchable via ?variant=, on the existing /resume route.
 import { type Handle, on } from 'remix/component';
 import { downloadDocument } from '../resume/download.ts';
+import {
+  jobResearchPrototypeVariants,
+  VariantA,
+  VariantB,
+  VariantC,
+} from '../resume/job-research-prototype-variants.tsx';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { PageHeading } from '../ui/heading.tsx';
+import { PrototypeSwitcher } from '../ui/prototype-switcher.tsx';
+import type { User } from '../user.ts';
 
 export interface ResumeProps {
   outline: Outline;
+  user?: User;
+  usingSampleUser?: boolean;
+  variant?: string;
   error?: string;
 }
 
@@ -43,7 +55,38 @@ export function ResumePage(handle: Handle<ResumeProps>) {
     }
   }
   return () => {
-    const disabled = pending || !handle.props.outline.length;
+    const {
+      outline,
+      user,
+      usingSampleUser = false,
+      variant,
+      error,
+    } = handle.props;
+    const prototypeActive = Boolean(variant) && !import.meta.env?.PROD;
+    if (prototypeActive && variant) {
+      const variantProps = {
+        outline,
+        user: user ?? {},
+        usingSampleUser,
+        exportPending: pending,
+        exportError,
+        pageError: error,
+        onExport: exportDocument,
+      };
+      return (
+        <>
+          {variant === 'A' ? <VariantA {...variantProps} /> : null}
+          {variant === 'B' ? <VariantB {...variantProps} /> : null}
+          {variant === 'C' ? <VariantC {...variantProps} /> : null}
+          <PrototypeSwitcher
+            variants={jobResearchPrototypeVariants}
+            current={variant}
+          />
+        </>
+      );
+    }
+
+    const disabled = pending || !outline.length;
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeading
@@ -67,13 +110,13 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         <p role="status" aria-live="polite" className="mt-2 mb-4 text-sm">
           {pending ? 'Creating Export…' : ''}
         </p>
-        {exportError || handle.props.error ? (
+        {exportError || error ? (
           <div className="mb-4">
-            <Alert tone="error">{exportError || handle.props.error}</Alert>
+            <Alert tone="error">{exportError || error}</Alert>
           </div>
         ) : null}
         <div className={cardClass('outlined', 'p-8')}>
-          <Preview outline={handle.props.outline} />
+          <Preview outline={outline} />
         </div>
       </div>
     );
