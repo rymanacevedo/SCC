@@ -1,5 +1,4 @@
 import { type Handle, on } from 'remix/component';
-import { StartOver } from '../builder/start-over.tsx';
 import { downloadDocument } from '../resume/download.ts';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
@@ -76,7 +75,6 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         <div className={cardClass('outlined', 'p-8')}>
           <Preview outline={handle.props.outline} />
         </div>
-        <StartOver action="/resume" />
       </div>
     );
   };

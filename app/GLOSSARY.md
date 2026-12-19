@@ -20,10 +20,6 @@ _Avoid_: profile, session data, resume data
 An entry for a Section the user is still answering, not yet part of the User.
 _Avoid_: queued entry, pending entry, work in progress
 
-**Start over**:
-The user's action that discards the User, every Draft and the current Suggestion allowance and returns to the beginning of the builder.
-_Avoid_: reset, clear, new resume
-
 **Step**:
 A Builder page's position in the fixed order the builder walks from Info to the Preview.
 _Avoid_: stage, screen, wizard step

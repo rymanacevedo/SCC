@@ -11,7 +11,6 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
-import { RESUME_KEY } from './visitor.ts';
 
 export type { Drafts, Section, User } from '../shared/schemas/user.ts';
 export const STORAGE_KEY = 'scc:user';
@@ -197,16 +196,6 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
-  function startOver(): Result<void> {
-    try {
-      storage().removeItem(STORAGE_KEY);
-      storage().removeItem(BACKUP_KEY);
-      storage().removeItem(RESUME_KEY);
-      return { ok: true, value: undefined };
-    } catch {
-      return { ok: false, error: 'storage' };
-    }
-  }
   return {
     read,
     write,
@@ -215,7 +204,6 @@ export function createUserStorage(
     seedDraft,
     deleteEntry,
     clearDrafts,
-    startOver,
   };
 }
 export const userStorage = createUserStorage();

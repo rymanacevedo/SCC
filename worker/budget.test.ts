@@ -111,7 +111,7 @@ test('unknown cookies, failed checks and tokens for another host or action never
   expect(entries.has('used')).toBe(false);
 });
 
-test('verified visitors on one IP have separate route limits, including after Start over', async () => {
+test('verified visitors on one IP have separate route limits, including in a new tab', async () => {
   const { send, model, advance, entries, log, verify } = fixture();
   const cookie = session(await send({ token: 'valid' }));
   for (let i = 1; i < 6; i++) expect((await send({ cookie })).status).toBe(200);
