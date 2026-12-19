@@ -141,7 +141,7 @@ export function Field(handle: Handle<FieldProps>) {
           {...attributes}
           type={type}
           list={undefined}
-          defaultValue={mask ? mask.format(value) : value}
+          defaultValue={mask && !invalid ? mask.format(value) : value}
           placeholder={placeholder}
           className={controlClass('input', invalid)}
           mix={maskMixins}
