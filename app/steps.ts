@@ -113,6 +113,17 @@ export function validatedReturnUrl(url: URL): string | undefined {
     return undefined;
   }
 }
+export function revisitHref(
+  path: string,
+  returnUrl: string | undefined,
+  params: Record<string, string> = {},
+): string {
+  const query = new URLSearchParams({
+    ...params,
+    ...(returnUrl ? { returnUrl } : {}),
+  }).toString();
+  return query ? `${path}?${query}` : path;
+}
 export function builderNav(id: StepId, url: URL) {
   const index = steps.findIndex((step) => step.id === id);
   let previous: string = index > 0 ? steps[index - 1].path : '/';

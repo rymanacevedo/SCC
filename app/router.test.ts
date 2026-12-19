@@ -158,3 +158,28 @@ test('router errors return 500 and auto-report once without waiting for reportin
     globalThis.fetch = original;
   }
 });
+test('Info Revisit from the Preview rejects an invalid submit without saving, then saves and returns to the Preview', async () => {
+  const { mock, storage, router } = setup();
+  for (const section of ['info', 'experience', 'education', 'skills'] as const)
+    storage.write(section, summaryUser[section]!);
+  storage.write('summary', { summary });
+  const revisit = '/info?returnUrl=%2Fresume';
+  expect((await router.fetch(builderRequest(revisit))).status).toBe(200);
+  const before = mock.getItem(STORAGE_KEY);
+  const invalid = await router.fetch(
+    builderRequest(revisit, { ...info, firstName: 'Grace', email: 'nope' }),
+  );
+  expect(invalid.status).toBe(400);
+  expect(mock.getItem(STORAGE_KEY)).toBe(before);
+  const saved = await router.fetch(
+    builderRequest(revisit, { ...info, firstName: 'Grace' }),
+  );
+  expect(saved.status).toBe(303);
+  expect(saved.headers.get('Location')).toBe('/resume');
+  const stored = storage.read();
+  expect(stored.ok && stored.value.user).toEqual({
+    ...summaryUser,
+    info: { ...info, firstName: 'Grace' },
+    summary: { summary },
+  });
+});

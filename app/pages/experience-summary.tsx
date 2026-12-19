@@ -18,12 +18,12 @@ export function ExperienceSummaryPage(handle: Handle<ExperienceHubProps>) {
         step="experience-summary"
         title="Work history summary"
         idField="jobId"
-        addHref="/experience"
+        editPath="/experience"
+        addPath="/experience"
         addLabel="+ Add another position"
         entries={entries.map((entry) => ({
           id: entry.jobId,
           title: entry.jobTitle,
-          editHref: `/experience?${new URLSearchParams({ jobId: entry.jobId, returnUrl: '/experience-summary' })}`,
           details: (
             <div>
               <p className="italic">

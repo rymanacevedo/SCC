@@ -3,7 +3,13 @@ import type { RemixNode } from 'remix/component/jsx-runtime';
 import { redirect } from 'remix/response/redirect';
 import { createController } from 'remix/router';
 import { get, post, route } from 'remix/routes';
-import { guardStep, type StepId, steps, validatedReturnUrl } from '../steps.ts';
+import {
+  guardStep,
+  revisitHref,
+  type StepId,
+  steps,
+  validatedReturnUrl,
+} from '../steps.ts';
 import type { Drafts, User, UserStorage } from '../user.ts';
 import { SAVE_ERROR } from './controller.tsx';
 import type { BuilderPageProps } from './layout.tsx';
@@ -67,7 +73,7 @@ export function createEntryHub<K extends keyof Drafts>(
           (data.get('intent') === 'delete' ? data.get(idField) : null);
         if (typeof id === 'string') {
           if (!storage.deleteEntry(section, id).ok) return failed();
-          return redirect(path, 303);
+          return redirect(revisitHref(path, validatedReturnUrl(url)), 303);
         }
         return redirect(validatedReturnUrl(url) ?? steps[index + 1]!.path, 303);
       },

@@ -1,7 +1,9 @@
 import type { Handle } from 'remix/component';
+import { revisitHref } from '../steps.ts';
 import { TextLink } from '../ui/link.tsx';
 import type { Block, Outline } from './outline.ts';
 
+const previewPath = '/resume';
 const editPaths = {
   info: '/info',
   experience: '/experience-summary',
@@ -48,7 +50,9 @@ export function Preview(handle: Handle<{ outline: Outline }>) {
         <div>
           {blocks[index - 1]?.section !== block.section && (
             <div className="flex justify-end">
-              <TextLink href={editPaths[block.section]}>
+              <TextLink
+                href={revisitHref(editPaths[block.section], previewPath)}
+              >
                 Edit{' '}
                 {block.section === 'info'
                   ? 'Info'

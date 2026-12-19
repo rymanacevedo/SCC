@@ -4,7 +4,7 @@ import { z } from '../../shared/zod.ts';
 import { ExperienceEntryPage } from '../pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from '../pages/experience-summary.tsx';
 import { ExperiencePage } from '../pages/experience.tsx';
-import { guardStep, validatedReturnUrl } from '../steps.ts';
+import { guardStep, revisitHref, validatedReturnUrl } from '../steps.ts';
 import { type Envelope, serializePrompt, type UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
 import { detailsFormSchema } from './details.ts';
@@ -88,10 +88,10 @@ export function experienceControllers(storage: UserStorage) {
         details: findExperience(envelope, job.jobId)?.details,
       });
     },
-    next: (url, job) => {
-      const returnUrl = validatedReturnUrl(url);
-      return `/experience-entry?${new URLSearchParams({ jobId: job.jobId, ...(returnUrl ? { returnUrl } : {}) })}`;
-    },
+    next: (url, job) =>
+      revisitHref('/experience-entry', validatedReturnUrl(url), {
+        jobId: job.jobId,
+      }),
   });
   const entry = createBuilderController({
     route: 'experience-entry',
@@ -132,7 +132,7 @@ export function experienceControllers(storage: UserStorage) {
         ? storage.writeEntry('experience', parsed.data)
         : { ok: false, error: 'validation' };
     },
-    next: () => experienceHubPath,
+    next: experienceHubPath,
   });
   const hub = createEntryHub(
     storage,

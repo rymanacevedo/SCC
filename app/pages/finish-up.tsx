@@ -10,6 +10,7 @@ import {
   formatExperienceDateRange,
   formatExperienceLocation,
 } from '../experience.ts';
+import { revisitHref } from '../steps.ts';
 import { cardClass } from '../ui/card.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { TextLink } from '../ui/link.tsx';
@@ -154,7 +155,7 @@ export function FinishUpPage(handle: Handle<FinishUpProps>) {
                         {title}
                       </h2>
                       <TextLink
-                        href={`${path}?${new URLSearchParams({ returnUrl: '/finish-up' })}`}
+                        href={revisitHref(path, '/finish-up')}
                         aria-label={`Edit ${label}`}
                       >
                         Edit
