@@ -160,21 +160,8 @@ uses the 1.6 fallback).
 
 ### 1.4 Web Analytics for the new hostname (done 2026-10-14)
 
-Done through the Cloudflare API: site tag `9899ff2ec4ac4b7296721a2d49b9ea43`, token in the
-`index.html` beacon tag.
-
-Cloudflare dashboard → Analytics & Logs → Web Analytics → Add a site → hostname
-`scc.ryan-avocado-6a07yrtc.workers.dev` (JS snippet, not proxied). Put the token into the shell
-on `main`: replace `REPLACE_WITH_WORKER_ANALYTICS_TOKEN` in the beacon tag in `index.html`, and
-land it by PR. Workers Builds redeploys `scc`.
-
-The beacon is verified on **production** in 3.2, not on the Version URL: the token is bound to
-the hostname by suffix match, so a `<alias>-scc.…workers.dev` preview may log a CORS error from
-`cloudflareinsights.com`. That error is expected and harmless on the preview.
-
-If the dashboard refuses a `workers.dev` hostname, record "field data: unavailable, hostname
-rejected" in the verdict's field-data appendix and continue. Field data is reported, never
-scored ([#183](https://github.com/rymanacevedo/SCC/issues/183)).
+Historical step, superseded by [ADR-0003](../adr/0003-app-shell-csp.md).
+Leave the Web Analytics beacon disabled. Use [Workers request metrics](csp.md).
 
 ### 1.5 Freeze Netlify (done 2026-10-14)
 
@@ -393,9 +380,7 @@ route, secret, or binding. All six must pass.
    `rymanacevedo/SCC` (proves `GITHUB_TOKEN` and `GITHUB_REPO`); close it with a comment
    "cutover smoke".
 
-Also confirm, without it being a gate: the Web Analytics beacon request to
-`cloudflareinsights.com/cdn-cgi/rum` returns 2xx in the browser's network panel, and the smoke
-requests show in `scc` → Logs.
+Check the [app shell headers and Workers request metrics](csp.md).
 
 **A failure here is not a rollback**: nobody has been moved. Fix forward on `main`, then return
 to 3.1 (which re-gates if the fix touched code). Record the date once all six pass.
@@ -497,8 +482,7 @@ Outcomes:
   production re-run under `docs/perf/remix-v3/cutover-rerun-<n>/` with a new verdict section.
   No rollback ([#183](https://github.com/rymanacevedo/SCC/issues/183)).
 
-The field-data appendix of the verdict is filled from Cloudflare Web Analytics once the new
-hostname has 7 days of traffic; append it in a follow-up commit on `main`.
+Historical Web Analytics field data ends with [ADR-0003](../adr/0003-app-shell-csp.md).
 
 ---
 

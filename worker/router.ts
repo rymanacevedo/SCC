@@ -14,6 +14,7 @@ import {
   generationRequestSchema,
   MAX_PROMPT_LENGTH,
 } from '../shared/schemas/generation.ts';
+import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
 import { jsonBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
@@ -150,6 +151,9 @@ export function createApiRouter(
       ],
     );
   }
+  router.route('POST', '/api/csp-report', {
+    handler: ({ request }) => handleCspReport(request),
+  });
   router.route('ANY', FLAGS_PATH, {
     handler: ({ request }) => handleFlagsRequest(request, env),
   });

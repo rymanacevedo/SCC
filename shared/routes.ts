@@ -17,6 +17,7 @@ export const APP_ROUTE_PATTERNS = [
 ] as const;
 
 export const API_ROUTE_PATTERNS = [
+  '/api/csp-report',
   '/api/errors',
   '/api/experience',
   FLAGS_PATH,
