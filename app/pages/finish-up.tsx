@@ -1,7 +1,6 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import { BuilderLayout, type BuilderPageProps } from '../builder/layout.tsx';
-import { StartOver } from '../builder/start-over.tsx';
 import {
   getEducationGraduationLabel,
   sortEducationEntries,
@@ -135,43 +134,40 @@ export function FinishUpPage(handle: Handle<FinishUpProps>) {
       return done ? [{ ...done, title }] : [];
     });
     return (
-      <div className="mx-auto max-w-4xl">
-        <BuilderLayout
-          {...handle.props}
-          step="finish-up"
-          title="Review Your Resume"
-          subtitle="Review and edit your information before finalizing your resume."
-          beforeForm={
-            sections.length ? (
-              <div className={cardClass('raised', 'mb-6')}>
-                {sections.map(({ section, label, path, title }) => (
-                  <section
-                    key={section}
-                    aria-label={title}
-                    className="border-b p-6 last:border-b-0"
-                  >
-                    <div className="mb-4 flex items-center justify-between">
-                      <h2 className="text-lg font-semibold text-gray-900">
-                        {title}
-                      </h2>
-                      <TextLink
-                        href={hrefWithReturn(path, stepPath('finish-up'))}
-                        aria-label={`Edit ${label}`}
-                      >
-                        Edit
-                      </TextLink>
-                    </div>
-                    <SectionContent section={section} user={user} />
-                  </section>
-                ))}
-              </div>
-            ) : null
-          }
-        >
-          {null}
-        </BuilderLayout>
-        <StartOver action="/finish-up" />
-      </div>
+      <BuilderLayout
+        {...handle.props}
+        step="finish-up"
+        title="Review Your Resume"
+        subtitle="Review and edit your information before finalizing your resume."
+        beforeForm={
+          sections.length ? (
+            <div className={cardClass('raised', 'mb-6')}>
+              {sections.map(({ section, label, path, title }) => (
+                <section
+                  key={section}
+                  aria-label={title}
+                  className="border-b p-6 last:border-b-0"
+                >
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-lg font-semibold text-gray-900">
+                      {title}
+                    </h2>
+                    <TextLink
+                      href={hrefWithReturn(path, stepPath('finish-up'))}
+                      aria-label={`Edit ${label}`}
+                    >
+                      Edit
+                    </TextLink>
+                  </div>
+                  <SectionContent section={section} user={user} />
+                </section>
+              ))}
+            </div>
+          ) : null
+        }
+      >
+        {null}
+      </BuilderLayout>
     );
   };
 }

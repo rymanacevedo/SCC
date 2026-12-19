@@ -50,9 +50,9 @@ per public IP in each UTC minute. Missing IPs share a fallback counter.
 The first request for Suggestions prompts Turnstile verification. The Worker
 checks the token, hostname and action before granting an allowance. A secure
 HTTP-only session cookie and a random identifier in session storage link the
-allowance to this resume. On a shared computer, confirm **Start over** between
-visitors to discard answers, drafts, the backup and the identifier. The next
-resume requires verification even if the cookie remains. The Durable Object
+allowance to this resume. On a shared computer, close the browser tab between
+visitors to discard answers, drafts, the backup and the identifier. Opening a
+new tab requires verification even if the cookie remains. The Durable Object
 stores identifiers, IP hashes and counters, clears them on the first request
 after midnight UTC and never receives resume text.
 
@@ -78,7 +78,7 @@ dollar limit.
 2. Deploy the Worker with the `REQUEST_BUDGET` binding and SQLite migration in
    `wrangler.jsonc`. The first migration requires `wrangler deploy`. Preview
    builds using `wrangler versions upload` cannot apply it.
-3. Verify Suggestions on two browsers behind one IP and again after Start over.
+3. Verify Suggestions on two browsers behind one IP and again in a new tab.
    Missing verification keys or unavailable storage block new paid sessions.
    Manual entry remains available.
 

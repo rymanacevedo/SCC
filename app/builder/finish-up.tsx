@@ -5,7 +5,6 @@ import { FinishUpPage } from '../pages/finish-up.tsx';
 import { guardStep, steps, validatedReturnUrl } from '../steps.ts';
 import type { User, UserStorage } from '../user.ts';
 import { SAVE_ERROR } from './controller.tsx';
-import { startOverAction } from './start-over-action.ts';
 
 export function completedSections(user: User) {
   return steps.flatMap((step) => {
@@ -61,26 +60,19 @@ export function createFinishUpController(storage: UserStorage) {
           />,
         );
       },
-      async action({ request, url, render }) {
-        const data = await request.formData();
+      async action({ url, render }) {
         const stored = storage.read();
-        const failed = (message: string, status: number) =>
-          render(
+        if (!stored.ok)
+          return render(
             <FinishUpPage
               url={url}
               values={{}}
-              completed={stored.ok ? completedSections(stored.value.user) : []}
-              user={stored.ok ? stored.value.user : {}}
-              errors={{ _form: [message] }}
+              completed={[]}
+              user={{}}
+              errors={{ _form: [SAVE_ERROR] }}
             />,
-            { status },
+            { status: 500 },
           );
-        if (data.get('intent') === 'start-over') {
-          const failure = startOverAction(data, storage);
-          if (failure) return failed(failure.error, failure.status);
-          return redirect('/', 303);
-        }
-        if (!stored.ok) return failed(SAVE_ERROR, 500);
         const target = guardStep('finish-up', stored.value.user);
         return redirect(target ?? validatedReturnUrl(url) ?? '/resume', 303);
       },

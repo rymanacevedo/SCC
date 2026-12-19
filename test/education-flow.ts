@@ -182,23 +182,31 @@ try {
   ]);
   assert.equal(stored.user.skills.expertRecommended[0], 'Stub suggestion');
   assert.equal(stored.user.summary.summary, summary);
-  await page.evaluate(() =>
-    [...document.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Start over')!
-      .click(),
-  );
-  await page.waitForSelector('[name="confirm"]');
-  assert.ok(await page.evaluate(() => sessionStorage.getItem('scc:user')));
-  await page.click('[name="confirm"]');
-  await waitPath('/');
   assert.equal(
-    await page.evaluate(() => sessionStorage.getItem('scc:user')),
-    null,
+    await page.evaluate(() =>
+      [...document.querySelectorAll('button')].some(
+        (button) => button.textContent === 'Start over',
+      ),
+    ),
+    false,
   );
+  await submit('/resume');
+  assert.equal(
+    await page.evaluate(() =>
+      [...document.querySelectorAll('button')].some(
+        (button) => button.textContent === 'Start over',
+      ),
+    ),
+    false,
+  );
+  const afterPreview = await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem('scc:user')!),
+  );
+  assert.deepEqual(afterPreview.user, stored.user);
   assert.equal(stored.drafts.education, undefined);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS full builder Flow: home through finish-up, Suggestions, confirmed Start over; education: three schools, sorted Hub, cap, Revisit, inline year recovery, delete, reload Draft and Continue',
+    'PASS full builder Flow: home through finish-up and Preview without Start over, Suggestions; education: three schools, sorted Hub, cap, Revisit, inline year recovery, delete, reload Draft and Continue',
   );
 } finally {
   await browser.close();

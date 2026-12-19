@@ -120,37 +120,6 @@ test('whole journey reaches finish-up through the router without seeding any Sec
     ),
   ).toBe('/resume');
 });
-test('Start over refuses unconfirmed POST, clears User and every Draft only after confirm, and surfaces storage failures', async () => {
-  const { mock, storage, router } = setup();
-  storage.write('info', info);
-  storage.writeDraft('experience', { jobTitle: 'Draft' });
-  storage.writeDraft('education', { schoolName: 'Draft' });
-  const before = mock.getItem(STORAGE_KEY);
-  expect(
-    (await router.fetch(builderRequest('/finish-up', { intent: 'start-over' })))
-      .status,
-  ).toBe(400);
-  expect(mock.getItem(STORAGE_KEY)).toBe(before);
-  const remove = mock.removeItem.bind(mock);
-  mock.removeItem = () => {
-    throw Error('storage');
-  };
-  expect(
-    (
-      await router.fetch(
-        builderRequest('/finish-up', { intent: 'start-over', confirm: 'yes' }),
-      )
-    ).status,
-  ).toBe(500);
-  expect(mock.getItem(STORAGE_KEY)).toBe(before);
-  mock.removeItem = remove;
-  const response = await router.fetch(
-    builderRequest('/finish-up', { intent: 'start-over', confirm: 'yes' }),
-  );
-  expect(response.status).toBe(303);
-  expect(response.headers.get('Location')).toBe('/');
-  expect(storage.read()).toMatchObject({ value: { user: {}, drafts: {} } });
-});
 const cleanups: (() => void)[] = [];
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -184,7 +153,7 @@ test('Skills markup carries values and errors; finish-up lists completed Section
       user={reviewed}
     />,
   );
-  expect(finish).toContain('Start over');
+  expect(finish).not.toContain('Start over');
   expect(finish).toMatch(
     /<button[^>]*type="submit"[^>]*>Preview Resume<\/button>/,
   );
@@ -331,35 +300,6 @@ test('Skills failed Suggestions show fixed unavailable copy and still allow answ
   expect(view.container.textContent).not.toContain('private provider error');
   expect(view.$('#manual-skill')).not.toBeNull();
 });
-test('Start over click only opens confirmation; cancel leaves no destructive form', async () => {
-  const view = render(
-    <FinishUpPage
-      url={new URL('https://scc.example/finish-up')}
-      values={{}}
-      completed={[]}
-      user={{}}
-    />,
-  );
-  cleanups.push(view.cleanup);
-  const button = () =>
-    Array.from(view.$$('button')).find(
-      (node) => node.textContent === 'Start over',
-    ) as HTMLButtonElement;
-  expect(view.$('[name="confirm"]')).toBeNull();
-  await view.act(() => button().click());
-  expect((view.$('[name="confirm"]') as HTMLButtonElement).value).toBe('yes');
-  expect(view.$('[name="intent"]')?.getAttribute('value')).toBe('start-over');
-  await view.act(() =>
-    (
-      Array.from(view.$$('button')).find(
-        (node) => node.textContent === 'Cancel',
-      ) as HTMLButtonElement
-    ).click(),
-  );
-  expect(view.$('[name="confirm"]')).toBeNull();
-  expect(button()).not.toBeNull();
-});
-
 test('Skills and finish-up deep links guard incomplete User; Skills Revisit returns to finish-up', async () => {
   const { storage, router } = setup();
   for (const path of ['/skills', '/finish-up']) {

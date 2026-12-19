@@ -108,7 +108,7 @@ test('Preview contains every Block in order and one Edit link per Section that R
   expect(partial).not.toContain('<script>');
   expect(partial.match(/href=/g)?.length).toBe(1);
 });
-test('Preview toolbar offers primary Export buttons, blue Edit links and an outline Start over', async () => {
+test('Preview toolbar offers primary Export buttons and blue Edit links without Start over', async () => {
   const html = await renderToString(<ResumePage outline={outline} />);
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const buttons = Array.from(doc.querySelectorAll('button'));
@@ -118,8 +118,9 @@ test('Preview toolbar offers primary Export buttons, blue Edit links and an outl
     expect(button.hasAttribute('disabled')).toBe(false);
   }
   expect(
-    buttons.find((node) => node.textContent === 'Start over')!.className,
-  ).toContain('border-slate-300');
+    buttons.find((node) => node.textContent === 'Start over'),
+  ).toBeUndefined();
+  expect(html).not.toContain('Start over');
   for (const link of doc.querySelectorAll('article a'))
     expect(link.className).toContain('text-blue-600');
   const empty = new DOMParser().parseFromString(
@@ -195,7 +196,7 @@ test('Preview Controller accepts partial User and redirects absent User home on 
     ),
   ).toBe('/');
 });
-test('Preview Start over requires confirmation and clears User and Drafts; failure preserves them', async () => {
+test('Preview is GET-only; POST /resume returns 405 and preserves User and Drafts', async () => {
   const mock = createSessionStorageMock();
   const storage = createUserStorage(
     () => mock,
@@ -205,31 +206,16 @@ test('Preview Start over requires confirmation and clears User and Drafts; failu
   storage.write('summary', { summary });
   storage.writeDraft('experience', { jobTitle: 'Draft' });
   expect(
-    (await router.fetch(builderRequest('/resume', { intent: 'start-over' })))
-      .status,
-  ).toBe(400);
+    (
+      await router.fetch(
+        builderRequest('/resume', { intent: 'start-over', confirm: 'yes' }),
+      )
+    ).status,
+  ).toBe(405);
   expect(storage.read()).toMatchObject({
     value: {
       user: { summary: { summary } },
       drafts: { experience: { jobTitle: 'Draft' } },
     },
   });
-  const remove = mock.removeItem;
-  mock.removeItem = () => {
-    throw new Error('storage');
-  };
-  expect(
-    (
-      await router.fetch(
-        builderRequest('/resume', { intent: 'start-over', confirm: 'yes' }),
-      )
-    ).status,
-  ).toBe(500);
-  mock.removeItem = remove;
-  const response = await router.fetch(
-    builderRequest('/resume', { intent: 'start-over', confirm: 'yes' }),
-  );
-  expect(response.status).toBe(303);
-  expect(response.headers.get('Location')).toBe('/');
-  expect(storage.read()).toMatchObject({ value: { user: {}, drafts: {} } });
 });
