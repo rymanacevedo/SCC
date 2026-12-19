@@ -1,6 +1,12 @@
 import type { InputMask, MaskChange, MaskEdit } from './input-mask.ts';
 
 const PHONE_DIGITS = 10;
+/** Separators a typed phone number may contain besides its digits. */
+const PHONE_PUNCTUATION = /[\s().-]/g;
+
+function stripPunctuation(value: string): string {
+  return value.replace(PHONE_PUNCTUATION, '');
+}
 
 const BACKWARD_DELETES = new Set([
   'deleteContentBackward',
@@ -64,7 +70,8 @@ export function formatPhoneInput(value: string): string {
 }
 
 export function formatRejectedPhone(value: string): string {
-  return /^[\d\s().-]*$/.test(value) && digitsOf(value).length <= PHONE_DIGITS
+  return /^\d*$/.test(stripPunctuation(value)) &&
+    digitsOf(value).length <= PHONE_DIGITS
     ? formatPhoneInput(value)
     : value;
 }
@@ -75,7 +82,7 @@ export function formatStoredPhone(value: string | undefined): string {
 }
 
 export function normalizePhone(value: string): string {
-  return value.trim() ? value.replace(/[\s().-]/g, '') : '';
+  return value.trim() ? stripPunctuation(value) : '';
 }
 
 export function editPhoneInput({
