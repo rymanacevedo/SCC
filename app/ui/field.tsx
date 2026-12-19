@@ -8,7 +8,7 @@ export interface FieldOption {
   label: string;
 }
 
-export interface FieldProps {
+interface FieldBaseProps {
   name: string;
   label: string;
   value?: string;
@@ -19,8 +19,26 @@ export interface FieldProps {
   placeholder?: string;
   textarea?: boolean;
   capture?: (element: HTMLTextAreaElement) => void;
-  mask?: InputMask;
 }
+
+/** Only a plain text-like input takes a mask; textarea, select and month can't. */
+interface MaskedInputProps {
+  type?: 'text' | 'tel' | 'email';
+  options?: undefined;
+  textarea?: false;
+  capture?: undefined;
+  mask: InputMask;
+}
+
+export type FieldProps = FieldBaseProps &
+  (MaskedInputProps | { mask?: undefined });
+
+/** Field props without the per-render value and errors, keeping the union. */
+export type FieldConfig = FieldProps extends infer Props
+  ? Props extends FieldProps
+    ? Omit<Props, 'value' | 'errors'>
+    : never
+  : never;
 
 const control = 'mt-1 block w-full border px-3 py-3 text-lg shadow-sm';
 const disabledControl =

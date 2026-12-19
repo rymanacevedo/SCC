@@ -8,7 +8,7 @@ import { Button, ButtonLink, buttonClass } from './button.tsx';
 import { Card } from './card.tsx';
 import { Checkbox } from './checkbox.tsx';
 import { Chip } from './chip.tsx';
-import { Field } from './field.tsx';
+import { Field, type FieldProps } from './field.tsx';
 import { PageHeading } from './heading.tsx';
 import { Spinner } from './spinner.tsx';
 
@@ -324,4 +324,18 @@ test('Card, Alert and Spinner render their variants', async () => {
   expect(spinner).toContain('role="status"');
   expect(spinner).toContain('Loading Suggestions…');
   expect(spinner).toContain('animate-spin');
+});
+
+test('only a plain input Field accepts a mask', () => {
+  const base = { name: 'phone', label: 'Phone', mask: phoneMask };
+  const masked: FieldProps[] = [
+    { ...base, type: 'tel' },
+    // @ts-expect-error a textarea can't take a mask
+    { ...base, textarea: true },
+    // @ts-expect-error a select can't take a mask
+    { ...base, options: [] },
+    // @ts-expect-error a month input can't take a mask
+    { ...base, type: 'month' },
+  ];
+  expect(masked).toHaveLength(4);
 });
