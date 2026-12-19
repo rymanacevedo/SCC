@@ -61,7 +61,7 @@ test('Info and Summary string render typed values, Field errors and Form errors'
     summaryHtml.indexOf('<aside'),
   );
 });
-test('Info Phone field shows the stored phone formatted and a rejected value as submitted, with no placeholder', async () => {
+test('Info Phone field formats the stored phone and a rejected digits-only value, shows a value with letters as submitted, with no placeholder', async () => {
   const html = await renderToString(<InfoPage url={url} values={info} />);
   const phone = new DOMParser()
     .parseFromString(html, 'text/html')
@@ -75,8 +75,16 @@ test('Info Phone field shows the stored phone formatted and a rejected value as 
       errors={{ phone: ['Phone number must be 10 digits'] }}
     />,
   );
-  expect(errored).toContain('value="72077"');
+  expect(errored).toContain('value="720-77"');
   expect(errored).toContain('Phone number must be 10 digits');
+  const lettered = await renderToString(
+    <InfoPage
+      url={url}
+      values={{ ...info, phone: 'abc7207755473' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(lettered).toContain('value="abc7207755473"');
 });
 test('Info masks typing in the Phone field only', async () => {
   const view = render(<InfoPage url={url} values={{ ...info, phone: '' }} />);

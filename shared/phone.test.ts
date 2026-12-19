@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   editPhoneInput,
   formatPhoneInput,
+  formatRejectedPhone,
   formatStoredPhone,
   isStoredPhone,
   normalizePhone,
@@ -27,6 +28,22 @@ describe('formatPhoneInput', () => {
   test('caps the number at the first 10 digits', () => {
     expect(formatPhoneInput('17207755473')).toBe('172-077-5547');
     expect(formatPhoneInput('1-720-775-5473')).toBe('172-077-5547');
+  });
+});
+
+describe('formatRejectedPhone', () => {
+  test('formats a value made only of digits and phone punctuation', () => {
+    expect(formatRejectedPhone('72077')).toBe('720-77');
+    expect(formatRejectedPhone('(720) 77.5-5')).toBe('720-775-5');
+  });
+
+  test('shows the value as submitted when formatting would drop characters', () => {
+    expect(formatRejectedPhone('abc7207755473')).toBe('abc7207755473');
+    expect(formatRejectedPhone('720+775')).toBe('720+775');
+  });
+
+  test('shows the value as submitted when it has more than 10 digits', () => {
+    expect(formatRejectedPhone('1-720-775-5473')).toBe('1-720-775-5473');
   });
 });
 

@@ -40,6 +40,12 @@ export function formatPhoneInput(value: string): string {
   return formatDigits(digitsOf(value).slice(0, PHONE_DIGITS));
 }
 
+export function formatRejectedPhone(value: string): string {
+  return /^[\d\s().-]*$/.test(value) && digitsOf(value).length <= PHONE_DIGITS
+    ? formatPhoneInput(value)
+    : value;
+}
+
 export function formatStoredPhone(value: string | undefined): string {
   if (!value) return '';
   return isStoredPhone(value) ? formatDigits(value) : value;
@@ -90,5 +96,6 @@ export function editPhoneInput({
 
 export const phoneMask: InputMask = {
   format: formatPhoneInput,
+  formatRejected: formatRejectedPhone,
   edit: editPhoneInput,
 };
