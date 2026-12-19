@@ -196,7 +196,7 @@ test('a masked Field formats its value and each edit through the mask', async ()
   await edit('720775', [4, 4], 3, 'deleteContentBackward');
   expect(input.value).toBe('727-75');
   await edit('1-720-775-5473', [0, 6], 14, 'insertFromPaste');
-  expect(input.value).toBe('172-077-55473');
+  expect(input.value).toBe('172-077-5547');
 });
 
 test('PageHeading renders the title and an optional subtitle', async () => {
