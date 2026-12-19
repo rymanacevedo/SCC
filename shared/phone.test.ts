@@ -189,6 +189,27 @@ describe('editPhoneInput', () => {
       ).toEqual({ value: '720-775', cursor: 3 });
   });
 
+  test('correcting a rejected value deletes only the character removed', () => {
+    expect(
+      editPhoneInput({
+        previous: '7207755473x',
+        next: '7207755473',
+        cursor: 10,
+        inputType: 'deleteContentBackward',
+        hadSelection: false,
+      }),
+    ).toEqual({ value: '720-775-5473', cursor: 12 });
+    expect(
+      editPhoneInput({
+        previous: '720 775',
+        next: '720775',
+        cursor: 3,
+        inputType: 'deleteContentForward',
+        hadSelection: false,
+      }),
+    ).toEqual({ value: '720-775', cursor: 3 });
+  });
+
   test('an unknown pre-edit selection keeps the digits when a dash is deleted', () => {
     expect(
       editPhoneInput({
