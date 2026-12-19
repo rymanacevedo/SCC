@@ -56,8 +56,8 @@ test('User walks every Step, persists answers and creates both Exports', async (
     expect((await stored(page)).user.skills.expertRecommended).toEqual([
       'Teamwork',
     ]);
-    await page.waitForSelector('aside button');
-    await page.click('aside button');
+    await page.waitForSelector('aside button:has(h3)');
+    await page.click('aside button:has(h3)');
     const picked = await page.$eval(
       '[name="summary"]',
       (input) => (input as HTMLTextAreaElement).value,

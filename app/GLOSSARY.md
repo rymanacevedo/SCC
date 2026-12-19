@@ -36,6 +36,9 @@ _Avoid_: resubmit, return URL, edit flow
 An example the generator offers beside a Builder page for one Section; it becomes resume content only when the user picks it.
 _Avoid_: example, recommendation, AI result
 
+**Regenerate**:
+Ask for a replacement set of Suggestions after a successful generation. The current set remains available until its replacement arrives. The user's answer changes only when they select a Suggestion or edit it themselves.
+
 **Suggestion failure**:
 Why a Builder page could not offer Suggestions. The user can retry immediately after a connection or generator failure. A regional restriction or a request limit hides Retry. The user can always write their own answer.
 _Avoid_: suggestion error, fallback, unavailable

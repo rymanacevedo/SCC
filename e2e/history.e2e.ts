@@ -39,8 +39,8 @@ test('Summary preserves soft navigation, accepted duplicate history, Back, Forwa
     ).toBe('too short');
     expect(new URL(page.url()).pathname).toBe('/summary');
     expect(await page.evaluate(() => history.length)).toBe(length + 1);
-    await page.waitForSelector('aside button');
-    await page.click('aside button');
+    await page.waitForSelector('aside button:has(h3)');
+    await page.click('aside button:has(h3)');
     await submit(page, '/finish-up');
     expect((await stored(page)).user.summary.summary).toBe(summaries[0].text);
     expect(

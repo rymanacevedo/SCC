@@ -1,7 +1,7 @@
 import { Filter } from 'bad-words';
 import { createContextKey, type Middleware } from 'remix/router';
 import { z } from 'zod';
-import type { GenerationRequest } from '../../shared/schemas/generation.ts';
+import type { SummaryRequest } from '../../shared/schemas/generation.ts';
 import { type BoundedJson, readBoundedJson } from '../lib/body.ts';
 import { pathForLog } from '../lib/log.ts';
 import { apiError } from '../lib/response.ts';
@@ -119,14 +119,20 @@ const anyTerm = new RegExp(
   'i',
 );
 export function createProfanityFilter(
-  key: ReturnType<typeof bodyValidation<GenerationRequest>>['key'],
+  key: ReturnType<typeof bodyValidation<SummaryRequest>>['key'],
 ): Middleware {
   return (context, next) => {
-    const prompt = context.get(key)?.prompt;
-    if (prompt === undefined)
+    const input = context.get(key);
+    if (!input)
       throw new Error(
         'Profanity filter requires a validated Generation request',
       );
+    const prompt = input.previous
+      ? [
+          input.prompt,
+          ...input.previous.flatMap(({ title, text }) => [title, text]),
+        ].join('\n')
+      : input.prompt;
     const match = anyTerm.test(prompt)
       ? terms.find(({ pattern }) => pattern.test(prompt))
       : undefined;
