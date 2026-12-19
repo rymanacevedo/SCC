@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { on } from 'remix/component';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
+import { phoneMask } from '../../shared/phone.ts';
 import { Alert } from './alert.tsx';
 import { Button, ButtonLink, buttonClass } from './button.tsx';
 import { Card } from './card.tsx';
@@ -162,6 +163,40 @@ test('a textarea Field hands its element to capture', () => {
     />,
   );
   expect(captured?.value).toBe('Hello');
+});
+
+test('a masked Field formats its value and each edit through the mask', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="7207755" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  expect(input.value).toBe('720-775-5');
+  const edit = async (
+    value: string,
+    selection: [number, number],
+    cursor: number,
+    inputType: string,
+  ) => {
+    input.setSelectionRange(...selection);
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { bubbles: true, inputType }),
+    );
+    input.value = value;
+    input.setSelectionRange(cursor, cursor);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType }),
+      );
+    });
+  };
+  input.value = '720-775';
+  await edit('720775', [3, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('720-775');
+  expect(input.selectionStart).toBe(3);
+  await edit('720775', [4, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('727-75');
+  await edit('1-720-775-5473', [0, 6], 14, 'insertFromPaste');
+  expect(input.value).toBe('172-077-55473');
 });
 
 test('PageHeading renders the title and an optional subtitle', async () => {

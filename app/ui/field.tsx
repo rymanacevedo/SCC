@@ -1,20 +1,11 @@
 import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
+import type { InputMask } from '../../shared/input-mask.ts';
 import { classes } from './classes.ts';
 
 export interface FieldOption {
   value: string;
   label: string;
-}
-
-export interface InputMask {
-  format(value: string): string;
-  edit(
-    previous: string,
-    next: string,
-    cursor: number,
-    inputType?: string,
-  ): { value: string; cursor: number };
 }
 
 export interface FieldProps {
@@ -51,32 +42,38 @@ export function controlClass(
   );
 }
 
-function maskMixins(mask: InputMask) {
+function inputMaskMixins(mask: InputMask) {
   let previous = '';
+  let hadSelection = false;
   return [
     ref((node: HTMLInputElement) => {
       previous = node.value;
     }),
     on<HTMLInputElement, 'beforeinput'>('beforeinput', (event) => {
-      previous = event.currentTarget.value;
+      const input = event.currentTarget;
+      previous = input.value;
+      hadSelection = input.selectionStart !== input.selectionEnd;
     }),
     on<HTMLInputElement, 'input'>('input', (event) => {
       const input = event.currentTarget;
-      const edit = mask.edit(
+      const edit = mask.edit({
         previous,
-        input.value,
-        input.selectionStart ?? input.value.length,
-        event.inputType,
-      );
+        next: input.value,
+        cursor: input.selectionStart ?? input.value.length,
+        inputType: event.inputType,
+        hadSelection,
+      });
       input.value = edit.value;
       input.setSelectionRange(edit.cursor, edit.cursor);
       previous = edit.value;
+      hadSelection = false;
     }),
   ];
 }
 
 export function Field(handle: Handle<FieldProps>) {
-  const masked = handle.props.mask ? maskMixins(handle.props.mask) : undefined;
+  const { mask } = handle.props;
+  const maskMixins = mask ? inputMaskMixins(mask) : undefined;
   return () => {
     const {
       name,
@@ -89,7 +86,6 @@ export function Field(handle: Handle<FieldProps>) {
       textarea,
       capture,
       disabled,
-      mask,
     } = handle.props;
     const invalid = Boolean(errors?.length);
     const attributes = {
@@ -148,7 +144,7 @@ export function Field(handle: Handle<FieldProps>) {
           defaultValue={mask ? mask.format(value) : value}
           placeholder={placeholder}
           className={controlClass('input', invalid)}
-          mix={masked}
+          mix={maskMixins}
         />
       );
     }
