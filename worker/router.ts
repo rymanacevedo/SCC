@@ -24,6 +24,7 @@ import {
 import { lazy } from './lib/lazy.ts';
 import { createWorkerKnownAssetsLoader } from './lib/report-assets.ts';
 import { apiError } from './lib/response.ts';
+import { createBudgetGuard } from './middleware/budget.ts';
 import {
   createRouteErrorMiddleware,
   type RouteErrorPolicy,
@@ -38,6 +39,7 @@ import {
   createExperience,
   createSkills,
   createSummaries,
+  SECTION_GENERATION_MAX_RETRIES,
 } from './services/ai.ts';
 import {
   createAutoReportedIssue,
@@ -102,6 +104,7 @@ export function createApiRouter(
   }
   function generationRoute(
     path: string,
+    visitorRequests: number,
     generate: (
       prompt: string,
       model: LanguageModel,
@@ -119,15 +122,24 @@ export function createApiRouter(
         logReportMetadata: false,
         errorMessage: 'Failed to generate content',
       },
-      (key) => [createProfanityFilter(key)],
+      (key) => [
+        createProfanityFilter(key),
+        createBudgetGuard(env, path, {
+          pool: 'openai',
+          dailyUnits: 500,
+          // Reserve the worst case up front, including automatic SDK retries.
+          unitsPerRequest: 1 + SECTION_GENERATION_MAX_RETRIES,
+          visitorRequests,
+        }),
+      ],
     );
   }
   router.route('ANY', FLAGS_PATH, {
     handler: ({ request }) => handleFlagsRequest(request, env),
   });
-  generationRoute('/api/summaries', createSummaries);
-  generationRoute('/api/skills', createSkills);
-  generationRoute('/api/experience', createExperience);
+  generationRoute('/api/summaries', 6, createSummaries);
+  generationRoute('/api/skills', 6, createSkills);
+  generationRoute('/api/experience', 20, createExperience);
   register(
     '/api/errors',
     errorTelemetrySchema,

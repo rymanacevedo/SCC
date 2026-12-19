@@ -102,6 +102,7 @@ for (const [status, error] of [
   [404, 'not-found'],
   [405, 'method'],
   [415, 'media-type'],
+  [429, 'rate-limited'],
   [500, 'server'],
   [502, 'server'],
 ] as const) {

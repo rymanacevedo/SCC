@@ -19,3 +19,7 @@ export function contractRequest(
     Object.defineProperty(request, 'cf', { value: { country } });
   return request;
 }
+
+export const unlimitedBudget = {
+  getByName: () => ({ reserve: async () => ({ allowed: true }) }),
+};

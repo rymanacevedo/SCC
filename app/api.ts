@@ -18,6 +18,7 @@ const failureCodeByStatus: Record<number, FailureCode> = {
   404: 'not-found',
   405: 'method',
   415: 'media-type',
+  429: 'rate-limited',
 };
 async function post<T>(
   path: string,

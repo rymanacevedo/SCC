@@ -38,3 +38,28 @@ secret. Clear stray keys out of `.env.local` before running `bun run env:check`.
 Test support. Domain vocabulary starts at [GLOSSARY-MAP.md](GLOSSARY-MAP.md).
 The analytics token in `index.html` is filled by the dev during cutover.
 Deployment and cutover remain dev-run; see [the runbook](docs/runbooks/remix-v3-cutover.md).
+
+## Generation budget
+
+The three suggestion routes share the `openai` instance of the `REQUEST_BUDGET`
+Durable Object. Deploy the binding and SQLite migration in `wrangler.jsonc` with
+the Worker. If the binding or storage fails, generation stops before provider access.
+
+The starting limits in [worker/router.ts](worker/router.ts) reset at midnight UTC.
+Each Cloudflare connecting IP gets 6 summary, 6 skills and 20 experience requests
+per day. Experience allows more requests because a resume can include several
+jobs. Shared networks share limits. Missing IPs share a single fallback allowance.
+The object stores IP hashes and clears counters on the next day's first request.
+
+Across visitors, 500 provider attempts are available per UTC day of admission.
+Each generation reserves two attempts, including one possible retry. Reservations
+are never refunded, even for failures, so at most 250 generations start per day.
+Use a dedicated provider key for this deployment. Other deployments and evals
+using the same key consume spend outside this counter.
+
+Before rollout, size the attempt cap against the chosen model's rates and the
+maximum prompt and output sizes. In Workers Logs, group `budget_rejected` by
+`route` and `scope` and sum `generation_usage` input and output tokens for
+completed calls. Use the provider's billing dashboard and alerts for actual
+spend, including failures and retries. Token counts alone cannot enforce a
+dollar limit.
