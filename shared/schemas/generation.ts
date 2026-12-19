@@ -44,7 +44,7 @@ function summarySchema(bounded = false) {
         title: text(z.string()).check(z.describe('The job description title.')),
         text: text(z.string()).check(
           z.describe(
-            'A summary of the profession. This is roughly 3-4 sentences. No more then 5 sentences.',
+            'One or two short sentences describing the person’s overall contribution and strengths in plain language, based on their answers.',
           ),
         ),
       }),

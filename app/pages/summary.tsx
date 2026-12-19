@@ -22,7 +22,7 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
       {...handle.props}
       step="summary"
       title="Create Your Professional Summary"
-      subtitle="Write a compelling summary that highlights your key achievements and career goals. This is often the first thing employers read."
+      subtitle="Give employers a quick picture of what you do and how you help."
       suggestions={
         <SuggestionPanel title="Example Summaries" suggestions={suggestions}>
           <div className="space-y-4">
@@ -56,7 +56,7 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
           name="summary"
           label="Professional Summary"
           textarea
-          placeholder="Write a professional summary that highlights your key skills and experience..."
+          placeholder="Describe your role and what you do well..."
           capture={(node) => {
             textarea = node;
           }}
@@ -64,15 +64,15 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
           errors={handle.props.errors}
         />
         <p className="mt-2 text-sm text-gray-600">
-          Aim for 3-5 sentences that capture your strongest qualifications.
+          Aim for one or two short sentences.
         </p>
       </div>
       <Alert tone="tips" title="Writing Tips">
         <ul className="space-y-2">
-          <li>Start with your professional title and years of experience</li>
-          <li>Highlight 2-3 key achievements or skills</li>
-          <li>Mention your career goals or what you're looking for</li>
-          <li>Keep it concise and focused</li>
+          <li>Start with your job title or area of work</li>
+          <li>Explain how your work helps others</li>
+          <li>Highlight a strength you’ve used on the job</li>
+          <li>Save detailed duties for your experience section</li>
         </ul>
       </Alert>
     </BuilderLayout>

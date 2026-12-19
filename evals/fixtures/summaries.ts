@@ -5,6 +5,23 @@ export type SummaryFixture = {
 
 export const summaryFixtures: SummaryFixture[] = [
   {
+    label: 'janitor-title-only',
+    prompt: `<job>
+            <jobTitle>Janitor</jobTitle> <employer>Google</employer>
+            <details></details>
+          </job>`,
+  },
+  {
+    label: 'line-cook-detailed',
+    prompt: `<job>
+            <jobTitle>Line Cook</jobTitle> <employer>Corner Cafe</employer>
+            <details>
+                  <detail1>Prepared meals using the grill, fryer and oven during busy lunch shifts.</detail1>
+                  <detail2>Trained three new cooks to prepare orders together during the rush.</detail2>
+            </details>
+          </job>`,
+  },
+  {
     label: 'retail-shift-lead',
     prompt: `<job>
             <jobTitle>Shift Lead</jobTitle> <employer>Target</employer>
