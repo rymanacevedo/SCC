@@ -111,6 +111,32 @@ test('Experience journey adds two jobs, edits first by id, deletes second, reloa
     ).headers.get('Location'),
   ).toBe('/finish-up');
 });
+test('continuing from the Experience Hub page with saved education opens the Education Hub page, keeping one entry', async () => {
+  const { storage, router } = setup();
+  storage.writeEntry('experience', experience[0]);
+  const school = {
+    educationId: 'school-1',
+    schoolName: 'Lakeside High School',
+  };
+  storage.writeEntry('education', school);
+  const continued = await router.fetch(
+    builderRequest('/experience-summary', {}),
+  );
+  expect(continued.headers.get('Location')).toBe('/education-summary');
+  expect(
+    (await router.fetch(builderRequest('/education-summary'))).status,
+  ).toBe(200);
+  expect(storage.read()).toMatchObject({
+    value: { user: { education: [school] } },
+  });
+  expect(
+    (
+      await router.fetch(
+        builderRequest('/experience-summary?returnUrl=%2Fresume', {}),
+      )
+    ).headers.get('Location'),
+  ).toBe('/resume');
+});
 test('unknown ids redirect to Hub; landing on Hub clears Draft; invalid and failed writes preserve User', async () => {
   const { mock, storage, router } = setup();
   storage.writeEntry('experience', experience[0]);
