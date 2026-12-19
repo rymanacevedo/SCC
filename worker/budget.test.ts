@@ -192,3 +192,187 @@ test('storage and verification outages fail closed before generation', async () 
   expect((await send({ token: 'valid' })).status).toBe(500);
   expect(model.doGenerateCalls).toHaveLength(0);
 });
+
+const reportingPayload = {
+  timestamp: '2026-10-13T00:00:00.000Z',
+  url: 'https://scc.example/summary',
+  message: 'Application failure',
+};
+
+function reportingFixture() {
+  const log = spyOn(console, 'log').mockImplementation(() => {});
+  const pools = new Map<string, Map<string, number>>();
+  const entriesFor = (pool: string) => {
+    let entries = pools.get(pool);
+    if (!entries) {
+      entries = new Map<string, number>();
+      pools.set(pool, entries);
+    }
+    return entries;
+  };
+  let now = Date.UTC(2026, 0, 1, 23, 58, 58, 500);
+  const reserve = mock(
+    async (policy: BudgetPolicy, route: string, visitor: Visitor) => {
+      const entries = entriesFor(policy.pool);
+      const counters = {
+        get: (key: string) => entries.get(key),
+        put: (key: string, value: number) => entries.set(key, value),
+        list: () => entries.entries(),
+        delete: (key: string) => entries.delete(key),
+      };
+      return reserveBudget(counters, policy, route, visitor, now);
+    },
+  );
+  const getByName = mock((_pool: string) => ({ reserve }));
+  const router = createApiRouter({
+    ALLOWED_COUNTRIES: 'US',
+    GITHUB_REPO: 'acme/scc',
+    GITHUB_TOKEN: 'test',
+    REQUEST_BUDGET: { getByName },
+  });
+  const github = mock(async (input: RequestInfo | URL) =>
+    String(input).includes('?')
+      ? Response.json([])
+      : Response.json({ number: 1 }, { status: 201 }),
+  );
+  globalThis.fetch = github as unknown as typeof fetch;
+  const send = (route: '/api/errors' | '/api/report-issue', ip = '192.0.2.1') =>
+    router.fetch(
+      contractRequest(route, reportingPayload, {
+        headers: { 'CF-Connecting-IP': ip },
+      }),
+    );
+  return {
+    send,
+    entriesFor,
+    reserve,
+    getByName,
+    log,
+    github,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+test('reporting routes enforce independent per-visitor daily limits without Turnstile or GitHub calls on 429', async () => {
+  const { send, entriesFor, github, log, advance } = reportingFixture();
+
+  for (let i = 0; i < 3; i++) {
+    const ok = await send('/api/report-issue');
+    expect(ok.status).toBe(200);
+    expect(ok.headers.has('Set-Cookie')).toBe(false);
+  }
+  const callsAfterUserReports = github.mock.calls.length;
+  const userBlocked = await send('/api/report-issue');
+  expect(userBlocked.status).toBe(429);
+  expect(userBlocked.headers.get('Retry-After')).toBe('62');
+  expect(await userBlocked.json()).toEqual({
+    error: 'Request limit reached. Please try again later.',
+  });
+  expect(github.mock.calls.length).toBe(callsAfterUserReports);
+  expect(log).toHaveBeenCalledWith({
+    category: 'budget_rejected',
+    route: '/api/report-issue',
+    scope: 'visitor',
+    retryAfter: 62,
+  });
+
+  // Exhausting /api/report-issue does not consume /api/errors's independent pool or visitor allowance.
+  for (let i = 0; i < 10; i++) {
+    const ok = await send('/api/errors');
+    expect(ok.status).toBe(200);
+    expect(ok.headers.has('Set-Cookie')).toBe(false);
+  }
+  const callsAfterAutoReports = github.mock.calls.length;
+  const autoBlocked = await send('/api/errors');
+  expect(autoBlocked.status).toBe(429);
+  expect(autoBlocked.headers.get('Retry-After')).toBe('62');
+  expect(await autoBlocked.json()).toEqual({
+    error: 'Request limit reached. Please try again later.',
+  });
+  expect(github.mock.calls.length).toBe(callsAfterAutoReports);
+  expect(log).toHaveBeenCalledWith({
+    category: 'budget_rejected',
+    route: '/api/errors',
+    scope: 'visitor',
+    retryAfter: 62,
+  });
+  expect(entriesFor('report-issue').get('used')).toBe(3);
+  expect(entriesFor('errors').get('used')).toBe(10);
+
+  // Counters reset on the next UTC day.
+  advance(61_500);
+  expect((await send('/api/report-issue')).status).toBe(200);
+  expect((await send('/api/errors')).status).toBe(200);
+  expect(entriesFor('report-issue').get('used')).toBe(1);
+  expect(entriesFor('errors').get('used')).toBe(1);
+});
+
+test('reporting routes enforce independent global daily caps across visitors without calling GitHub', async () => {
+  const { send, entriesFor, github, log } = reportingFixture();
+
+  // Seed /api/report-issue at 19 of 20 global units.
+  const userPool = entriesFor('report-issue');
+  userPool.set(
+    'day',
+    Math.floor(Date.UTC(2026, 0, 1, 23, 58, 58, 500) / 86_400_000),
+  );
+  userPool.set('used', 19);
+  expect((await send('/api/report-issue', '192.0.2.10')).status).toBe(200);
+  const callsBeforeReject = github.mock.calls.length;
+  const userGlobalReject = await send('/api/report-issue', '192.0.2.11');
+  expect(userGlobalReject.status).toBe(429);
+  expect(userGlobalReject.headers.get('Retry-After')).toBe('62');
+  expect(github.mock.calls.length).toBe(callsBeforeReject);
+  expect(log).toHaveBeenCalledWith({
+    category: 'budget_rejected',
+    route: '/api/report-issue',
+    scope: 'global',
+    retryAfter: 62,
+  });
+
+  // /api/errors remains open until its own 50-unit global cap is reached.
+  expect((await send('/api/errors', '192.0.2.11')).status).toBe(200);
+  const errorPool = entriesFor('errors');
+  errorPool.set('used', 50);
+  const callsBeforeAutoReject = github.mock.calls.length;
+  const autoGlobalReject = await send('/api/errors', '192.0.2.12');
+  expect(autoGlobalReject.status).toBe(429);
+  expect(autoGlobalReject.headers.get('Retry-After')).toBe('62');
+  expect(github.mock.calls.length).toBe(callsBeforeAutoReject);
+  expect(log).toHaveBeenCalledWith({
+    category: 'budget_rejected',
+    route: '/api/errors',
+    scope: 'global',
+    retryAfter: 62,
+  });
+});
+
+test('missing budget binding and storage outages fail closed on both reporting routes without calling GitHub', async () => {
+  spyOn(console, 'error').mockImplementation(() => {});
+  const github = mock(async () =>
+    Response.json({ number: 1 }, { status: 201 }),
+  );
+  globalThis.fetch = github as unknown as typeof fetch;
+
+  const routerWithoutBinding = createApiRouter({
+    ALLOWED_COUNTRIES: 'US',
+    GITHUB_REPO: 'acme/scc',
+    GITHUB_TOKEN: 'test',
+  });
+  for (const route of ['/api/errors', '/api/report-issue'] as const) {
+    const response = await routerWithoutBinding.fetch(
+      contractRequest(route, reportingPayload),
+    );
+    expect(response.status).toBe(502);
+  }
+
+  const { send, reserve, github: fixtureGithub } = reportingFixture();
+  for (const route of ['/api/errors', '/api/report-issue'] as const) {
+    reserve.mockRejectedValueOnce(new Error('unavailable'));
+    expect((await send(route)).status).toBe(502);
+  }
+  expect(github).not.toHaveBeenCalled();
+  expect(fixtureGithub).not.toHaveBeenCalled();
+});

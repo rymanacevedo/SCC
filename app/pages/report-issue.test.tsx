@@ -175,6 +175,47 @@ test('a network failure shows plain failure copy and leaves the modal usable', a
   expect(view.$('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);
 });
 
+test('a 429 response shows the rate-limit message, disables submit, and resets when reopened', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return Response.json(
+      { error: 'Request limit reached. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': '60' } },
+    );
+  }) as unknown as typeof fetch;
+  const view = render(<Shell />);
+  cleanups.push(view.cleanup);
+  const dialog = view.$('dialog') as HTMLDialogElement;
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  const openButton = view.$('footer button') as HTMLButtonElement;
+  const form = view.$('dialog form') as HTMLFormElement;
+  async function submit() {
+    await view.act(async () => {
+      form.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  }
+  await view.act(() => openButton.click());
+  await submit();
+  expect(calls).toBe(1);
+  expect(view.$('[role="alert"]')?.textContent).toBe(
+    'Report limit reached. Please try again later.',
+  );
+  expect(view.$('button[type="submit"]')?.hasAttribute('disabled')).toBe(true);
+  await submit();
+  expect(calls).toBe(1);
+  await view.act(() =>
+    (view.$('dialog button[type="button"]') as HTMLButtonElement).click(),
+  );
+  await view.act(() => openButton.click());
+  expect(view.$('[role="alert"]')).toBeNull();
+  expect(view.$('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);
+});
+
 test('the Shell has no header bar and a footer with help copy and an outline report button', async () => {
   const html = await renderToString(<Shell />);
   expect(html).not.toContain('<header');

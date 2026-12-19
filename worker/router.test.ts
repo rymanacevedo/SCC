@@ -520,9 +520,10 @@ test('GitHub config failures are 500; HTTP and network failures are 502', async 
   spyOn(console, 'error').mockImplementation(() => {});
   for (const path of ['/api/errors', '/api/report-issue']) {
     await assertResponse(
-      await createApiRouter({ ALLOWED_COUNTRIES: 'US' }).fetch(
-        contractRequest(path, report),
-      ),
+      await createApiRouter({
+        ALLOWED_COUNTRIES: 'US',
+        REQUEST_BUDGET: unlimitedBudget,
+      }).fetch(contractRequest(path, report)),
       500,
     );
     for (const failure of ['http', 'network']) {

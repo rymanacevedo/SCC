@@ -16,6 +16,7 @@ import {
 } from '../shared/schemas/generation.ts';
 import { handleFlagsRequest } from './flags-route.ts';
 import { jsonBodyLimit } from './lib/body.ts';
+import type { BudgetPolicy } from './lib/budget.ts';
 import {
   validateGeoEnvironment,
   validateGithubEnvironment,
@@ -52,6 +53,20 @@ import { resolveModel as defaultResolveModel } from './services/model.ts';
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
 const errorTelemetryBodyLimit = jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH);
 const userIssueReportBodyLimit = jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH);
+const ERROR_TELEMETRY_BUDGET: BudgetPolicy = {
+  pool: 'errors',
+  dailyUnits: 50,
+  unitsPerRequest: 1,
+  visitorRequests: 10,
+  requireVerification: false,
+};
+const USER_ISSUE_REPORT_BUDGET: BudgetPolicy = {
+  pool: 'report-issue',
+  dailyUnits: 20,
+  unitsPerRequest: 1,
+  visitorRequests: 3,
+  requireVerification: false,
+};
 
 export function createApiRouter(
   env: object,
@@ -160,6 +175,7 @@ export function createApiRouter(
       logReportMetadata: true,
       errorMessage: 'Failed to report application error',
     },
+    () => [createBudgetGuard(env, '/api/errors', ERROR_TELEMETRY_BUDGET)],
   );
   register(
     '/api/report-issue',
@@ -179,6 +195,9 @@ export function createApiRouter(
       logReportMetadata: true,
       errorMessage: 'Failed to submit issue report',
     },
+    () => [
+      createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
+    ],
   );
   return router;
 }

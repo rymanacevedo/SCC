@@ -69,6 +69,23 @@ test('fingerprint keeps only the top five frames', () => {
   expect(fingerprint('main', 'pdf')).toBe(fingerprint('main', 'docx'));
   expect(fingerprint('main', 'pdf')).not.toBe(fingerprint('index', 'pdf'));
 });
+
+test('fingerprint collapses bare index N frame locations to one fixed value', () => {
+  const withIndex = (n: number) =>
+    buildTelemetryFingerprint({
+      ...telemetry,
+      stackTrace: `TypeError: x\n    at <anonymous> (index ${n})\n    at render (https://scc.example/assets/main-abcdef12.js:1:2)`,
+    });
+  expect(withIndex(0)).toBe(
+    JSON.stringify({
+      name: 'TypeError',
+      url: 'https://app.invalid/info',
+      files: ['index', 'https://app.invalid/assets/main-[hash].js'],
+    }),
+  );
+  expect(withIndex(42)).toBe(withIndex(0));
+  expect(withIndex(9999)).toBe(withIndex(0));
+});
 test('fingerprint is not split by query strings, fragments or redacted values', () => {
   expect(
     buildTelemetryFingerprint({

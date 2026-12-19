@@ -6,7 +6,8 @@ export type BudgetPolicy = {
   dailyUnits: number;
   unitsPerRequest: number;
   visitorRequests: number;
-  networkRequestsPerMinute: number;
+  networkRequestsPerMinute?: number;
+  requireVerification?: boolean;
 };
 
 export type Visitor = {
@@ -41,15 +42,30 @@ export function reserveBudget(
   if (used + policy.unitsPerRequest > policy.dailyUnits)
     return { allowed: false, scope: 'global', retryAfter } as const;
 
-  const minute = Math.floor(now / MINUTE_MS);
-  const networkKey = `network:${minute}:${visitor.network}`;
-  const networkRequests = Number(counters.get(networkKey) ?? 0);
-  if (networkRequests >= policy.networkRequestsPerMinute)
-    return {
-      allowed: false,
-      scope: 'network',
-      retryAfter: Math.ceil(((minute + 1) * MINUTE_MS - now) / 1000),
-    } as const;
+  let networkKey: string | undefined;
+  let networkRequests = 0;
+  if (policy.networkRequestsPerMinute !== undefined) {
+    const minute = Math.floor(now / MINUTE_MS);
+    networkKey = `network:${minute}:${visitor.network}`;
+    networkRequests = Number(counters.get(networkKey) ?? 0);
+    if (networkRequests >= policy.networkRequestsPerMinute)
+      return {
+        allowed: false,
+        scope: 'network',
+        retryAfter: Math.ceil(((minute + 1) * MINUTE_MS - now) / 1000),
+      } as const;
+  }
+
+  if (policy.requireVerification === false) {
+    const key = `${route}:${visitor.network}`;
+    const requests = Number(counters.get(key) ?? 0);
+    if (requests >= policy.visitorRequests)
+      return { allowed: false, scope: 'visitor', retryAfter } as const;
+    if (networkKey) counters.put(networkKey, networkRequests + 1);
+    counters.put(key, requests + 1);
+    counters.put('used', used + policy.unitsPerRequest);
+    return { allowed: true, newSession: undefined } as const;
+  }
 
   // A new resume on a shared workstation needs its own verification. Neither
   // a client-selected resume ID nor a fabricated cookie grants an allowance.
@@ -69,7 +85,7 @@ export function reserveBudget(
 
   if (!session) counters.put(`session:${id}`, 1);
   if (visitor.verified) counters.put(`resume:${id}:${visitor.resume}`, 1);
-  counters.put(networkKey, networkRequests + 1);
+  if (networkKey) counters.put(networkKey, networkRequests + 1);
   counters.put(key, requests + 1);
   counters.put('used', used + policy.unitsPerRequest);
   return { allowed: true, newSession: session ? undefined : id } as const;
