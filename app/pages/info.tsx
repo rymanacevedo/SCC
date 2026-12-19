@@ -6,16 +6,25 @@ import {
   BuilderLayout,
   type BuilderPageProps,
 } from '../builder/layout.tsx';
+import type { FieldProps } from '../ui/field.tsx';
 
-const fields = [
-  ['firstName', 'First Name'],
-  ['lastName', 'Last Name'],
-  ['city', 'City'],
-  ['state', 'State'],
-  ['zipCode', 'Zip Code'],
-  ['phone', 'Phone', 'tel'],
-  ['email', 'Email', 'email'],
-] as const;
+const fields: readonly Pick<
+  FieldProps,
+  'name' | 'label' | 'type' | 'options' | 'placeholder' | 'mask'
+>[] = [
+  { name: 'firstName', label: 'First Name' },
+  { name: 'lastName', label: 'Last Name' },
+  { name: 'city', label: 'City' },
+  {
+    name: 'state',
+    label: 'State',
+    options: usStates,
+    placeholder: 'Select a state',
+  },
+  { name: 'zipCode', label: 'Zip Code' },
+  { name: 'phone', label: 'Phone', type: 'tel', mask: phoneMask },
+  { name: 'email', label: 'Email', type: 'email' },
+];
 export function InfoPage(handle: Handle<BuilderPageProps>) {
   return () => (
     <BuilderLayout
@@ -25,14 +34,9 @@ export function InfoPage(handle: Handle<BuilderPageProps>) {
       subtitle="Let's start with your basic information."
     >
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-        {fields.map(([name, label, type]) => (
+        {fields.map((field) => (
           <BuilderField
-            name={name}
-            label={label}
-            type={type}
-            options={name === 'state' ? usStates : undefined}
-            placeholder={name === 'state' ? 'Select a state' : undefined}
-            mask={name === 'phone' ? phoneMask : undefined}
+            {...field}
             values={handle.props.values}
             errors={handle.props.errors}
           />
