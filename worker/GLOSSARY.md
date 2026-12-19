@@ -45,8 +45,12 @@ The cap on how many tokens a section generator's model may produce (`SECTION_MAX
 ## Reporting
 
 ### Error telemetry
-The automatic report the app sends to `/api/errors` when a page throws: timestamp, URL, message and optional stack. The Worker turns it into an `auto-reported` GitHub issue, deduped by its fingerprint against open issues.
+The automatic report the app sends to `/api/errors` when a page throws: timestamp, URL, message and optional stack. The Worker turns it into an `auto-reported` GitHub issue, deduplicated through the Fingerprint index.
 _Avoid_: crash report, error log
+
+### Fingerprint index
+The durable, per-fingerprint record (`ERROR_DEDUP`) that tracks an `auto-reported` GitHub issue and grants an atomic claim before the Worker creates one. Repeat reports dedupe without calling GitHub during the recheck window, reconcile against the tracked issue once that window elapses (filing a new issue if it was closed), and bound any cold-miss GitHub lookup to one page (see [ADR-0002](docs/adr/0002-durable-error-dedup.md)).
+_Avoid_: dedup cache, issue scan
 
 ### User report
 The signal a user sends from the Report an issue dialog to `/api/report-issue`: the page and the time, nothing typed. The Worker turns it into a `user-reported` GitHub issue.

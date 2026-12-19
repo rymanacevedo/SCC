@@ -13,6 +13,7 @@ import { NO_ASSETS } from '../../shared/reportAssets.ts';
 import { stackSummary } from '../../shared/stackFrames.ts';
 import { truncateText } from '../../shared/text.ts';
 import { UpstreamTimeoutError, withDeadline } from '../lib/deadline.ts';
+import { errorDedupKey, type ErrorDedupNamespace } from '../lib/error-dedup.ts';
 import { fencedBlock, inlineCode } from '../lib/markdown.ts';
 
 export type { ErrorTelemetry, UserIssueReport };
@@ -24,6 +25,7 @@ const AUTO_REPORTED_TITLE_PREFIX = 'Auto-reported error: ';
 const GITHUB_USER_AGENT = 'scc-backend-worker';
 const FINGERPRINT_LABEL = '- Fingerprint: ';
 const GITHUB_ISSUES_PAGE_SIZE = 100;
+export const GITHUB_FALLBACK_MAX_PAGES = 1;
 export const GITHUB_REQUEST_DEADLINE_MS = 10_000;
 
 export type GitHubIssueCreationErrorKind = 'http' | 'network' | 'timeout';
@@ -182,6 +184,16 @@ function autoReportedIssueTitle(telemetry: SanitizedErrorTelemetry) {
   );
 }
 
+function issueNumberFrom(issue: unknown): number | null {
+  if (typeof issue !== 'object' || issue === null || !('number' in issue)) {
+    return null;
+  }
+  const { number } = issue as { number?: unknown };
+  return typeof number === 'number' && Number.isInteger(number) && number > 0
+    ? number
+    : null;
+}
+
 async function findMatchingOpenAutoReportedIssue({
   repo,
   token,
@@ -192,10 +204,12 @@ async function findMatchingOpenAutoReportedIssue({
   fingerprint: string;
 }) {
   const marker = `${FINGERPRINT_LABEL}${fingerprint}`;
-  for (let page = 1; ; page += 1) {
+  for (let page = 1; page <= GITHUB_FALLBACK_MAX_PAGES; page += 1) {
     const params = new URLSearchParams({
       state: 'open',
       labels: 'auto-reported',
+      sort: 'created',
+      direction: 'desc',
       per_page: String(GITHUB_ISSUES_PAGE_SIZE),
       page: String(page),
     });
@@ -208,13 +222,59 @@ async function findMatchingOpenAutoReportedIssue({
         (await response.json()) as {
           number?: number;
           body?: string | null;
+          pull_request?: unknown;
         }[],
     });
-    const matchingIssue = issues.find((issue) => issue.body?.includes(marker));
-
+    if (!Array.isArray(issues)) {
+      throw new GitHubIssueCreationError(
+        'GitHub issue deduplication returned an unexpected payload.',
+        { kind: 'http' },
+      );
+    }
+    const matchingIssue = issues.find(
+      (issue) =>
+        issue.pull_request === undefined && issue.body?.includes(marker),
+    );
     if (matchingIssue || issues.length < GITHUB_ISSUES_PAGE_SIZE) {
       return matchingIssue;
     }
+  }
+  return undefined;
+}
+
+async function readGitHubIssueState({
+  repo,
+  token,
+  issueNumber,
+}: {
+  repo: string;
+  token: string;
+  issueNumber: number;
+}): Promise<'open' | 'closed'> {
+  try {
+    const issue = await requestGitHub({
+      action: 'issue status check',
+      token,
+      path: `/repos/${repo}/issues/${issueNumber}`,
+      method: 'GET',
+      read: async (response) => (await response.json()) as { state?: unknown },
+    });
+    if (issue?.state === 'open' || issue?.state === 'closed') {
+      return issue.state;
+    }
+    throw new GitHubIssueCreationError(
+      'GitHub issue status check returned an unexpected state.',
+      { kind: 'http' },
+    );
+  } catch (error) {
+    if (
+      error instanceof GitHubIssueCreationError &&
+      error.kind === 'http' &&
+      (error.status === 404 || error.status === 410)
+    ) {
+      return 'closed';
+    }
+    throw error;
   }
 }
 
@@ -222,32 +282,67 @@ export async function createAutoReportedIssue({
   repo,
   token,
   payload,
+  dedup,
   knownAssets = NO_ASSETS,
 }: {
   repo: string;
   token: string;
   payload: ErrorTelemetry;
+  dedup: ErrorDedupNamespace;
   knownAssets?: ReadonlySet<string>;
 }) {
   const telemetry = sanitizeErrorTelemetry(payload, { knownAssets });
   const fingerprint = await issueFingerprint(telemetry);
-  const matchingIssue = await findMatchingOpenAutoReportedIssue({
-    repo,
-    token,
-    fingerprint,
-  });
+  const entry = dedup.getByName(errorDedupKey(repo, fingerprint));
+  const decision = await entry.claim();
 
-  if (matchingIssue) {
-    return { deduped: true, issueNumber: matchingIssue.number };
+  if (decision.action === 'deduped') {
+    return { deduped: true, issueNumber: decision.issueNumber };
   }
 
-  return createGitHubIssue({
-    repo,
-    token,
-    title: autoReportedIssueTitle(telemetry),
-    body: buildAutoReportedIssueBody(telemetry, fingerprint),
-    labels: ['bug', 'auto-reported'],
-  });
+  let discardPrevious = false;
+  try {
+    if (decision.action === 'recheck') {
+      const state = await readGitHubIssueState({
+        repo,
+        token,
+        issueNumber: decision.issueNumber,
+      });
+      if (state === 'open') {
+        await entry.confirmOpen(decision.claimToken, decision.issueNumber);
+        return { deduped: true, issueNumber: decision.issueNumber };
+      }
+      discardPrevious = true;
+    } else {
+      const matchingIssue = await findMatchingOpenAutoReportedIssue({
+        repo,
+        token,
+        fingerprint,
+      });
+      if (matchingIssue) {
+        const issueNumber = issueNumberFrom(matchingIssue);
+        await entry.confirmOpen(decision.claimToken, issueNumber);
+        return { deduped: true, issueNumber: issueNumber ?? undefined };
+      }
+    }
+
+    const created = await createGitHubIssue({
+      repo,
+      token,
+      title: autoReportedIssueTitle(telemetry),
+      body: buildAutoReportedIssueBody(telemetry, fingerprint),
+      labels: ['bug', 'auto-reported'],
+    });
+    await entry.confirmOpen(decision.claimToken, issueNumberFrom(created));
+    return created;
+  } catch (error) {
+    try {
+      await entry.release(decision.claimToken, { discardPrevious });
+    } catch {
+      throw error;
+    }
+    throw error;
+  }
 }
 
 export async function createUserReportedIssue({

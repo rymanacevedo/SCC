@@ -100,3 +100,24 @@ GitHub; missing bindings or storage errors fail closed before calling GitHub.
 Direct GitHub activity (GitHub UI, `gh`, Sandcastle, or bots) does not pass
 through the Worker and is unaffected. Scope `GITHUB_TOKEN` as a fine-grained
 PAT limited strictly to `GITHUB_REPO` with `Issues: Read and write` only.
+
+## Error deduplication
+
+`/api/errors` deduplicates normalized error fingerprints through a dedicated
+SQLite-backed Durable Object (`ERROR_DEDUP`, migration `v2` in `wrangler.jsonc`),
+keyed by `${GITHUB_REPO}:${fingerprint}` ([ADR-0002](worker/docs/adr/0002-durable-error-dedup.md)):
+
+- **Atomic claim:** The first report for an unindexed fingerprint claims a
+  30-second lease; concurrent reports with the same fingerprint dedupe
+  immediately (`200 { ok: true }`) without calling GitHub.
+- **Bounded fallback:** On an index miss, the Worker checks at most one page
+  (the newest 100 open `auto-reported` issues) under `GITHUB_REQUEST_DEADLINE_MS`
+  to seed the index for pre-existing issues or timed-out creates, capping total
+  work at 2 GitHub calls regardless of issue count.
+- **Closed-issue policy:** Confirmed open issues dedupe in zero GitHub calls
+  for 1 hour. After 1 hour, one report checks `GET /repos/{repo}/issues/{number}`;
+  if still open the window refreshes, and if closed (or deleted) the Worker
+  files a new issue and tracks it.
+- **Fail closed:** Missing `ERROR_DEDUP` bindings or Durable Object errors
+  return `502` on `/api/errors` without calling GitHub. Like `v1`, deploying
+  migration `v2` requires `wrangler deploy`.
