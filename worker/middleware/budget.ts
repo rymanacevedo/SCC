@@ -14,12 +14,17 @@ export function createBudgetGuard(
   return async ({ request }, next) => {
     const namespace = (env as Partial<Env>).REQUEST_BUDGET;
     if (!namespace) throw new Error('Missing request budget binding');
-    const resume = request.headers.get(RESUME_HEADER) ?? 'default';
-    if (!/^[a-zA-Z0-9-]{1,64}$/.test(resume))
-      return apiError(400, 'Invalid resume identifier.');
-    const session = request.headers
-      .get('Cookie')
-      ?.match(/(?:^|;\s*)__Host-scc-visitor=([a-f0-9-]{36})(?:;|$)/)?.[1];
+    const requireVerification = policy.requireVerification !== false;
+    let resume = '';
+    let session: string | undefined;
+    if (requireVerification) {
+      resume = request.headers.get(RESUME_HEADER) ?? 'default';
+      if (!/^[a-zA-Z0-9-]{1,64}$/.test(resume))
+        return apiError(400, 'Invalid resume identifier.');
+      session = request.headers
+        .get('Cookie')
+        ?.match(/(?:^|;\s*)__Host-scc-visitor=([a-f0-9-]{36})(?:;|$)/)?.[1];
+    }
     const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
     const digest = await crypto.subtle.digest(
       'SHA-256',
@@ -28,7 +33,9 @@ export function createBudgetGuard(
     const network = Array.from(new Uint8Array(digest), (byte) =>
       byte.toString(16).padStart(2, '0'),
     ).join('');
-    const verified = await verifyVisitor(env, request);
+    const verified = requireVerification
+      ? await verifyVisitor(env, request)
+      : false;
     const budget = namespace.getByName(policy.pool);
     const decision = await budget.reserve(policy, route, {
       network,

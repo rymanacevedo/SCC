@@ -80,3 +80,22 @@ dollar limit.
 3. Verify Suggestions on two browsers behind one IP and again after Start over.
    Missing verification keys or unavailable storage block new paid sessions.
    Manual entry remains available.
+
+## Reporting budgets
+
+The two reporting routes reuse `REQUEST_BUDGET` with separate Durable Object
+pools (`errors` and `report-issue`) so neither can starve the other or AI
+generation, and without Turnstile challenges. The starting policies in
+[worker/router.ts](worker/router.ts) reset at midnight UTC:
+
+- `/api/errors`: 10 requests per hashed `CF-Connecting-IP` and 50 requests
+  globally per UTC day.
+- `/api/report-issue`: 3 requests per hashed `CF-Connecting-IP` and 20 requests
+  globally per UTC day.
+
+Missing IPs share one fallback bucket. Rejected requests return `429` with
+`Retry-After`, log `budget_rejected` by `route` and `scope`, and never call
+GitHub; missing bindings or storage errors fail closed before calling GitHub.
+Direct GitHub activity (GitHub UI, `gh`, Sandcastle, or bots) does not pass
+through the Worker and is unaffected. Scope `GITHUB_TOKEN` as a fine-grained
+PAT limited strictly to `GITHUB_REPO` with `Issues: Read and write` only.

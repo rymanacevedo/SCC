@@ -174,10 +174,12 @@ export function stackWithHeader(
 }
 
 const FRAME_FILE = /^ {4}at <anonymous> \((.*?)(?::\d+:\d+)?\)$/;
+const BARE_INDEX_LOCATION = /^index \d{1,4}$/;
 
 function frameFile(frame: string): string | undefined {
   const file = FRAME_FILE.exec(frame)?.[1];
   if (file === undefined) return undefined;
+  if (BARE_INDEX_LOCATION.test(file)) return 'index';
   return file.startsWith(`${REPORT_ORIGIN}/`)
     ? `${REPORT_ORIGIN}${withoutAssetHash(file.slice(REPORT_ORIGIN.length))}`
     : file;

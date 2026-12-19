@@ -155,6 +155,15 @@ describe('sanitizeStackTrace', () => {
         5,
       ).files,
     ).toEqual(['<anonymous>', REDACTED_FILE]);
+    const indexed = sanitizeStackTrace(
+      `Error\n    at <anonymous> (index 0)\n    at <anonymous> (index 9999)`,
+      8_000,
+      { knownAssets: PUBLISHED },
+    );
+    expect(indexed).toBe(
+      `Error\n    at <anonymous> (index 0)\n    at <anonymous> (index 9999)`,
+    );
+    expect(stackSummary(indexed, 5).files).toEqual(['index', 'index']);
     expect(
       stackSummary('    at a (https://scc.example/assets/a-abcdef12.js:1:2)', 5)
         .name,

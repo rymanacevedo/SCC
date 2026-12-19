@@ -6,6 +6,8 @@ import { Button, type ButtonVariant } from '../ui/button.tsx';
 
 const REPORT_FAILURE_MESSAGE =
   'Your issue could not be reported. Please try again.';
+const REPORT_RATE_LIMIT_MESSAGE =
+  'Report limit reached. Please try again later.';
 const REPORT_SUCCESS_MESSAGE =
   "Thank you. We've sent this page and the time to support.";
 
@@ -18,11 +20,13 @@ export function ReportIssue(handle: Handle<ReportIssueProps>) {
   let pending = false;
   let message = '';
   let success = false;
+  let rateLimited = false;
   let opener: HTMLButtonElement;
 
   function open() {
     message = '';
     success = false;
+    rateLimited = false;
     void handle.update();
     dialog.showModal();
   }
@@ -34,7 +38,7 @@ export function ReportIssue(handle: Handle<ReportIssueProps>) {
 
   async function submit(event: Event) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || success || rateLimited) return;
     try {
       pending = true;
       message = '';
@@ -48,7 +52,12 @@ export function ReportIssue(handle: Handle<ReportIssueProps>) {
       );
       if (handle.signal.aborted) return;
       success = result.ok;
-      message = result.ok ? REPORT_SUCCESS_MESSAGE : REPORT_FAILURE_MESSAGE;
+      rateLimited = !result.ok && result.error === 'rate-limited';
+      message = result.ok
+        ? REPORT_SUCCESS_MESSAGE
+        : rateLimited
+          ? REPORT_RATE_LIMIT_MESSAGE
+          : REPORT_FAILURE_MESSAGE;
     } catch {
       message = REPORT_FAILURE_MESSAGE;
     } finally {
@@ -104,7 +113,11 @@ export function ReportIssue(handle: Handle<ReportIssueProps>) {
             <Button variant="outline" mix={on('click', close)}>
               {success ? 'Close' : 'Cancel'}
             </Button>
-            <Button type="submit" variant="dark" disabled={pending || success}>
+            <Button
+              type="submit"
+              variant="dark"
+              disabled={pending || success || rateLimited}
+            >
               {pending ? 'Submitting…' : 'Submit'}
             </Button>
           </div>
