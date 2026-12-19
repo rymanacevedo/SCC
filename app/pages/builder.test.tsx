@@ -95,14 +95,113 @@ test('Suggestions reserve space during loading, pick only on click, and retain t
     await response;
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(view.$$('aside button')).toHaveLength(2);
+  expect(view.$$('aside button h3')).toHaveLength(2);
   expect(textarea.value).toBe('Typed while loading');
-  await view.act(() => (view.$('aside button') as HTMLButtonElement).click());
+  await view.act(() => (view.$('aside button h3') as HTMLElement).click());
   expect(textarea.value).toBe(summary);
   expect(calls).toBe(1);
   view.cleanup();
   expect(signal?.aborted).toBe(true);
 });
+
+const initial = [{ title: 'Tutor', text: 'Helps students read.' }];
+async function renderRegeneration() {
+  const calls: RequestInit[] = [];
+  let pending = Promise.withResolvers<Response>();
+  globalThis.fetch = (async (_path: RequestInfo | URL, init: RequestInit) => {
+    calls.push(init);
+    return calls.length === 1 ? Response.json(initial) : pending.promise;
+  }) as unknown as typeof fetch;
+  const view = render(
+    <SummaryPage
+      url={new URL('https://scc.example/summary')}
+      values={{ summary: 'Saved' }}
+      prompt="job"
+    />,
+  );
+  cleanups.push(view.cleanup);
+  const settle = () =>
+    view.act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  await settle();
+  const button = (label: string) =>
+    [...view.$$('aside button')].find((node) =>
+      node.textContent?.includes(label),
+    ) as HTMLButtonElement | undefined;
+  const click = (label: string) => view.act(() => button(label)?.click());
+  const respond = async (response: Response) => {
+    pending.resolve(response);
+    await settle();
+    pending = Promise.withResolvers<Response>();
+  };
+  return {
+    view,
+    calls,
+    button,
+    click,
+    respond,
+    field: view.$('textarea') as HTMLTextAreaElement,
+  };
+}
+
+test('regeneration keeps Suggestions selectable, preserves edits and sends only the last set', async () => {
+  const { view, calls, button, click, respond, field } =
+    await renderRegeneration();
+  expect(field.value).toBe('Saved');
+  const regenerate = button('Regenerate');
+  if (!regenerate) throw new Error('Missing Regenerate button');
+  await view.act(() => {
+    regenerate.click();
+    regenerate.click();
+  });
+  expect(calls).toHaveLength(2);
+  expect(button('Regenerating')?.disabled).toBe(true);
+  expect(JSON.parse(String(calls[1]?.body))).toEqual({
+    prompt: 'job',
+    previous: initial,
+  });
+  await click('Tutor');
+  expect(field.value).toBe(initial[0]?.text);
+  const next = [{ title: 'Teacher', text: 'Supports reading practice.' }];
+  await respond(Response.json(next));
+  expect(button('Tutor')).toBeUndefined();
+  expect(field.value).toBe(initial[0]?.text);
+  field.value = 'My own answer';
+  await click('Regenerate');
+  expect(JSON.parse(String(calls[2]?.body))).toEqual({
+    prompt: 'job',
+    previous: next,
+  });
+  field.value = 'My latest edit';
+  await respond(Response.json(next));
+  expect(field.value).toBe('My latest edit');
+  expect(calls).toHaveLength(3);
+  await click('Regenerate');
+  view.cleanup();
+  expect(calls[3]?.signal?.aborted).toBe(true);
+  await respond(Response.json(initial));
+  expect(field.value).toBe('My latest edit');
+});
+
+for (const status of [403, 429]) {
+  test(`regeneration Retry keeps the same input and stops on ${status}`, async () => {
+    const { calls, button, click, respond, field } = await renderRegeneration();
+    await click('Regenerate');
+    await respond(new Response(null, { status: 502 }));
+    expect(button('Tutor')).toBeDefined();
+    expect(field.value).toBe('Saved');
+    await click('Retry');
+    expect(calls[2]?.body).toBe(calls[1]?.body);
+    await respond(new Response(null, { status }));
+    expect(button('Regenerate')).toBeUndefined();
+    expect(button('Retry')).toBeUndefined();
+    expect(field.value).toBe('Saved');
+    await click('Tutor');
+    expect(field.value).toBe(initial[0]?.text);
+  });
+}
+
 async function renderFailedSummary(fail: () => Promise<Response>) {
   let calls = 0;
   globalThis.fetch = (async () => {
@@ -174,7 +273,7 @@ for (const [failure, fail, message] of [
     await settle();
     expect(calls()).toBe(2);
     expect(retry()).toBeUndefined();
-    expect(view.$('aside button')?.textContent).toContain('One');
+    expect(view.$('aside button h3')?.textContent).toContain('One');
   });
 }
 test('pending submit disables the button without removing the form or typed answers', async () => {

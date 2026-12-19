@@ -19,7 +19,7 @@ A guard on the three generation routes that refuses a Generation request whose p
 ## API surface
 
 ### Generation request
-The body a builder page sends to a generation route: `{ prompt }` with a non-empty string prompt of at most `MAX_PROMPT_LENGTH` (50,000) code units, the section answers already serialized by the frontend. The Worker never sees the User, only the prompt.
+The body a builder page sends to a generation route: `{ prompt }` with a non-empty string prompt of at most `MAX_PROMPT_LENGTH` (50,000) code units, the section answers already serialized by the frontend. When regenerating Summary Suggestions, the request also includes the immediately preceding Suggestions as `previous` to guide variation. Only the job information supplies facts.
 
 ### Error envelope
 The one shape every non-2xx `/api/*` response carries: `{ error }`, plus `issues` on every 400: Zod 4 `flattenError` output, `{ formErrors, fieldErrors }` (validation details, or both empty for a filtered prompt). The status code is the discriminator; the `error` text is for logs and tests, never shown to the user verbatim.

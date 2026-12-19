@@ -167,6 +167,45 @@ test('Profanity filter rejects XML terms and multi-word roles without resolving 
   );
 });
 
+test('regeneration uses previous Suggestions as separate reference data and accepts repeats', async () => {
+  const prompt = '<job>Tutor</job>';
+  const previous = [{ title: 'Tutor', text: 'Helps students read.' }];
+  const model = createMockJsonModel({ summaries: previous });
+  const router = createApiRouter(env, { resolveModel: () => model });
+  const response = await router.fetch(
+    contractRequest('/api/summaries', { prompt, previous }),
+  );
+  expect(await response.json()).toEqual(previous);
+  expect(model.doGenerateCalls).toHaveLength(1);
+  const messages = model.doGenerateCalls[0]?.prompt;
+  expect(messages).toContainEqual(
+    expect.objectContaining({
+      role: 'user',
+      content: expect.arrayContaining([
+        expect.objectContaining({
+          text: JSON.stringify({ jobs: prompt, previous }),
+        }),
+      ]),
+    }),
+  );
+  expect(JSON.stringify(messages)).toContain('Vary the wording');
+});
+
+test('previous Suggestions are bounded and filtered before generation', async () => {
+  const resolveModel = mock(() => createMockJsonModel({}));
+  const router = createApiRouter(env, { resolveModel });
+  for (const text of ['x'.repeat(2001), 'OnlyFans']) {
+    const response = await router.fetch(
+      contractRequest('/api/summaries', {
+        prompt: 'job',
+        previous: [{ title: 'Tutor', text }],
+      }),
+    );
+    expect(response.status).toBe(400);
+  }
+  expect(resolveModel).not.toHaveBeenCalled();
+});
+
 test('generation routes return schema-shaped JSON through the injected model', async () => {
   const summaries = [{ title: 'Developer', text: 'Builds useful software.' }];
   const recommendations = {
@@ -784,7 +823,7 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
 });
 
 const bodyLimits = {
-  '/api/summaries': 301_024,
+  '/api/summaries': 1_502_124,
   '/api/errors': 115_696,
   '/api/report-issue': 13_696,
 } as const;

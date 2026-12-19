@@ -1,4 +1,5 @@
 import { type Handle, on } from 'remix/component';
+import type { SummaryRequest } from '../../shared/schemas/generation.ts';
 import { createSummaries } from '../api.ts';
 import {
   BuilderField,
@@ -12,10 +13,12 @@ import { cardClass } from '../ui/card.tsx';
 
 export function SummaryPage(handle: Handle<BuilderPageProps>) {
   let textarea: HTMLTextAreaElement | undefined;
-  const suggestions = loadSuggestions(handle, (signal) =>
-    handle.props.prompt
-      ? createSummaries({ prompt: handle.props.prompt }, signal)
-      : Promise.resolve({ ok: false, error: 'validation' }),
+  const suggestions = loadSuggestions(
+    handle,
+    (signal, previous: SummaryRequest['previous']) =>
+      handle.props.prompt
+        ? createSummaries({ prompt: handle.props.prompt, previous }, signal)
+        : Promise.resolve({ ok: false, error: 'validation' }),
   );
   return () => (
     <BuilderLayout
@@ -24,7 +27,11 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
       title="Create Your Professional Summary"
       subtitle="Give employers a quick picture of what you do and how you help."
       suggestions={
-        <SuggestionPanel title="Example Summaries" suggestions={suggestions}>
+        <SuggestionPanel
+          title="Example Summaries"
+          onRegenerate={suggestions.regenerate}
+          suggestions={suggestions}
+        >
           <div className="space-y-4">
             {suggestions.value?.map((suggestion) => (
               <button

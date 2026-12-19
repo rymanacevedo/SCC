@@ -65,4 +65,8 @@ export const MAX_PROMPT_LENGTH = 50_000;
 export const generationRequestSchema = z.object({
   prompt: z.string().check(z.minLength(1), z.maxLength(MAX_PROMPT_LENGTH)),
 });
+export const summaryRequestSchema = z.extend(generationRequestSchema, {
+  previous: z.optional(BoundedSummarySchema),
+});
+export type SummaryRequest = z.infer<typeof summaryRequestSchema>;
 export type GenerationRequest = z.infer<typeof generationRequestSchema>;

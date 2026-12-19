@@ -11,8 +11,11 @@ import {
 } from '../shared/errorReporting.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
 import {
+  GENERATED_OUTPUT_LIMITS,
   generationRequestSchema,
   MAX_PROMPT_LENGTH,
+  type SummaryRequest,
+  summaryRequestSchema,
 } from '../shared/schemas/generation.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
@@ -52,6 +55,14 @@ import {
 import { resolveModel as defaultResolveModel } from './services/model.ts';
 
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
+// Each previous Suggestion contains two bounded strings and JSON field delimiters.
+const summaryBodyLimit =
+  jsonBodyLimit(
+    MAX_PROMPT_LENGTH +
+      2 * GENERATED_OUTPUT_LIMITS.items * GENERATED_OUTPUT_LIMITS.length,
+  ) +
+  GENERATED_OUTPUT_LIMITS.items *
+    JSON.stringify({ title: '', text: '' }).length;
 const errorTelemetryBodyLimit = jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH);
 const userIssueReportBodyLimit = jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH);
 const ERROR_TELEMETRY_BUDGET: BudgetPolicy = {
@@ -125,14 +136,18 @@ export function createApiRouter(
       prompt: string,
       model: LanguageModel,
       abortSignal: AbortSignal,
+      previous?: SummaryRequest['previous'],
     ) => Promise<unknown>,
   ) {
-    register(
+    const summaries = path === '/api/summaries';
+    register<SummaryRequest>(
       path,
-      generationRequestSchema,
-      generationBodyLimit,
-      async ({ prompt }, request) =>
-        Response.json(await generate(prompt, model(), request.signal)),
+      summaries ? summaryRequestSchema : generationRequestSchema,
+      summaries ? summaryBodyLimit : generationBodyLimit,
+      async ({ prompt, previous }, request) =>
+        Response.json(
+          await generate(prompt, model(), request.signal, previous),
+        ),
       {
         unknownErrorStatus: 500,
         logReportMetadata: false,

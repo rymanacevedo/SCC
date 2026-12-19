@@ -8,6 +8,7 @@ import {
   ExperienceSchema,
   type GenerationRequest,
   SkillsSchema,
+  type SummaryRequest,
   SummarySchema,
 } from '../shared/schemas/generation.ts';
 import type { z } from '../shared/zod.ts';
@@ -55,10 +56,8 @@ async function post<T>(
     return { ok: false, error: signal?.aborted ? 'aborted' : 'network' };
   }
 }
-export const createSummaries = (
-  input: GenerationRequest,
-  signal?: AbortSignal,
-) => post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
+export const createSummaries = (input: SummaryRequest, signal?: AbortSignal) =>
+  post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
 export const createSkills = (input: GenerationRequest, signal?: AbortSignal) =>
   post('/api/skills', input, SkillsSchema, signal, fetchSuggestions);
 export const createExperience = (
