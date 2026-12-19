@@ -41,6 +41,20 @@ function removedMaskDash(previous: string, next: string, cursor: number) {
   );
 }
 
+/**
+ * Whether an insertion into a full number keeps the existing digits instead
+ * of capping. Typing always does; other insertions (paste, drop, autocorrect,
+ * IME) only when nothing was known to be selected, so a paste over a
+ * selection, or where the selection is unknown, still keeps the first 10.
+ */
+function keepsFullNumber(
+  inputType: string | undefined,
+  hadSelection: boolean | undefined,
+) {
+  if (inputType === 'insertText') return true;
+  return Boolean(inputType?.startsWith('insert')) && hadSelection === false;
+}
+
 export function isStoredPhone(value: string): boolean {
   return value.length === PHONE_DIGITS && /^\d+$/.test(value);
 }
@@ -75,7 +89,7 @@ export function editPhoneInput({
   let digits = digitsOf(next);
   let digitsBeforeCursor = digitsOf(next.slice(0, cursor)).length;
   if (
-    inputType === 'insertText' &&
+    keepsFullNumber(inputType, hadSelection) &&
     previousDigits.length >= PHONE_DIGITS &&
     digits.length > previousDigits.length
   ) {
