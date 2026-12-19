@@ -26,7 +26,7 @@ export function isStoredPhone(value: string): boolean {
 }
 
 export function formatPhoneInput(value: string): string {
-  return formatDigits(digitsOf(value));
+  return formatDigits(digitsOf(value).slice(0, PHONE_DIGITS));
 }
 
 export function formatStoredPhone(value: string | undefined): string {
@@ -67,8 +67,14 @@ export function editPhoneInput({
         digits.slice(digitsBeforeCursor + 1);
     }
   }
-  const value = formatDigits(digits);
-  return { value, cursor: positionAfterDigits(value, digitsBeforeCursor) };
+  const value = formatDigits(digits.slice(0, PHONE_DIGITS));
+  return {
+    value,
+    cursor: positionAfterDigits(
+      value,
+      Math.min(digitsBeforeCursor, PHONE_DIGITS),
+    ),
+  };
 }
 
 export const phoneMask: InputMask = {

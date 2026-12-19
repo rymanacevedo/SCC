@@ -24,8 +24,9 @@ describe('formatPhoneInput', () => {
     expect(formatPhoneInput('abc')).toBe('');
   });
 
-  test('keeps digits past the tenth appended so a wrong count stays visible', () => {
-    expect(formatPhoneInput('17207755473')).toBe('172-077-55473');
+  test('caps the number at the first 10 digits', () => {
+    expect(formatPhoneInput('17207755473')).toBe('172-077-5547');
+    expect(formatPhoneInput('1-720-775-5473')).toBe('172-077-5547');
   });
 });
 
@@ -157,15 +158,16 @@ describe('editPhoneInput', () => {
     ).toEqual({ value: '720-775-5473', cursor: 12 });
   });
 
-  test('pasting more than 10 digits keeps every digit so validation rejects it', () => {
-    expect(
-      editPhoneInput({
-        previous: '',
-        next: '1-720-775-5473',
-        cursor: 14,
-        inputType: 'insertFromPaste',
-      }),
-    ).toEqual({ value: '172-077-55473', cursor: 13 });
+  test('pasting more than 10 digits keeps the first 10', () => {
+    for (const next of ['17207755473', '1-720-775-5473'])
+      expect(
+        editPhoneInput({
+          previous: '',
+          next,
+          cursor: next.length,
+          inputType: 'insertFromPaste',
+        }),
+      ).toEqual({ value: '172-077-5547', cursor: 12 });
   });
 
   test('letters are dropped without moving the cursor', () => {
