@@ -209,7 +209,7 @@ export const generateSkills = async (
           Each label must express one skill in everyday language and sentence case.
           Aim for one to three words, never more than four. No punctuation, examples, acronyms or explanations.
           Exclude duties, technical skills, equipment, certifications and assumptions about training or responsibilities.
-          For a janitor, prefer Attention to detail, Reliability or Time management over cleaning procedures.
+          Use short labels such as Attention to detail, Reliability or Time management.
           ${Blacklist}
           Always return only soft skill labels.
           `,
