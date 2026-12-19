@@ -32,6 +32,15 @@ function positionAfterDigits(value: string, count: number): number {
   return value.length;
 }
 
+/** Whether the edit removed only an auto-inserted dash from a canonical masked value. */
+function removedMaskDash(previous: string, next: string, cursor: number) {
+  return (
+    previous === formatPhoneInput(previous) &&
+    previous[cursor] === '-' &&
+    next === previous.slice(0, cursor) + previous.slice(cursor + 1)
+  );
+}
+
 export function isStoredPhone(value: string): boolean {
   return value.length === PHONE_DIGITS && /^\d+$/.test(value);
 }
@@ -72,7 +81,10 @@ export function editPhoneInput({
   ) {
     digitsBeforeCursor -= digits.length - previousDigits.length;
     digits = previousDigits;
-  } else if (digits === previousDigits && hadSelection === false) {
+  } else if (
+    hadSelection === false &&
+    removedMaskDash(previous, next, cursor)
+  ) {
     if (BACKWARD_DELETES.has(inputType ?? '') && digitsBeforeCursor > 0) {
       digits =
         digits.slice(0, digitsBeforeCursor - 1) +
