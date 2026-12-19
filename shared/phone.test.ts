@@ -119,6 +119,7 @@ describe('editPhoneInput', () => {
         next: '720775-5473',
         cursor: 3,
         inputType: 'deleteContentBackward',
+        hadSelection: false,
       }),
     ).toEqual({ value: '727-755-473', cursor: 2 });
   });
@@ -130,6 +131,7 @@ describe('editPhoneInput', () => {
         next: '720775-5473',
         cursor: 3,
         inputType: 'deleteContentForward',
+        hadSelection: false,
       }),
     ).toEqual({ value: '720-755-473', cursor: 3 });
   });
@@ -145,6 +147,17 @@ describe('editPhoneInput', () => {
           hadSelection: true,
         }),
       ).toEqual({ value: '720-775', cursor: 3 });
+  });
+
+  test('an unknown pre-edit selection keeps the digits when a dash is deleted', () => {
+    expect(
+      editPhoneInput({
+        previous: '720-775',
+        next: '720775',
+        cursor: 3,
+        inputType: 'deleteContentBackward',
+      }),
+    ).toEqual({ value: '720-775', cursor: 3 });
   });
 
   test('pasting formatted input formats it with the cursor at the end', () => {

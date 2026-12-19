@@ -3,6 +3,7 @@ export interface MaskChange {
   next: string;
   cursor: number;
   inputType?: string;
+  /** Whether text was selected before the edit; undefined when unknown. */
   hadSelection?: boolean;
 }
 
