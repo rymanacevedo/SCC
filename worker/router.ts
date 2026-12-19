@@ -166,10 +166,13 @@ export function createApiRouter(
     errorTelemetryBodyLimit,
     async (payload) => {
       const config = github();
+      const dedup = (env as Partial<Env>).ERROR_DEDUP;
+      if (!dedup) throw new Error('Missing error deduplication binding');
       await createAutoReportedIssue({
         repo: config.GITHUB_REPO,
         token: config.GITHUB_TOKEN,
         payload,
+        dedup,
         knownAssets: await knownAssets(),
       });
       return Response.json({ ok: true });

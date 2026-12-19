@@ -6,7 +6,11 @@ import {
 } from '../shared/errorReporting.ts';
 import { MAX_PROMPT_LENGTH } from '../shared/schemas/generation.ts';
 import { withSignal } from '../test/abortable-request.ts';
-import { contractRequest, unlimitedBudget } from '../test/contract-request.ts';
+import {
+  contractRequest,
+  createMemoryErrorDedup,
+  unlimitedBudget,
+} from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import {
   expectNoSensitiveValues,
@@ -18,8 +22,10 @@ import {
 } from '../test/sensitive-reports.ts';
 import { createApiRouter } from './router.ts';
 
+const errorDedup = createMemoryErrorDedup();
 const env = {
   REQUEST_BUDGET: unlimitedBudget,
+  ERROR_DEDUP: errorDedup,
   ALLOWED_COUNTRIES: 'US',
   OPENAI_API_KEY: 'test',
   GITHUB_REPO: 'acme/scc',
@@ -29,6 +35,7 @@ const originalFetch = globalThis.fetch;
 afterEach(() => {
   jest.useRealTimers();
   mock.restore();
+  errorDedup.clear();
   globalThis.fetch = originalFetch;
 });
 
@@ -538,6 +545,79 @@ test('GitHub config failures are 500; HTTP and network failures are 502', async 
       expect(body.error).not.toContain('private detail');
     }
   }
+});
+
+test('missing or failing ERROR_DEDUP binding fails closed on /api/errors without calling GitHub', async () => {
+  spyOn(console, 'error').mockImplementation(() => {});
+  const github = mock(async () =>
+    Response.json({ number: 1 }, { status: 201 }),
+  );
+  globalThis.fetch = github as unknown as typeof fetch;
+
+  const withoutDedup = createApiRouter({
+    ALLOWED_COUNTRIES: 'US',
+    REQUEST_BUDGET: unlimitedBudget,
+    GITHUB_REPO: 'acme/scc',
+    GITHUB_TOKEN: 'test',
+  });
+  await assertResponse(
+    await withoutDedup.fetch(contractRequest('/api/errors', report)),
+    502,
+  );
+  expect(github).not.toHaveBeenCalled();
+
+  const failingDedup = createApiRouter({
+    ...env,
+    ERROR_DEDUP: {
+      getByName: () => ({
+        claim: async () => {
+          throw new Error('storage unavailable');
+        },
+        confirmOpen: async () => {},
+        release: async () => {},
+      }),
+    },
+  });
+  await assertResponse(
+    await failingDedup.fetch(contractRequest('/api/errors', report)),
+    502,
+  );
+  expect(github).not.toHaveBeenCalled();
+
+  await assertResponse(
+    await withoutDedup.fetch(contractRequest('/api/report-issue', report)),
+    200,
+  );
+  expect(github).toHaveBeenCalledTimes(1);
+});
+
+test('concurrent /api/errors requests with the same fingerprint create at most one GitHub issue', async () => {
+  const releasePost = Promise.withResolvers<void>();
+  const postStarted = Promise.withResolvers<void>();
+  let posts = 0;
+  globalThis.fetch = mock(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('?')) return Response.json([]);
+      if (init?.method === 'POST') {
+        posts += 1;
+        postStarted.resolve();
+        await releasePost.promise;
+        return Response.json({ number: 7 }, { status: 201 });
+      }
+      return Response.json({});
+    },
+  ) as unknown as typeof fetch;
+
+  const router = createApiRouter(env);
+  const first = router.fetch(contractRequest('/api/errors', report));
+  await postStarted.promise;
+  const second = router.fetch(
+    contractRequest('/api/errors', { ...report, message: 'Other message' }),
+  );
+  expect(await assertResponse(await second, 200)).toEqual({ ok: true });
+  releasePost.resolve();
+  expect(await assertResponse(await first, 200)).toEqual({ ok: true });
+  expect(posts).toBe(1);
 });
 
 test('report route failure logs carry route patterns, redacted and truncated', async () => {

@@ -9,6 +9,7 @@ import {
   userIssueReportSchema,
 } from '../../shared/errorReporting.ts';
 import { TRUNCATED } from '../../shared/telemetryRedaction.ts';
+import { createMemoryErrorDedup } from '../../test/contract-request.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -31,6 +32,7 @@ import {
   buildUserReportedIssueBody,
   createAutoReportedIssue,
   createUserReportedIssue,
+  GITHUB_FALLBACK_MAX_PAGES,
   GITHUB_ISSUE_BODY_MAX,
   GitHubIssueCreationError,
   issueFingerprint,
@@ -49,6 +51,10 @@ const auth = {
   token: 'token-123',
   knownAssets: KNOWN_TEST_ASSETS,
 };
+const withFreshDedup = () => ({
+  ...auth,
+  dedup: createMemoryErrorDedup(),
+});
 const REDACTED_FILE = 'https://app.invalid/[redacted]';
 const filedBody = async (payload: ErrorTelemetryPayload) => {
   const telemetry = sanitizeErrorTelemetry(payload, {
@@ -61,24 +67,33 @@ const filedBody = async (payload: ErrorTelemetryPayload) => {
 };
 const filedUserBody = (payload: UserIssueReportPayload) =>
   buildUserReportedIssueBody(sanitizeUserIssueReport(payload));
-function githubWith(...pages: { number: number; body: string }[][]) {
-  const fetchMock = mock(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (!url.includes('/issues?'))
-      return Response.json({ id: 2 }, { status: 201 });
-    const page = Number(new URL(url).searchParams.get('page'));
-    return Response.json(pages[page - 1] ?? []);
-  });
+function githubWith(
+  ...pages: { number: number; body: string; pull_request?: unknown }[][]
+) {
+  let nextNumber = 200;
+  const fetchMock = mock(
+    async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes('/issues?')) {
+        nextNumber += 1;
+        return Response.json({ id: 2, number: nextNumber }, { status: 201 });
+      }
+      const page = Number(new URL(url).searchParams.get('page'));
+      return Response.json(pages[page - 1] ?? []);
+    },
+  );
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
 function captureCreatedIssues() {
+  let nextNumber = 1;
   const sent: { title: string; body: string }[] = [];
   globalThis.fetch = mock(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/issues?')) return Response.json([]);
       sent.push(JSON.parse(String(init?.body)));
-      return Response.json({ id: 2 }, { status: 201 });
+      nextNumber += 1;
+      return Response.json({ id: 2, number: nextNumber }, { status: 201 });
     },
   ) as unknown as typeof fetch;
   return sent;
@@ -216,7 +231,7 @@ describe('issue bodies sent to GitHub', () => {
 
   test('the auto-reported title and body carry structure only', async () => {
     const sent = captureCreatedIssues();
-    await createAutoReportedIssue({ ...auth, payload: telemetry });
+    await createAutoReportedIssue({ ...withFreshDedup(), payload: telemetry });
     expect(sent).toHaveLength(1);
     const { title, body } = sent[0] ?? { title: '', body: '' };
     expectNoSensitiveValues(`${title}\n${body}`);
@@ -259,7 +274,7 @@ describe('issue bodies sent to GitHub', () => {
     const stackTrace =
       'apiKey: headersecretvalue\n    at f (https://scc.example/a.js:1:2)';
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
       payload: { ...chunkFailure, stackTrace },
     });
     expectNoSensitiveValues(`${sent[0]?.title}\n${sent[0]?.body}`);
@@ -277,7 +292,10 @@ describe('issue bodies sent to GitHub', () => {
     expect(
       sanitizeErrorTelemetry(fromBrowser, { knownAssets: KNOWN_TEST_ASSETS }),
     ).toEqual(fromBrowser);
-    await createAutoReportedIssue({ ...auth, payload: fromBrowser });
+    await createAutoReportedIssue({
+      ...withFreshDedup(),
+      payload: fromBrowser,
+    });
     const { title, body } = sent[0] ?? { title: '', body: '' };
     expectNoSensitiveValues(`${title}\n${body}`);
     const fromWorker = sanitizeErrorTelemetry(fromBrowser, {
@@ -306,9 +324,12 @@ describe('issue bodies sent to GitHub', () => {
     expect(fromBrowser.stackTrace).toContain(
       '    at <anonymous> (https://app.invalid/[redacted]:5:6)',
     );
-    await createAutoReportedIssue({ ...auth, payload: fromBrowser });
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
+      payload: fromBrowser,
+    });
+    await createAutoReportedIssue({
+      ...withFreshDedup(),
       payload: { ...chunkFailure, stackTrace },
     });
     const fromWorker = sanitizeErrorTelemetry(fromBrowser, {
@@ -345,6 +366,7 @@ describe('issue bodies sent to GitHub', () => {
     await createAutoReportedIssue({
       repo: auth.repo,
       token: auth.token,
+      dedup: createMemoryErrorDedup(),
       payload: chunkFailure,
     });
     expect(sent[0]?.body).toContain(
@@ -361,7 +383,10 @@ describe('issue bodies sent to GitHub', () => {
       },
       { knownAssets: KNOWN_TEST_ASSETS },
     );
-    await createAutoReportedIssue({ ...auth, payload: fromBrowser });
+    await createAutoReportedIssue({
+      ...withFreshDedup(),
+      payload: fromBrowser,
+    });
     const { title, body } = sent[0] ?? { title: '', body: '' };
     expectNoSensitiveValues(`${title}\n${body}`);
     expect(body).toContain(
@@ -372,7 +397,7 @@ describe('issue bodies sent to GitHub', () => {
   test('a key-bearing error name reaches neither title, body nor fingerprint', async () => {
     const sent = captureCreatedIssues();
     const payload = { ...chunkFailure, stackTrace: SENSITIVE_NAMED_STACK };
-    await createAutoReportedIssue({ ...auth, payload });
+    await createAutoReportedIssue({ ...withFreshDedup(), payload });
     expectNoSensitiveValues(`${sent[0]?.title}\n${sent[0]?.body}`);
     expect(sent[0]?.title).toBe(
       'Auto-reported error: Error at /[unknown-route]',
@@ -387,7 +412,7 @@ describe('issue bodies sent to GitHub', () => {
   test('a key in the page URL or a header ending like a frame reaches no issue', async () => {
     const sent = captureCreatedIssues();
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
       payload: {
         ...chunkFailure,
         url: SENSITIVE_KEY_URL,
@@ -414,7 +439,7 @@ describe('issue bodies sent to GitHub', () => {
     const sent = captureCreatedIssues();
     const url = 'https://scc.example/call/555-987-6543';
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
       payload: { ...chunkFailure, url },
     });
     await createUserReportedIssue({
@@ -459,7 +484,10 @@ describe('issue bodies sent to GitHub', () => {
         sanitizeErrorTelemetry(fromBrowser, { knownAssets: KNOWN_TEST_ASSETS }),
       ).toEqual(fromBrowser);
       expectNoSensitiveValues(buildSanitizedTelemetryFingerprint(fromBrowser));
-      await createAutoReportedIssue({ ...auth, payload: fromBrowser });
+      await createAutoReportedIssue({
+        ...withFreshDedup(),
+        payload: fromBrowser,
+      });
       await createUserReportedIssue({
         ...auth,
         payload: sanitizeUserIssueReport({
@@ -498,7 +526,7 @@ describe('issue bodies sent to GitHub', () => {
     const sent = captureCreatedIssues();
     const frame = '    at frame (https://scc.example/assets/a-abcdef12.js:1:2)';
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
       payload: {
         ...telemetry,
         message: 'word '.repeat(10_000),
@@ -515,21 +543,46 @@ describe('issue bodies sent to GitHub', () => {
 });
 
 describe('createAutoReportedIssue', () => {
-  test('does not create another issue when an open auto-reported issue has the same fingerprint', async () => {
+  test('pins the fallback GitHub issue scan cap to one page', () => {
+    expect(GITHUB_FALLBACK_MAX_PAGES).toBe(1);
+  });
+
+  test('seeds the durable index from a page-1 open issue match and serves subsequent reports without GitHub calls', async () => {
+    const dedup = createMemoryErrorDedup();
     const fetchMock = githubWith([
+      {
+        number: 11,
+        body: await filedBody(chunkFailureNextBuild),
+        pull_request: {},
+      },
       { number: 24, body: await filedBody(chunkFailureNextBuild) },
     ]);
 
-    const result = await createAutoReportedIssue({
-      ...auth,
-      payload: chunkFailure,
-    });
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 24 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    expect(result).toEqual({ deduped: true, issueNumber: 24 });
+    const requestUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(requestUrl.searchParams.get('state')).toBe('open');
+    expect(requestUrl.searchParams.get('labels')).toBe('auto-reported');
+    expect(requestUrl.searchParams.get('sort')).toBe('created');
+    expect(requestUrl.searchParams.get('direction')).toBe('desc');
+    expect(requestUrl.searchParams.get('per_page')).toBe('100');
+    expect(requestUrl.searchParams.get('page')).toBe('1');
+
+    expect(
+      await createAutoReportedIssue({
+        ...auth,
+        dedup,
+        payload: chunkFailureNextBuild,
+      }),
+    ).toEqual({ deduped: true, issueNumber: 24 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test('checks additional open issue pages before creating a new auto-reported issue', async () => {
+  test('bounds fallback GitHub lookup to page 1 regardless of total open issue count', async () => {
+    const dedup = createMemoryErrorDedup();
     const fetchMock = githubWith(
       Array.from({ length: 100 }, (_, index) => ({
         number: index + 1,
@@ -538,13 +591,346 @@ describe('createAutoReportedIssue', () => {
       [{ number: 151, body: await filedBody(chunkFailureNextBuild) }],
     );
 
-    const result = await createAutoReportedIssue({
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 2, number: 201 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.map(([input, init]) => [
+        init?.method ?? 'GET',
+        new URL(String(input)).pathname,
+        new URL(String(input)).searchParams.get('page'),
+      ]),
+    ).toEqual([
+      ['GET', '/repos/acme/scc/issues', '1'],
+      ['POST', '/repos/acme/scc/issues', null],
+    ]);
+
+    expect(
+      await createAutoReportedIssue({
+        ...auth,
+        dedup,
+        payload: chunkFailureNextBuild,
+      }),
+    ).toEqual({ deduped: true, issueNumber: 201 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('concurrent reports with the same normalized fingerprint create at most one issue', async () => {
+    const dedup = createMemoryErrorDedup();
+    const releasePost = Promise.withResolvers<void>();
+    const postStarted = Promise.withResolvers<void>();
+    let posts = 0;
+    const fetchMock = mock(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/issues?')) return Response.json([]);
+      posts += 1;
+      postStarted.resolve();
+      await releasePost.promise;
+      return Response.json({ id: 2, number: 55 }, { status: 201 });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const first = createAutoReportedIssue({
       ...auth,
+      dedup,
       payload: chunkFailure,
     });
+    await postStarted.promise;
 
-    expect(result).toEqual({ deduped: true, issueNumber: 151 });
+    const second = createAutoReportedIssue({
+      ...auth,
+      dedup,
+      payload: chunkFailureNextBuild,
+    });
+    const third = createAutoReportedIssue({
+      ...auth,
+      dedup,
+      payload: { ...chunkFailure, message: 'Different user-specific detail' },
+    });
+
+    expect(await second).toEqual({ deduped: true, issueNumber: undefined });
+    expect(await third).toEqual({ deduped: true, issueNumber: undefined });
+
+    releasePost.resolve();
+    expect(await first).toEqual({ id: 2, number: 55 });
+    expect(posts).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 55 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('rechecks an indexed issue after one hour and files a new issue when it is closed or deleted', async () => {
+    let now = 1_000_000;
+    const dedup = createMemoryErrorDedup(() => now);
+    const issueStates = new Map<number, 'open' | 'closed' | 404>();
+    let nextNumber = 40;
+    const calls: string[] = [];
+
+    globalThis.fetch = mock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url.pathname}${url.search ? '?list' : ''}`);
+        if (url.search) return Response.json([]);
+        if (method === 'POST') {
+          nextNumber += 1;
+          issueStates.set(nextNumber, 'open');
+          return Response.json(
+            { id: nextNumber, number: nextNumber },
+            { status: 201 },
+          );
+        }
+        const issueNumber = Number(url.pathname.split('/').pop());
+        const state = issueStates.get(issueNumber);
+        if (state === 404) return new Response('not found', { status: 404 });
+        return Response.json({ number: issueNumber, state });
+      },
+    ) as unknown as typeof fetch;
+
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 41, number: 41 });
+
+    now += 3_599_999;
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 41 });
+    expect(calls).toEqual([
+      'GET /repos/acme/scc/issues?list',
+      'POST /repos/acme/scc/issues',
+    ]);
+
+    now += 1;
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 41 });
+    expect(calls).toEqual([
+      'GET /repos/acme/scc/issues?list',
+      'POST /repos/acme/scc/issues',
+      'GET /repos/acme/scc/issues/41',
+    ]);
+
+    issueStates.set(41, 'closed');
+    now += 3_600_000;
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 42, number: 42 });
+    expect(calls.slice(3)).toEqual([
+      'GET /repos/acme/scc/issues/41',
+      'POST /repos/acme/scc/issues',
+    ]);
+
+    now += 1_000;
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 42 });
+    expect(calls).toHaveLength(5);
+
+    issueStates.set(42, 404);
+    now += 3_600_000;
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 43, number: 43 });
+    expect(calls.slice(5)).toEqual([
+      'GET /repos/acme/scc/issues/42',
+      'POST /repos/acme/scc/issues',
+    ]);
+  });
+
+  test('concurrent reports against a stale closed issue perform one recheck and create at most one replacement issue', async () => {
+    let now = 1_000_000;
+    const dedup = createMemoryErrorDedup(() => now);
+    const recheckStarted = Promise.withResolvers<void>();
+    const releaseRecheck = Promise.withResolvers<void>();
+    let posts = 0;
+    let rechecks = 0;
+
+    globalThis.fetch = mock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? 'GET';
+        if (url.search) return Response.json([]);
+        if (method === 'POST') {
+          posts += 1;
+          return Response.json(
+            { id: 100 + posts, number: 100 + posts },
+            { status: 201 },
+          );
+        }
+        rechecks += 1;
+        recheckStarted.resolve();
+        await releaseRecheck.promise;
+        return Response.json({ number: 101, state: 'closed' });
+      },
+    ) as unknown as typeof fetch;
+
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 101, number: 101 });
+
+    now += 3_600_000;
+    const first = createAutoReportedIssue({
+      ...auth,
+      dedup,
+      payload: chunkFailure,
+    });
+    await recheckStarted.promise;
+
+    const concurrent = createAutoReportedIssue({
+      ...auth,
+      dedup,
+      payload: chunkFailureNextBuild,
+    });
+    expect(await concurrent).toEqual({ deduped: true, issueNumber: 101 });
+
+    releaseRecheck.resolve();
+    expect(await first).toEqual({ id: 102, number: 102 });
+    expect(rechecks).toBe(1);
+    expect(posts).toBe(2);
+  });
+
+  test('releases the claim on upstream HTTP, network, and timeout failures so subsequent reports recover', async () => {
+    const dedup = createMemoryErrorDedup();
+    let mode: 'fail-get' | 'fail-post-http' | 'fail-post-network' | 'ok' =
+      'fail-get';
+    globalThis.fetch = mock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (String(input).includes('/issues?')) {
+          if (mode === 'fail-get') return new Response('down', { status: 503 });
+          return Response.json([]);
+        }
+        if (method === 'POST') {
+          if (mode === 'fail-post-http')
+            return new Response('down', { status: 503 });
+          if (mode === 'fail-post-network') throw new Error('offline');
+          return Response.json({ id: 9, number: 9 }, { status: 201 });
+        }
+        return Response.json({});
+      },
+    ) as unknown as typeof fetch;
+
+    await expect(
+      createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).rejects.toMatchObject({ kind: 'http', status: 503 });
+
+    mode = 'fail-post-http';
+    await expect(
+      createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).rejects.toMatchObject({ kind: 'http', status: 503 });
+
+    mode = 'fail-post-network';
+    await expect(
+      createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).rejects.toMatchObject({ kind: 'network' });
+
+    mode = 'ok';
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 9, number: 9 });
+  });
+
+  test('recovers without duplicating when a timed-out POST actually created the issue on GitHub', async () => {
+    jest.useFakeTimers();
+    const dedup = createMemoryErrorDedup();
+    const body = await filedBody(chunkFailure);
+    const hung = Promise.withResolvers<void>();
+    let phase: 'timeout' | 'created-on-github' = 'timeout';
+    let posts = 0;
+
+    globalThis.fetch = mock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/issues?')) {
+          return Response.json(
+            phase === 'created-on-github' ? [{ number: 88, body }] : [],
+          );
+        }
+        if (init?.method === 'POST') {
+          posts += 1;
+          hung.resolve();
+          return new Promise<Response>(() => {});
+        }
+        return Response.json({});
+      },
+    ) as unknown as typeof fetch;
+
+    const first = createAutoReportedIssue({
+      ...auth,
+      dedup,
+      payload: chunkFailure,
+    }).catch((caught: unknown) => caught);
+    await hung.promise;
+    jest.advanceTimersByTime(10_000);
+    expect(await first).toMatchObject({ kind: 'timeout' });
+
+    phase = 'created-on-github';
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ deduped: true, issueNumber: 88 });
+    expect(posts).toBe(1);
+  });
+
+  test('preserves the tracked issue when recheck fails, and discards it when POST fails after close', async () => {
+    let now = 1_000_000;
+    const dedup = createMemoryErrorDedup(() => now);
+    const calls: string[] = [];
+    let recheckMode: 'fail' | 'closed' = 'fail';
+    let postMode: 'ok' | 'fail' = 'ok';
+    let nextNumber = 50;
+
+    globalThis.fetch = mock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url.pathname}${url.search ? '?list' : ''}`);
+        if (url.search) return Response.json([]);
+        if (method === 'POST') {
+          if (postMode === 'fail')
+            return new Response('unavailable', { status: 503 });
+          nextNumber += 1;
+          return Response.json(
+            { id: nextNumber, number: nextNumber },
+            { status: 201 },
+          );
+        }
+        if (recheckMode === 'fail')
+          return new Response('unavailable', { status: 503 });
+        return Response.json({ number: 51, state: 'closed' });
+      },
+    ) as unknown as typeof fetch;
+
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 51, number: 51 });
+
+    now += 3_600_000;
+    await expect(
+      createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).rejects.toMatchObject({ kind: 'http', status: 503 });
+
+    recheckMode = 'closed';
+    postMode = 'fail';
+    await expect(
+      createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).rejects.toMatchObject({ kind: 'http', status: 503 });
+
+    postMode = 'ok';
+    expect(
+      await createAutoReportedIssue({ ...auth, dedup, payload: chunkFailure }),
+    ).toEqual({ id: 52, number: 52 });
+
+    expect(calls).toEqual([
+      'GET /repos/acme/scc/issues?list',
+      'POST /repos/acme/scc/issues',
+      'GET /repos/acme/scc/issues/51',
+      'GET /repos/acme/scc/issues/51',
+      'POST /repos/acme/scc/issues',
+      'GET /repos/acme/scc/issues?list',
+      'POST /repos/acme/scc/issues',
+    ]);
   });
 
   test('an issue filed under an earlier fingerprint gets one new issue, and no raw text is sent', async () => {
@@ -562,8 +948,11 @@ describe('createAutoReportedIssue', () => {
       message: SENSITIVE_MESSAGE,
     };
 
-    expect(await createAutoReportedIssue({ ...auth, payload })).toEqual({
+    expect(
+      await createAutoReportedIssue({ ...withFreshDedup(), payload }),
+    ).toEqual({
       id: 2,
+      number: 201,
     });
     for (const [input, init] of fetchMock.mock.calls as unknown as [
       string,
@@ -593,9 +982,9 @@ describe('createAutoReportedIssue', () => {
       ),
     );
     const fetchMock = githubWith([{ number: 9, body: await filedBody(first) }]);
-    expect(await createAutoReportedIssue({ ...auth, payload: second })).toEqual(
-      { deduped: true, issueNumber: 9 },
-    );
+    expect(
+      await createAutoReportedIssue({ ...withFreshDedup(), payload: second }),
+    ).toEqual({ deduped: true, issueNumber: 9 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -611,9 +1000,9 @@ describe('createAutoReportedIssue', () => {
         'TypeError: x\n    at second (https://example.com/assets/main-abcdef12.js:1:2)',
     };
     const fetchMock = githubWith([{ number: 9, body: await filedBody(first) }]);
-    expect(await createAutoReportedIssue({ ...auth, payload: second })).toEqual(
-      { id: 2 },
-    );
+    expect(
+      await createAutoReportedIssue({ ...withFreshDedup(), payload: second }),
+    ).toEqual({ id: 2, number: 201 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
@@ -634,13 +1023,16 @@ describe('GitHub issue body size', () => {
 
     githubWith([{ number: 7, body }]);
     expect(
-      await createAutoReportedIssue({ ...auth, payload: worstCase }),
+      await createAutoReportedIssue({
+        ...withFreshDedup(),
+        payload: worstCase,
+      }),
     ).toEqual({ deduped: true, issueNumber: 7 });
   });
 
   test('every issue body sent to GitHub stays under its limit', async () => {
     const sent = captureCreatedIssues();
-    await createAutoReportedIssue({ ...auth, payload: worstCase });
+    await createAutoReportedIssue({ ...withFreshDedup(), payload: worstCase });
     await createUserReportedIssue({
       ...auth,
       payload: {
@@ -657,7 +1049,7 @@ describe('GitHub issue body size', () => {
     const backticks = (count: number) => '`'.repeat(count);
     const sent = captureCreatedIssues();
     await createAutoReportedIssue({
-      ...auth,
+      ...withFreshDedup(),
       payload: {
         timestamp: worstCase.timestamp,
         url: 'https://example.com/',
@@ -760,6 +1152,7 @@ describe('GitHub request deadline', () => {
     const result = createAutoReportedIssue({
       repo: 'acme/scc',
       token: 'token-123',
+      dedup: createMemoryErrorDedup(),
       payload: telemetry,
     }).catch((caught: unknown) => caught);
 
@@ -776,6 +1169,7 @@ describe('GitHub request deadline', () => {
     const result = createAutoReportedIssue({
       repo: 'acme/scc',
       token: 'token-123',
+      dedup: createMemoryErrorDedup(),
       payload: telemetry,
     }).catch((caught: unknown) => caught);
 

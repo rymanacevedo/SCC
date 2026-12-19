@@ -1,6 +1,9 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { CHALLENGE_HEADER, RESUME_HEADER } from '../shared/visitor.ts';
-import { contractRequest } from '../test/contract-request.ts';
+import {
+  contractRequest,
+  createMemoryErrorDedup,
+} from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import {
   type BudgetPolicy,
@@ -229,6 +232,7 @@ function reportingFixture() {
     GITHUB_REPO: 'acme/scc',
     GITHUB_TOKEN: 'test',
     REQUEST_BUDGET: { getByName },
+    ERROR_DEDUP: createMemoryErrorDedup(),
   });
   const github = mock(async (input: RequestInfo | URL) =>
     String(input).includes('?')

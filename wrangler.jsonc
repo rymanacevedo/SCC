@@ -15,9 +15,15 @@
     "GITHUB_REPO": "rymanacevedo/SCC",
   },
   "durable_objects": {
-    "bindings": [{ "name": "REQUEST_BUDGET", "class_name": "RequestBudget" }],
+    "bindings": [
+      { "name": "REQUEST_BUDGET", "class_name": "RequestBudget" },
+      { "name": "ERROR_DEDUP", "class_name": "ErrorDedup" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RequestBudget"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RequestBudget"] },
+    { "tag": "v2", "new_sqlite_classes": ["ErrorDedup"] },
+  ],
   "observability": {
     "enabled": true,
   },
