@@ -112,13 +112,13 @@ test('User walks every Step, persists answers and creates both Exports', async (
   }
 }, 90000);
 
-test('the shell reports inline scripts on direct navigation', async () => {
+test('the shell blocks and reports inline scripts on direct navigation', async () => {
   const { browser, page } = await openBrowser();
   try {
     const response = await page.goto(new URL('/summary', page.url()).href);
     const headers = response?.headers() ?? {};
-    const enforcing = headers['content-security-policy'];
-    const policy = enforcing ?? headers['content-security-policy-report-only'];
+    expect(headers['content-security-policy-report-only']).toBeUndefined();
+    const policy = headers['content-security-policy'];
     expect(policy).toContain("connect-src 'self';");
     expect(policy).toContain(
       "script-src 'self' https://challenges.cloudflare.com;",
@@ -135,7 +135,7 @@ test('the shell reports inline scripts on direct navigation', async () => {
       return document.documentElement.dataset.probe;
     });
     expect((await report).status()).toBe(204);
-    expect(ran).toBe(enforcing ? undefined : 'ran');
+    expect(ran).toBeUndefined();
   } finally {
     await browser.close();
   }
