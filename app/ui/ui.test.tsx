@@ -199,6 +199,26 @@ test('a masked Field formats its value and each edit through the mask', async ()
   expect(input.value).toBe('172-077-5547');
 });
 
+test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="720775" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  input.setSelectionRange(3, 4);
+  input.value = '720775';
+  input.setSelectionRange(3, 3);
+  await view.act(() => {
+    input.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'deleteContentBackward',
+      }),
+    );
+  });
+  expect(input.value).toBe('720-775');
+  expect(input.selectionStart).toBe(3);
+});
+
 test('PageHeading renders the title and an optional subtitle', async () => {
   const html = await renderToString(
     <PageHeading title="Tell us" subtitle="Basics first." />,

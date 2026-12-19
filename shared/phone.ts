@@ -43,7 +43,7 @@ export function editPhoneInput({
   next,
   cursor,
   inputType,
-  hadSelection = false,
+  hadSelection,
 }: MaskChange): MaskEdit {
   const previousDigits = digitsOf(previous);
   let digits = digitsOf(next);
@@ -55,7 +55,7 @@ export function editPhoneInput({
   ) {
     digitsBeforeCursor -= digits.length - previousDigits.length;
     digits = previousDigits;
-  } else if (digits === previousDigits && !hadSelection) {
+  } else if (digits === previousDigits && hadSelection === false) {
     if (inputType === 'deleteContentBackward' && digitsBeforeCursor > 0) {
       digits =
         digits.slice(0, digitsBeforeCursor - 1) +

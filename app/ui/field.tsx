@@ -44,7 +44,7 @@ export function controlClass(
 
 function inputMaskMixins(mask: InputMask) {
   let previous = '';
-  let hadSelection = false;
+  let hadSelection: boolean | undefined;
   return [
     ref((node: HTMLInputElement) => {
       previous = node.value;
@@ -66,7 +66,7 @@ function inputMaskMixins(mask: InputMask) {
       input.value = edit.value;
       input.setSelectionRange(edit.cursor, edit.cursor);
       previous = edit.value;
-      hadSelection = false;
+      hadSelection = undefined;
     }),
   ];
 }
