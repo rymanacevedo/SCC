@@ -86,6 +86,14 @@ test('Info Phone field formats the stored phone and a rejected digits-only value
   );
   expect(lettered).toContain('value="abc7207755473"');
 });
+test('Info Phone field shows a stored legacy value that is not 10 digits as stored', async () => {
+  for (const phone of ['17207755473', '555-12']) {
+    const html = await renderToString(
+      <InfoPage url={url} values={{ ...info, phone }} />,
+    );
+    expect(html).toContain(`value="${phone}"`);
+  }
+});
 test('Info masks typing in the Phone field only', async () => {
   const view = render(<InfoPage url={url} values={{ ...info, phone: '' }} />);
   cleanups.push(view.cleanup);
