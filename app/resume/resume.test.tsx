@@ -196,7 +196,7 @@ test('Preview Controller accepts partial User and redirects absent User home on 
     ),
   ).toBe('/');
 });
-test('Preview is GET-only; POST /resume returns 404 and preserves User and Drafts', async () => {
+test('Preview is GET-only; POST /resume returns 405 and preserves User and Drafts', async () => {
   const mock = createSessionStorageMock();
   const storage = createUserStorage(
     () => mock,
@@ -211,7 +211,7 @@ test('Preview is GET-only; POST /resume returns 404 and preserves User and Draft
         builderRequest('/resume', { intent: 'start-over', confirm: 'yes' }),
       )
     ).status,
-  ).toBe(404);
+  ).toBe(405);
   expect(storage.read()).toMatchObject({
     value: {
       user: { summary: { summary } },
