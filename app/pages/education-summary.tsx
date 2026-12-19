@@ -19,8 +19,7 @@ export function EducationSummaryPage(handle: Handle<EducationHubProps>) {
         step="education-summary"
         title="Education summary"
         idField="educationId"
-        editPath="/education-level"
-        addPath="/education-level"
+        entryPath="/education-level"
         addLabel="+ Add another education entry"
         entries={sortEducationEntries(entries).map((entry) => ({
           id: entry.educationId,

@@ -5,7 +5,7 @@ import { createController } from 'remix/router';
 import { get, post, route } from 'remix/routes';
 import {
   guardStep,
-  revisitHref,
+  currentHrefWithValidatedReturn,
   type StepId,
   steps,
   validatedReturnUrl,
@@ -73,7 +73,7 @@ export function createEntryHub<K extends keyof Drafts>(
           (data.get('intent') === 'delete' ? data.get(idField) : null);
         if (typeof id === 'string') {
           if (!storage.deleteEntry(section, id).ok) return failed();
-          return redirect(revisitHref(path, validatedReturnUrl(url)), 303);
+          return redirect(currentHrefWithValidatedReturn(url), 303);
         }
         return redirect(validatedReturnUrl(url) ?? steps[index + 1]!.path, 303);
       },

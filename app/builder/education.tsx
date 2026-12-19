@@ -10,7 +10,7 @@ import {
   EducationLevelPage,
   EducationPage,
 } from '../pages/education.tsx';
-import { guardStep, revisitHref, validatedReturnUrl } from '../steps.ts';
+import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import type { Envelope, UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
 import {
@@ -67,7 +67,7 @@ export function educationControllers(storage: UserStorage) {
     },
   };
   const next = (path: string, url: URL, id: string) =>
-    revisitHref(path, validatedReturnUrl(url), { educationId: id });
+    hrefWithReturn(path, validatedReturnUrl(url), { educationId: id });
   const level = createBuilderController({
     route: 'education-level',
     schema: (envelope, url) => {

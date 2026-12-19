@@ -1,6 +1,11 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
-import { revisitHref, type StepId, validatedReturnUrl } from '../steps.ts';
+import {
+  currentHrefWithValidatedReturn,
+  hrefWithReturn,
+  type StepId,
+  validatedReturnUrl,
+} from '../steps.ts';
 import { ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { BuilderLayout, type BuilderPageProps } from './layout.tsx';
@@ -15,8 +20,7 @@ interface HubLayoutProps extends BuilderPageProps {
   title: string;
   idField: string;
   entries: HubEntry[];
-  editPath: string;
-  addPath: string;
+  entryPath: string;
   addLabel: string;
 }
 
@@ -24,12 +28,12 @@ const actionClass = 'cursor-pointer underline hover:text-blue-700';
 
 export function HubLayout(handle: Handle<HubLayoutProps>) {
   return () => {
-    const { idField, entries, editPath, addPath, addLabel, ...layout } =
-      handle.props;
+    const { idField, entries, entryPath, addLabel, ...layout } = handle.props;
     const { url } = layout;
-    const outerReturnUrl = validatedReturnUrl(url);
-    const hubHref = revisitHref(url.pathname, outerReturnUrl);
-    const addHref = outerReturnUrl ? revisitHref(addPath, hubHref) : addPath;
+    const hubHref = currentHrefWithValidatedReturn(url);
+    const addHref = validatedReturnUrl(url)
+      ? hrefWithReturn(entryPath, hubHref)
+      : entryPath;
     return (
       <BuilderLayout
         {...layout}
@@ -45,7 +49,9 @@ export function HubLayout(handle: Handle<HubLayoutProps>) {
             {entry.details}
             <div className="mt-4 flex gap-3">
               <a
-                href={revisitHref(editPath, hubHref, { [idField]: entry.id })}
+                href={hrefWithReturn(entryPath, hubHref, {
+                  [idField]: entry.id,
+                })}
                 aria-label={`Edit ${entry.title}`}
                 className={actionClass}
               >

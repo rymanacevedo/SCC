@@ -1,15 +1,14 @@
 import type { Handle } from 'remix/component';
-import { revisitHref } from '../steps.ts';
+import { hrefWithReturn, stepPath } from '../steps.ts';
 import { TextLink } from '../ui/link.tsx';
 import type { Block, Outline } from './outline.ts';
 
-const previewPath = '/resume';
 const editPaths = {
-  info: '/info',
-  experience: '/experience-summary',
-  education: '/education-summary',
-  skills: '/skills',
-  summary: '/summary',
+  info: stepPath('info'),
+  experience: stepPath('experience-summary'),
+  education: stepPath('education-summary'),
+  skills: stepPath('skills'),
+  summary: stepPath('summary'),
 };
 function PreviewBlock(handle: Handle<{ block: Block }>) {
   return () => {
@@ -51,7 +50,10 @@ export function Preview(handle: Handle<{ outline: Outline }>) {
           {blocks[index - 1]?.section !== block.section && (
             <div className="flex justify-end">
               <TextLink
-                href={revisitHref(editPaths[block.section], previewPath)}
+                href={hrefWithReturn(
+                  editPaths[block.section],
+                  stepPath('resume'),
+                )}
               >
                 Edit{' '}
                 {block.section === 'info'

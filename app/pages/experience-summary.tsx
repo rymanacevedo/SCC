@@ -18,8 +18,7 @@ export function ExperienceSummaryPage(handle: Handle<ExperienceHubProps>) {
         step="experience-summary"
         title="Work history summary"
         idField="jobId"
-        editPath="/experience"
-        addPath="/experience"
+        entryPath="/experience"
         addLabel="+ Add another position"
         entries={entries.map((entry) => ({
           id: entry.jobId,

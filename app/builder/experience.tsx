@@ -4,7 +4,7 @@ import { z } from '../../shared/zod.ts';
 import { ExperienceEntryPage } from '../pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from '../pages/experience-summary.tsx';
 import { ExperiencePage } from '../pages/experience.tsx';
-import { guardStep, revisitHref, validatedReturnUrl } from '../steps.ts';
+import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import { type Envelope, serializePrompt, type UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
 import { detailsFormSchema } from './details.ts';
@@ -89,7 +89,7 @@ export function experienceControllers(storage: UserStorage) {
       });
     },
     next: (url, job) =>
-      revisitHref('/experience-entry', validatedReturnUrl(url), {
+      hrefWithReturn('/experience-entry', validatedReturnUrl(url), {
         jobId: job.jobId,
       }),
   });
