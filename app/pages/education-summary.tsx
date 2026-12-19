@@ -19,12 +19,11 @@ export function EducationSummaryPage(handle: Handle<EducationHubProps>) {
         step="education-summary"
         title="Education summary"
         idField="educationId"
-        addHref="/education-level"
+        entryPath="/education-level"
         addLabel="+ Add another education entry"
         entries={sortEducationEntries(entries).map((entry) => ({
           id: entry.educationId,
           title: entry.schoolName || formatEducationCredential(entry),
-          editHref: `/education-level?${new URLSearchParams({ educationId: entry.educationId, returnUrl: '/education-summary' })}`,
           details: (
             <div>
               <p className="italic">{formatEducationCredential(entry)}</p>

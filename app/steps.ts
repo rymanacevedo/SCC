@@ -113,6 +113,30 @@ export function validatedReturnUrl(url: URL): string | undefined {
     return undefined;
   }
 }
+export function stepPath(id: StepId): string {
+  return steps.find((step) => step.id === id)!.path;
+}
+export function pathWithQuery(
+  path: string,
+  params: Record<string, string> | URLSearchParams = {},
+): string {
+  const query = new URLSearchParams(params).toString();
+  return query ? `${path}?${query}` : path;
+}
+export function hrefWithReturn(
+  path: string,
+  returnUrl: string | undefined,
+  params: Record<string, string> | URLSearchParams = {},
+): string {
+  const query = new URLSearchParams(params);
+  if (returnUrl) query.set('returnUrl', returnUrl);
+  return pathWithQuery(path, query);
+}
+export function currentHrefWithValidatedReturn(url: URL): string {
+  const params = new URLSearchParams(url.searchParams);
+  params.delete('returnUrl');
+  return hrefWithReturn(url.pathname, validatedReturnUrl(url), params);
+}
 export function builderNav(id: StepId, url: URL) {
   const index = steps.findIndex((step) => step.id === id);
   let previous: string = index > 0 ? steps[index - 1].path : '/';
@@ -120,13 +144,15 @@ export function builderNav(id: StepId, url: URL) {
     (id === 'education' || id === 'education-entry') &&
     url.searchParams.has('educationId')
   ) {
-    previous = `${id === 'education' ? '/education-level' : '/education'}?${new URLSearchParams({ educationId: url.searchParams.get('educationId')! })}`;
+    previous = pathWithQuery(
+      id === 'education' ? '/education-level' : '/education',
+      { educationId: url.searchParams.get('educationId')! },
+    );
   }
   if (id === 'experience-entry' && url.searchParams.has('jobId')) {
-    const params = new URLSearchParams({
+    previous = pathWithQuery('/experience', {
       jobId: url.searchParams.get('jobId') ?? '',
     });
-    previous = `/experience?${params}`;
   }
   return {
     previous,
@@ -178,7 +204,7 @@ export function guardInitialUrl(
       return '/education-level';
     if (step.id === 'education-entry' && !entry?.schoolName) {
       return id
-        ? `/education?${new URLSearchParams({ educationId: id })}`
+        ? pathWithQuery('/education', { educationId: id })
         : '/education';
     }
     return undefined;

@@ -10,7 +10,7 @@ import {
   EducationLevelPage,
   EducationPage,
 } from '../pages/education.tsx';
-import { guardStep, validatedReturnUrl } from '../steps.ts';
+import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import type { Envelope, UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
 import {
@@ -66,10 +66,8 @@ export function educationControllers(storage: UserStorage) {
       return saved.ok ? undefined : SAVE_ERROR;
     },
   };
-  const next = (path: string, url: URL, id: string) => {
-    const returnUrl = validatedReturnUrl(url);
-    return `${path}?${new URLSearchParams({ educationId: id, ...(returnUrl ? { returnUrl } : {}) })}`;
-  };
+  const next = (path: string, url: URL, id: string) =>
+    hrefWithReturn(path, validatedReturnUrl(url), { educationId: id });
   const level = createBuilderController({
     route: 'education-level',
     schema: (envelope, url) => {
@@ -199,7 +197,7 @@ export function educationControllers(storage: UserStorage) {
         ...typed,
         educationId: findEducation(envelope, url)!.educationId!,
       }),
-    next: () => '/education-summary',
+    next: '/education-summary',
   });
   return [
     level,

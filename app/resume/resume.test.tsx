@@ -72,7 +72,7 @@ test('partial User includes only present content; education sorts without mutati
   ).toEqual(['Current', 'New', 'Old', 'Certificate']);
   expect(education[0]!.schoolName).toBe('Old');
 });
-test('Preview contains every Block in order and one ordinary Edit link per Section', async () => {
+test('Preview contains every Block in order and one Edit link per Section that Revisits from the Preview', async () => {
   const html = await renderToString(<Preview outline={outline} />);
   const doc = new DOMParser().parseFromString(html, 'text/html');
   let position = -1;
@@ -87,11 +87,11 @@ test('Preview contains every Block in order and one ordinary Edit link per Secti
       link.getAttribute('href'),
     ),
   ).toEqual([
-    '/info',
-    '/summary',
-    '/skills',
-    '/experience-summary',
-    '/education-summary',
+    '/info?returnUrl=%2Fresume',
+    '/summary?returnUrl=%2Fresume',
+    '/skills?returnUrl=%2Fresume',
+    '/experience-summary?returnUrl=%2Fresume',
+    '/education-summary?returnUrl=%2Fresume',
   ]);
   expect(doc.querySelector('h1')!.textContent).toBe('Ada Lovelace');
   expect(doc.querySelectorAll('h2').length).toBe(4);

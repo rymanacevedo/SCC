@@ -158,3 +158,55 @@ test('router errors return 500 and auto-report once without waiting for reportin
     globalThis.fetch = original;
   }
 });
+const sevenSkills = new URLSearchParams(
+  ['1', '2', '3', '4', '5', '6', '7'].map((skill) => ['other', skill]),
+);
+for (const { section, invalid, valid, saved } of [
+  {
+    section: 'Info',
+    invalid: { ...info, firstName: 'Grace', email: 'nope' },
+    valid: { ...info, firstName: 'Grace' },
+    saved: { info: { ...info, firstName: 'Grace' } },
+  },
+  {
+    section: 'Summary',
+    invalid: { summary: 'too short' },
+    valid: { summary: `${summary} Revisited.` },
+    saved: { summary: { summary: `${summary} Revisited.` } },
+  },
+  {
+    section: 'Skills',
+    invalid: sevenSkills,
+    valid: { other: 'Communication' },
+    saved: { skills: { expertRecommended: [], other: ['Communication'] } },
+  },
+]) {
+  test(`${section} Revisit from the Preview rejects an invalid submit without saving, then saves and returns to the Preview`, async () => {
+    const { mock, storage, router } = setup();
+    for (const key of ['info', 'experience', 'education', 'skills'] as const)
+      storage.write(key, summaryUser[key]!);
+    storage.write('summary', { summary });
+    const revisit = `/${section.toLowerCase()}?returnUrl=%2Fresume`;
+    const post = (values: Record<string, string> | URLSearchParams) =>
+      router.fetch(
+        new Request(`https://scc.example${revisit}`, {
+          method: 'POST',
+          body: new URLSearchParams(values),
+        }),
+      );
+    expect((await router.fetch(builderRequest(revisit))).status).toBe(200);
+    const before = mock.getItem(STORAGE_KEY);
+    const rejected = await post(invalid);
+    expect(rejected.status).toBe(400);
+    expect(mock.getItem(STORAGE_KEY)).toBe(before);
+    const accepted = await post(valid);
+    expect(accepted.status).toBe(303);
+    expect(accepted.headers.get('Location')).toBe('/resume');
+    const stored = storage.read();
+    expect(stored.ok && stored.value.user).toEqual({
+      ...summaryUser,
+      summary: { summary },
+      ...saved,
+    });
+  });
+}

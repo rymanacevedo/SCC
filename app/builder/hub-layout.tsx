@@ -1,6 +1,11 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
-import type { StepId } from '../steps.ts';
+import {
+  currentHrefWithValidatedReturn,
+  hrefWithReturn,
+  type StepId,
+  validatedReturnUrl,
+} from '../steps.ts';
 import { ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { BuilderLayout, type BuilderPageProps } from './layout.tsx';
@@ -8,7 +13,6 @@ import { BuilderLayout, type BuilderPageProps } from './layout.tsx';
 export interface HubEntry {
   id: string;
   title: string;
-  editHref: string;
   details?: RemixNode;
 }
 interface HubLayoutProps extends BuilderPageProps {
@@ -16,7 +20,7 @@ interface HubLayoutProps extends BuilderPageProps {
   title: string;
   idField: string;
   entries: HubEntry[];
-  addHref: string;
+  entryPath: string;
   addLabel: string;
 }
 
@@ -24,8 +28,12 @@ const actionClass = 'cursor-pointer underline hover:text-blue-700';
 
 export function HubLayout(handle: Handle<HubLayoutProps>) {
   return () => {
-    const { idField, entries, addHref, addLabel, ...layout } = handle.props;
+    const { idField, entries, entryPath, addLabel, ...layout } = handle.props;
     const { url } = layout;
+    const hubHref = currentHrefWithValidatedReturn(url);
+    const addHref = validatedReturnUrl(url)
+      ? hrefWithReturn(entryPath, hubHref)
+      : entryPath;
     return (
       <BuilderLayout
         {...layout}
@@ -41,13 +49,15 @@ export function HubLayout(handle: Handle<HubLayoutProps>) {
             {entry.details}
             <div className="mt-4 flex gap-3">
               <a
-                href={entry.editHref}
+                href={hrefWithReturn(entryPath, hubHref, {
+                  [idField]: entry.id,
+                })}
                 aria-label={`Edit ${entry.title}`}
                 className={actionClass}
               >
                 Edit
               </a>
-              <form method="post" action={`${url.pathname}${url.search}`}>
+              <form method="post" action={hubHref}>
                 <input type="hidden" name="intent" value="delete" />
                 <input type="hidden" name={idField} value={entry.id} />
                 <button

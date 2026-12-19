@@ -437,3 +437,57 @@ test('Education level offers each level as a submit button and marks the saved c
   }
   expect(html).not.toContain('Next Step');
 });
+
+for (const [origin, destination] of [
+  ['the Preview', '/resume'],
+  ['finish up', '/finish-up'],
+]) {
+  test(`Education Revisit from ${origin} returns to the Hub after add, edit and delete, and submitting the Hub returns to ${origin}`, async () => {
+    const { storage, router } = setupEducation();
+    const hub = `/education-summary?returnUrl=${encodeURIComponent(destination)}`;
+    const nested = encodeURIComponent(hub);
+    const location = async (path: string, values: Record<string, string>) =>
+      (await router.fetch(builderRequest(path, values))).headers.get(
+        'Location',
+      );
+    const enter = async (start: string, schoolName: string) => {
+      const school = await location(start, { educationLevel: 'Certificate' });
+      expect(school).toContain(`returnUrl=${nested}`);
+      const details = await location(school!, { schoolName });
+      return location(details!, { graduationDate: '2020' });
+    };
+    expect(await enter(`/education-level?returnUrl=${nested}`, 'First')).toBe(
+      hub,
+    );
+    expect(await enter(`/education-level?returnUrl=${nested}`, 'Second')).toBe(
+      hub,
+    );
+    const stored = storage.read();
+    if (!stored.ok) throw Error('read');
+    const [first, second] = stored.value.user.education!;
+    expect(
+      await enter(
+        `/education-level?educationId=${first!.educationId}&returnUrl=${nested}`,
+        'Edited',
+      ),
+    ).toBe(hub);
+    expect(
+      await location(hub, {
+        intent: 'delete',
+        educationId: second!.educationId,
+      }),
+    ).toBe(hub);
+    expect(storage.read()).toMatchObject({
+      value: {
+        user: {
+          info,
+          experience,
+          education: [
+            { educationId: first!.educationId, schoolName: 'Edited' },
+          ],
+        },
+      },
+    });
+    expect(await location(hub, {})).toBe(destination);
+  });
+}

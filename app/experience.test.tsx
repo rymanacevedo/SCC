@@ -531,3 +531,142 @@ test('submitted details drop blanks and duplicates and refuse more than six', as
     value: { user: { experience: [{ details: ['Kept', 'Typed'] }] } },
   });
 });
+
+test('Experience Hub Revisited from the Preview keeps the Preview as the target of card Edit, Delete and Add', async () => {
+  const html = await renderToString(
+    <ExperienceSummaryPage
+      url={
+        new URL('https://scc.example/experience-summary?returnUrl=%2Fresume')
+      }
+      values={{}}
+      entries={experience}
+    />,
+  );
+  const hub = new DOMParser().parseFromString(html, 'text/html');
+  const card = hub.querySelector('article')!;
+  expect(card.querySelector('a')!.getAttribute('href')).toBe(
+    '/experience?jobId=job-1&returnUrl=%2Fexperience-summary%3FreturnUrl%3D%252Fresume',
+  );
+  expect(card.querySelector('form')!.getAttribute('action')).toBe(
+    '/experience-summary?returnUrl=%2Fresume',
+  );
+  const add = Array.from(hub.querySelectorAll('a')).find(
+    (link) => link.textContent === '+ Add another position',
+  )!;
+  expect(add.getAttribute('href')).toBe(
+    '/experience?returnUrl=%2Fexperience-summary%3FreturnUrl%3D%252Fresume',
+  );
+  expect(
+    hub.querySelector('nav button[type="submit"]')!.textContent?.trim(),
+  ).toBe('Resubmit');
+  const offOrigin = new DOMParser().parseFromString(
+    await renderToString(
+      <ExperienceSummaryPage
+        url={
+          new URL(
+            'https://scc.example/experience-summary?returnUrl=%2F%2Fevil.example',
+          )
+        }
+        values={{}}
+        entries={experience}
+      />,
+    ),
+    'text/html',
+  );
+  expect(
+    Array.from(offOrigin.querySelectorAll('article a, a.w-full')).map((link) =>
+      link.getAttribute('href'),
+    ),
+  ).toEqual([
+    '/experience?jobId=job-1&returnUrl=%2Fexperience-summary',
+    '/experience',
+  ]);
+  expect(offOrigin.querySelector('article form')!.getAttribute('action')).toBe(
+    '/experience-summary',
+  );
+});
+
+test('Experience Hub Delete posts back to the same Hub URL, keeping other query params and dropping an off-origin returnUrl', async () => {
+  const action = async (search: string) =>
+    new DOMParser()
+      .parseFromString(
+        await renderToString(
+          <ExperienceSummaryPage
+            url={new URL(`https://scc.example/experience-summary${search}`)}
+            values={{}}
+            entries={experience}
+          />,
+        ),
+        'text/html',
+      )
+      .querySelector('article form')!
+      .getAttribute('action');
+  expect(await action('?step=2&returnUrl=%2Fresume')).toBe(
+    '/experience-summary?step=2&returnUrl=%2Fresume',
+  );
+  expect(await action('?step=2&returnUrl=%2F%2Fevil.example')).toBe(
+    '/experience-summary?step=2',
+  );
+});
+test('Experience Hub outside a Revisit sends Add into the ordinary Builder flow but returns card Edit to the Hub', async () => {
+  const hub = new DOMParser().parseFromString(
+    await renderToString(
+      <ExperienceSummaryPage
+        url={new URL('https://scc.example/experience-summary')}
+        values={{}}
+        entries={experience}
+      />,
+    ),
+    'text/html',
+  );
+  expect(hub.querySelector('article a')!.getAttribute('href')).toBe(
+    '/experience?jobId=job-1&returnUrl=%2Fexperience-summary',
+  );
+  expect(hub.querySelector('a.w-full')!.getAttribute('href')).toBe(
+    '/experience',
+  );
+});
+for (const [origin, destination] of [
+  ['the Preview', '/resume'],
+  ['finish up', '/finish-up'],
+]) {
+  test(`Experience Revisit from ${origin} returns to the Hub after edit, add and delete, and submitting the Hub returns to ${origin}`, async () => {
+    const { storage, router } = setup();
+    storage.write('experience', experience);
+    const hub = `/experience-summary?returnUrl=${encodeURIComponent(destination)}`;
+    const nested = encodeURIComponent(hub);
+    const location = async (path: string, values: Record<string, string>) =>
+      (await router.fetch(builderRequest(path, values))).headers.get(
+        'Location',
+      );
+    const editJob = await location(
+      `/experience?jobId=job-1&returnUrl=${nested}`,
+      {
+        ...jobForm,
+        employer: 'Changed',
+      },
+    );
+    expect(editJob).toBe(`/experience-entry?jobId=job-1&returnUrl=${nested}`);
+    expect(
+      await location(editJob!, { jobId: 'job-1', details: 'Updated' }),
+    ).toBe(hub);
+    const addJob = await location(`/experience?returnUrl=${nested}`, {
+      ...jobForm,
+      jobId: 'job-2',
+    });
+    expect(addJob).toBe(`/experience-entry?jobId=job-2&returnUrl=${nested}`);
+    expect(await location(addJob!, { jobId: 'job-2', details: 'Added' })).toBe(
+      hub,
+    );
+    expect(await location(hub, { intent: 'delete', jobId: 'job-1' })).toBe(hub);
+    expect(storage.read()).toMatchObject({
+      value: {
+        user: {
+          info,
+          experience: [{ jobId: 'job-2', details: ['Added'] }],
+        },
+      },
+    });
+    expect(await location(hub, {})).toBe(destination);
+  });
+}
