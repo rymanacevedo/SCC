@@ -42,6 +42,9 @@ export function controlClass(
   );
 }
 
+/** Input types whose setSelectionRange doesn't throw (HTML spec). */
+const SELECTABLE_TYPES = new Set(['text', 'tel', 'search', 'url', 'password']);
+
 function inputMaskMixins(mask: InputMask) {
   let previous = '';
   let hadSelection: boolean | undefined;
@@ -64,7 +67,8 @@ function inputMaskMixins(mask: InputMask) {
         hadSelection,
       });
       input.value = edit.value;
-      input.setSelectionRange(edit.cursor, edit.cursor);
+      if (SELECTABLE_TYPES.has(input.type))
+        input.setSelectionRange(edit.cursor, edit.cursor);
       previous = edit.value;
       hadSelection = undefined;
     }),
