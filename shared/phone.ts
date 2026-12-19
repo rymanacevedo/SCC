@@ -122,7 +122,7 @@ export function editPhoneInput({
 }
 
 export const phoneMask: InputMask = {
-  format: formatPhoneInput,
+  format: formatStoredPhone,
   formatRejected: formatRejectedPhone,
   edit: editPhoneInput,
 };

@@ -167,10 +167,10 @@ test('a textarea Field hands its element to capture', () => {
 
 test('a masked Field formats its value and each edit through the mask', async () => {
   const view = mount(
-    <Field name="phone" label="Phone" value="7207755" mask={phoneMask} />,
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
   );
   const input = view.$('#phone') as HTMLInputElement;
-  expect(input.value).toBe('720-775-5');
+  expect(input.value).toBe('720-775-5473');
   const edit = async (
     value: string,
     selection: [number, number],
@@ -189,13 +189,12 @@ test('a masked Field formats its value and each edit through the mask', async ()
       );
     });
   };
-  input.value = '720-775';
-  await edit('720775', [3, 4], 3, 'deleteContentBackward');
-  expect(input.value).toBe('720-775');
+  await edit('720775-5473', [3, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('720-775-5473');
   expect(input.selectionStart).toBe(3);
-  await edit('720775', [4, 4], 3, 'deleteContentBackward');
-  expect(input.value).toBe('727-75');
-  await edit('1-720-775-5473', [0, 6], 14, 'insertFromPaste');
+  await edit('720775-5473', [4, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('727-755-473');
+  await edit('1-720-775-5473', [0, 11], 14, 'insertFromPaste');
   expect(input.value).toBe('172-077-5547');
 });
 
@@ -216,11 +215,11 @@ test('a masked Field with an error formats a digits-only value and shows one wit
 
 test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {
   const view = mount(
-    <Field name="phone" label="Phone" value="720775" mask={phoneMask} />,
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
   );
   const input = view.$('#phone') as HTMLInputElement;
   input.setSelectionRange(3, 4);
-  input.value = '720775';
+  input.value = '720775-5473';
   input.setSelectionRange(3, 3);
   await view.act(() => {
     input.dispatchEvent(
@@ -230,13 +229,13 @@ test('a masked Field without beforeinput keeps the digits when a selected dash i
       }),
     );
   });
-  expect(input.value).toBe('720-775');
+  expect(input.value).toBe('720-775-5473');
   expect(input.selectionStart).toBe(3);
 });
 
 test('a masked Field without beforeinput lets repeated Delete step past a dash', async () => {
   const view = mount(
-    <Field name="phone" label="Phone" value="720775" mask={phoneMask} />,
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
   );
   const input = view.$('#phone') as HTMLInputElement;
   const forwardDelete = async () => {
@@ -254,10 +253,10 @@ test('a masked Field without beforeinput lets repeated Delete step past a dash',
   };
   input.setSelectionRange(3, 3);
   await forwardDelete();
-  expect(input.value).toBe('720-775');
+  expect(input.value).toBe('720-775-5473');
   expect(input.selectionStart).toBe(4);
   await forwardDelete();
-  expect(input.value).toBe('720-75');
+  expect(input.value).toBe('720-755-473');
   expect(input.selectionStart).toBe(4);
 });
 
