@@ -199,17 +199,19 @@ test('a masked Field formats its value and each edit through the mask', async ()
   expect(input.value).toBe('172-077-5547');
 });
 
-test('a masked Field with an error shows the submitted value unformatted', async () => {
-  const html = await renderToString(
-    <Field
-      name="phone"
-      label="Phone"
-      value="abc7207755473"
-      errors={['Phone number must be 10 digits']}
-      mask={phoneMask}
-    />,
-  );
-  expect(html).toContain('value="abc7207755473"');
+test('a masked Field with an error formats a digits-only value and shows one with letters as submitted', async () => {
+  const errored = (value: string) =>
+    renderToString(
+      <Field
+        name="phone"
+        label="Phone"
+        value={value}
+        errors={['Phone number must be 10 digits']}
+        mask={phoneMask}
+      />,
+    );
+  expect(await errored('(720) 77')).toContain('value="720-77"');
+  expect(await errored('abc7207755473')).toContain('value="abc7207755473"');
 });
 
 test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {

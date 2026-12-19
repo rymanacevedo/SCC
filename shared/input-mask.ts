@@ -14,5 +14,7 @@ export interface MaskEdit {
 
 export interface InputMask {
   format(value: string): string;
+  /** Formats a value the server rejected without making it look valid. */
+  formatRejected(value: string): string;
   edit(change: MaskChange): MaskEdit;
 }
