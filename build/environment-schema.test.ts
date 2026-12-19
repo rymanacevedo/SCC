@@ -58,9 +58,14 @@ const REQUIRED_WORKER_KEYS = [
   'GITHUB_TOKEN',
   'OPENAI_API_KEY',
 ];
-const OPTIONAL_WORKER_KEYS = ['OPENAI_BASE_URL', 'OPENAI_MODEL'];
+const OPTIONAL_WORKER_KEYS = [
+  'OPENAI_BASE_URL',
+  'OPENAI_MODEL',
+  'TURNSTILE_SITE_KEY',
+  'TURNSTILE_SECRET_KEY',
+];
 
-test('the Worker environment schema declares four required keys and two optional ones', () => {
+test('the Worker environment schema declares the required and optional keys', () => {
   const shape: Record<string, z.ZodType> = environmentSchema.shape;
   expect(
     Object.fromEntries(
@@ -195,12 +200,13 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the four credentials as secrets and nothing else', () => {
+test('the environment schema marks the five credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'GEMINI_API_KEY',
     'GH_TOKEN',
     'GITHUB_TOKEN',
     'OPENAI_API_KEY',
+    'TURNSTILE_SECRET_KEY',
   ]);
 }, SPAWN_TIMEOUT);
 

@@ -127,6 +127,7 @@ export function createApiRouter(
         createBudgetGuard(env, path, {
           pool: 'openai',
           dailyUnits: 500,
+          networkRequestsPerMinute: 100,
           // Reserve the worst case up front, including automatic SDK retries.
           unitsPerRequest: 1 + SECTION_GENERATION_MAX_RETRIES,
           visitorRequests,

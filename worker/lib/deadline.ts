@@ -1,4 +1,4 @@
-export type Upstream = 'provider' | 'github';
+export type Upstream = 'provider' | 'github' | 'turnstile';
 
 export class UpstreamTimeoutError extends Error {
   readonly upstream: Upstream;

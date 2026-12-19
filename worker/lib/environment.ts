@@ -15,7 +15,13 @@ export const openAiEnvironmentSchema = z.object({
   OPENAI_MODEL: z.string().min(1).optional(),
 });
 
+export const turnstileEnvironmentSchema = z.object({
+  TURNSTILE_SITE_KEY: z.string().min(1).optional(),
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+});
+
 export const environmentSchema = geoEnvironmentSchema
+  .extend(turnstileEnvironmentSchema.shape)
   .extend(githubEnvironmentSchema.shape)
   .extend(openAiEnvironmentSchema.shape);
 

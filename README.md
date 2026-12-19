@@ -41,15 +41,19 @@ Deployment and cutover remain dev-run; see [the runbook](docs/runbooks/remix-v3-
 
 ## Generation budget
 
-The three suggestion routes share the `openai` instance of the `REQUEST_BUDGET`
-Durable Object. Deploy the binding and SQLite migration in `wrangler.jsonc` with
-the Worker. If the binding or storage fails, generation stops before provider access.
+Each verified resume gets 6 summary, 6 skills and 20 experience requests per UTC
+day. Experience allows more requests because a resume can include several jobs.
+The [route policies](worker/router.ts) share a ceiling of 100 admitted requests
+per public IP in each UTC minute. Missing IPs share a fallback counter.
 
-The starting limits in [worker/router.ts](worker/router.ts) reset at midnight UTC.
-Each Cloudflare connecting IP gets 6 summary, 6 skills and 20 experience requests
-per day. Experience allows more requests because a resume can include several
-jobs. Shared networks share limits. Missing IPs share a single fallback allowance.
-The object stores IP hashes and clears counters on the next day's first request.
+The first request for Suggestions prompts Turnstile verification. The Worker
+checks the token, hostname and action before granting an allowance. A secure
+HTTP-only session cookie and a random identifier in session storage link the
+allowance to this resume. On a shared computer, confirm **Start over** between
+visitors to discard answers, drafts, the backup and the identifier. The next
+resume requires verification even if the cookie remains. The Durable Object
+stores identifiers, IP hashes and counters, clears them on the first request
+after midnight UTC and never receives resume text.
 
 Across visitors, 500 provider attempts are available per UTC day of admission.
 Each generation reserves two attempts, including one possible retry. Reservations
@@ -63,3 +67,16 @@ maximum prompt and output sizes. In Workers Logs, group `budget_rejected` by
 completed calls. Use the provider's billing dashboard and alerts for actual
 spend, including failures and retries. Token counts alone cannot enforce a
 dollar limit.
+
+### Deployment
+
+1. Create a managed Turnstile widget for the app hostname. Set the Worker
+   variable `TURNSTILE_SITE_KEY` and secret `TURNSTILE_SECRET_KEY` as a pair.
+   For live local generation, set both in `.dev.vars` using a widget that allows
+   localhost. The offline Flow test uses its loopback model stub without Turnstile.
+2. Deploy the Worker with the `REQUEST_BUDGET` binding and SQLite migration in
+   `wrangler.jsonc`. The first migration requires `wrangler deploy`. Preview
+   builds using `wrangler versions upload` cannot apply it.
+3. Verify Suggestions on two browsers behind one IP and again after Start over.
+   Missing verification keys or unavailable storage block new paid sessions.
+   Manual entry remains available.

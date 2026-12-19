@@ -21,7 +21,7 @@ An entry for a Section the user is still answering, not yet part of the User.
 _Avoid_: queued entry, pending entry, work in progress
 
 **Start over**:
-The user's action that discards the User and every Draft and returns to the beginning of the builder.
+The user's action that discards the User, every Draft and the current Suggestion allowance and returns to the beginning of the builder.
 _Avoid_: reset, clear, new resume
 
 **Step**:
@@ -41,7 +41,7 @@ An example the generator offers beside a Builder page for one Section; it become
 _Avoid_: example, recommendation, AI result
 
 **Suggestion failure**:
-Why a Builder page could not offer Suggestions. The user can retry immediately after a connection or generator failure. A regional restriction or a daily limit hides Retry. The user can always write their own answer.
+Why a Builder page could not offer Suggestions. The user can retry immediately after a connection or generator failure. A regional restriction or a request limit hides Retry. The user can always write their own answer.
 _Avoid_: suggestion error, fallback, unavailable
 
 **Field error**:
