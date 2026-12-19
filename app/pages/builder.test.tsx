@@ -141,12 +141,16 @@ async function renderRegeneration() {
     button,
     click,
     respond,
+    async resolveAfterNavigation() {
+      pending.resolve(Response.json(initial));
+      await new Promise((done) => setTimeout(done, 0));
+    },
     field: view.$('textarea') as HTMLTextAreaElement,
   };
 }
 
 test('regeneration keeps Suggestions selectable, preserves edits and sends only the last set', async () => {
-  const { view, calls, button, click, respond, field } =
+  const { view, calls, button, click, respond, field, resolveAfterNavigation } =
     await renderRegeneration();
   expect(field.value).toBe('Saved');
   const regenerate = button('Regenerate');
@@ -180,7 +184,7 @@ test('regeneration keeps Suggestions selectable, preserves edits and sends only 
   await click('Regenerate');
   view.cleanup();
   expect(calls[3]?.signal?.aborted).toBe(true);
-  await respond(Response.json(initial));
+  await resolveAfterNavigation();
   expect(field.value).toBe('My latest edit');
 });
 
