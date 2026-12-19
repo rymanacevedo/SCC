@@ -6,12 +6,9 @@ import {
   BuilderLayout,
   type BuilderPageProps,
 } from '../builder/layout.tsx';
-import type { FieldProps } from '../ui/field.tsx';
+import type { FieldConfig } from '../ui/field.tsx';
 
-const fields: readonly Pick<
-  FieldProps,
-  'name' | 'label' | 'type' | 'options' | 'placeholder' | 'mask'
->[] = [
+const fields: readonly FieldConfig[] = [
   { name: 'firstName', label: 'First Name' },
   { name: 'lastName', label: 'Last Name' },
   { name: 'city', label: 'City' },
