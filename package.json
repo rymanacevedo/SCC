@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite dev",
+    "demo:jobs": "vite dev --mode jobs-demo --open /jobs",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "wrangler deploy",

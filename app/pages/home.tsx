@@ -1,4 +1,5 @@
 import { ButtonLink } from '../ui/button.tsx';
+import { JobSearchLink } from './job-search-link.tsx';
 
 export function HomePage() {
   return () => (
@@ -12,6 +13,9 @@ export function HomePage() {
       <ButtonLink href="/info" size="lg">
         Create My Resume
       </ButtonLink>
+      <div className="mt-6">
+        <JobSearchLink />
+      </div>
     </section>
   );
 }

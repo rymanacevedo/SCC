@@ -256,22 +256,14 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
 
     return (
       <div className="mx-auto max-w-7xl pb-16">
-        <PrototypeStateBar
-          variantLabel="A — Split Workbench (Colorado)"
-          usingSampleUser={usingSampleUser}
-          phase={research.phase}
-          outcomeMode={research.outcomeMode}
-          preferences={research.preferences}
-          shared={research.shared}
-          consented={research.consented}
-          resultCount={research.results.length}
-          shortlistedCount={research.shortlisted.size}
-          onOutcomeMode={(mode) => research.setOutcomeMode(mode)}
-          onQuickReset={() => {
-            expandedId = null;
-            research.resetAll();
-          }}
-        />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <TextLink href={usingSampleUser ? '/' : '/resume'}>
+            {usingSampleUser ? '← Resume builder' : '← Preview'}
+          </TextLink>
+          <span className="rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-900">
+            Demo · Fictional openings
+          </span>
+        </div>
 
         <div className="mb-6 flex flex-col gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -279,8 +271,8 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
               Preview &amp; Matching Colorado Jobs
             </h1>
             <p className="mt-1 text-sm text-gray-600">
-              Review your Resume on the left while exploring grounded Colorado
-              job openings alongside it.
+              Review your Resume alongside sample Colorado jobs. Saved jobs
+              clear when you leave.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -317,7 +309,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
               <span>Your Resume</span>
               <span>
                 {usingSampleUser
-                  ? 'Sample Resume loaded for prototype'
+                  ? 'Sample Resume'
                   : 'Live from your builder answers'}
               </span>
             </div>
@@ -343,8 +335,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                     </span>
                   </div>
                   <p className="mt-0.5 text-sm text-slate-600">
-                    Matches your completed resume against current Colorado
-                    openings without re-typing.
+                    Explore sample matches for your resume without re-typing.
                   </p>
                 </div>
                 {research.shortlisted.size > 0 ? (
@@ -419,6 +410,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                     return (
                       <button
                         key={option.value}
+                        aria-pressed={active}
                         type="button"
                         className={
                           active
@@ -454,6 +446,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                     return (
                       <button
                         key={key}
+                        aria-pressed={enabled}
                         type="button"
                         className={
                           enabled
@@ -490,7 +483,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                   </span>
                 ) : (
                   <span className="text-xs text-slate-500">
-                    Grounded Colorado sources · stubbed data
+                    Sample results only
                   </span>
                 )}
               </div>
@@ -514,17 +507,17 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
 
             {research.phase === 'searching' ? (
               <div className="rounded-xl border border-slate-200 bg-white p-6">
-                <Spinner label="Checking live job sources against your resume…" />
+                <Spinner label="Checking sample jobs against your resume…" />
               </div>
             ) : null}
 
             {research.phase === 'empty' ? (
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <h3 className="text-base font-semibold text-slate-900">
-                  No grounded openings matched those filters
+                  No sample openings matched those filters
                 </h3>
                 <p className="mt-1 text-sm text-slate-600">
-                  We didn’t find active listings matching{' '}
+                  We didn’t find sample jobs matching{' '}
                   <strong>
                     {research.preferences.location || 'your area'}
                   </strong>{' '}
@@ -535,7 +528,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                   {research.preferences.targetRole
                     ? ` for "${research.preferences.targetRole}"`
                     : ''}
-                  . We won’t invent listings when none are verified.
+                  .
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button
@@ -614,7 +607,7 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                               </span>
                               <span>{job.source}</span>
                               <span>·</span>
-                              <span>{job.checkedAt}</span>
+                              <span>Sample listing</span>
                               {job.qualificationGaps.length > 0 ? (
                                 <span className="font-medium text-amber-800">
                                   · {job.qualificationGaps.length} gap
@@ -641,7 +634,6 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                               <span className="font-medium text-slate-800">
                                 {job.compensation}
                               </span>
-                              <span>{job.sourceNote}</span>
                             </div>
 
                             <div>
@@ -690,16 +682,12 @@ export function VariantA(handle: Handle<ResumeVariantProps>) {
                             )}
 
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                              <a
-                                href={job.sourceUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center rounded-md bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                              >
-                                Open listing on {job.source} ↗
-                              </a>
+                              <span className="text-xs text-slate-600">
+                                Demo only · Applications unavailable
+                              </span>
                               <button
                                 type="button"
+                                aria-pressed={saved}
                                 className={
                                   saved
                                     ? 'cursor-pointer rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800'

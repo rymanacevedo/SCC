@@ -63,3 +63,16 @@ the binding by hand. The `--json` form, because Wrangler must not edit
 ```sh
 bunx wrangler flagship apps create <worker name> --json | jq -r .id
 ```
+
+## Job search demo
+
+Run `bun run demo:jobs` from the repository root to open
+[the local job search](http://localhost:5173/jobs). This Vite development
+mode enables the demo locally and leaves Flagship unchanged. Normal builds
+use `jobSearchDemo` (off by default) for the page and the links on Home and
+Preview.
+
+With an empty session the Colorado Split Workbench uses a sample resume.
+Otherwise it shows the current builder answers. Select Remote, choose
+Find matching Colorado jobs, expand a match and save it. All listings and
+match explanations are simulated. Leaving or reloading clears the shortlist.

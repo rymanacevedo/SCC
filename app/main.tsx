@@ -8,17 +8,12 @@ import { userStorage } from './user.ts';
 function start() {
   const stored = userStorage.read();
   if (stored.ok) {
-    const currentUrl = new URL(window.location.href);
-    const allowResumePrototype =
-      Boolean(import.meta.env?.DEV) && currentUrl.pathname === '/resume';
-    const target = allowResumePrototype
-      ? undefined
-      : guardInitialUrl(
-          currentUrl,
-          stored.value.user,
-          stored.value.drafts,
-          Object.values(builderPageIds),
-        );
+    const target = guardInitialUrl(
+      new URL(window.location.href),
+      stored.value.user,
+      stored.value.drafts,
+      Object.values(builderPageIds),
+    );
     if (target) window.history.replaceState(window.history.state, '', target);
   }
 

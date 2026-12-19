@@ -1,5 +1,4 @@
 import {
-  FLAG_DEFAULTS,
   type FlagDefaults,
   type FlagSet,
   flagNames,
@@ -34,9 +33,9 @@ export function flagsBinding(env: object): FlagsEnv['FLAGS'] {
   };
 }
 
-export async function readFlags<D extends FlagDefaults = typeof FLAG_DEFAULTS>(
+export async function readFlags<D extends FlagDefaults>(
   env: FlagsEnv,
-  defaults: D = FLAG_DEFAULTS as D,
+  defaults: D,
 ): Promise<FlagSet<D>> {
   const raw: Record<string, boolean> = {};
   const failed: Record<string, string> = {};

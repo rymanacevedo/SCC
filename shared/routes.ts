@@ -11,6 +11,7 @@ export const APP_ROUTE_PATTERNS = [
   '/experience-summary',
   '/finish-up',
   '/info',
+  '/jobs',
   '/resume',
   '/skills',
   '/summary',

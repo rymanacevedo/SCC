@@ -21,17 +21,15 @@ function notifyListenerSafely<D extends FlagDefaults>(
   } catch {}
 }
 
-export function createFlagClient<
-  D extends FlagDefaults = typeof FLAG_DEFAULTS,
->({
-  defaults = FLAG_DEFAULTS as D,
+export function createFlagClient<D extends FlagDefaults>({
+  defaults,
   fetcher = fetch,
   url = FLAGS_PATH,
 }: {
-  defaults?: D;
+  defaults: D;
   fetcher?: typeof fetch;
   url?: string;
-} = {}): FlagClient<D> {
+}): FlagClient<D> {
   let current = resolveFlags({}, defaults);
   let pending: Promise<FlagSet<D>> | undefined;
   const listeners = new Set<(flags: FlagSet<D>) => void>();
@@ -75,4 +73,15 @@ export function createFlagClient<
   };
 }
 
-export const flags = createFlagClient();
+export const flags = createFlagClient({ defaults: FLAG_DEFAULTS });
+
+declare const __LOCAL_JOB_SEARCH_DEMO__: boolean;
+
+export async function jobSearchEnabled() {
+  if (
+    typeof __LOCAL_JOB_SEARCH_DEMO__ !== 'undefined' &&
+    __LOCAL_JOB_SEARCH_DEMO__
+  )
+    return true;
+  return (await flags.load()).jobSearchDemo;
+}

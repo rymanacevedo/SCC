@@ -1,26 +1,22 @@
-// Three variants of resume-based job research, switchable via ?variant=, on the existing /resume route.
 import { type Handle, on } from 'remix/component';
 import { downloadDocument } from '../resume/download.ts';
-import {
-  jobResearchPrototypeVariants,
-  VariantA,
-  VariantB,
-  VariantC,
-} from '../resume/job-research-prototype-variants.tsx';
+import type { VariantA } from '../resume/job-research-prototype-variants.tsx';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { PageHeading } from '../ui/heading.tsx';
-import { PrototypeSwitcher } from '../ui/prototype-switcher.tsx';
 import type { User } from '../user.ts';
+import { JobSearchLink } from './job-search-link.tsx';
 
 export interface ResumeProps {
   outline: Outline;
-  user?: User;
-  usingSampleUser?: boolean;
-  variant?: string;
+  workbench?: {
+    component: typeof VariantA;
+    user: User;
+    usingSampleUser: boolean;
+  };
   error?: string;
 }
 
@@ -55,34 +51,19 @@ export function ResumePage(handle: Handle<ResumeProps>) {
     }
   }
   return () => {
-    const {
-      outline,
-      user,
-      usingSampleUser = false,
-      variant,
-      error,
-    } = handle.props;
-    const prototypeActive = Boolean(variant) && !import.meta.env?.PROD;
-    if (prototypeActive && variant) {
-      const variantProps = {
-        outline,
-        user: user ?? {},
-        usingSampleUser,
-        exportPending: pending,
-        exportError,
-        pageError: error,
-        onExport: exportDocument,
-      };
+    const { outline, workbench, error } = handle.props;
+    if (workbench) {
+      const { component: Workbench, user, usingSampleUser } = workbench;
       return (
-        <>
-          {variant === 'A' ? <VariantA {...variantProps} /> : null}
-          {variant === 'B' ? <VariantB {...variantProps} /> : null}
-          {variant === 'C' ? <VariantC {...variantProps} /> : null}
-          <PrototypeSwitcher
-            variants={jobResearchPrototypeVariants}
-            current={variant}
-          />
-        </>
+        <Workbench
+          outline={outline}
+          user={user}
+          usingSampleUser={usingSampleUser}
+          exportPending={pending}
+          exportError={exportError}
+          pageError={error}
+          onExport={exportDocument}
+        />
       );
     }
 
@@ -106,6 +87,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
           >
             Export DOCX
           </Button>
+          <JobSearchLink />
         </div>
         <p role="status" aria-live="polite" className="mt-2 mb-4 text-sm">
           {pending ? 'Creating Export…' : ''}
