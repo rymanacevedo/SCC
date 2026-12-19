@@ -1,9 +1,6 @@
-const PHONE_DIGITS = 10;
+import type { InputMask, MaskChange, MaskEdit } from './input-mask.ts';
 
-export interface PhoneEdit {
-  value: string;
-  cursor: number;
-}
+const PHONE_DIGITS = 10;
 
 function digitsOf(value: string): string {
   return value.replace(/\D/g, '');
@@ -24,40 +21,57 @@ function positionAfterDigits(value: string, count: number): number {
   return value.length;
 }
 
+export function isStoredPhone(value: string): boolean {
+  return value.length === PHONE_DIGITS && /^\d+$/.test(value);
+}
+
 export function formatPhoneInput(value: string): string {
-  return formatDigits(digitsOf(value).slice(0, PHONE_DIGITS));
+  return formatDigits(digitsOf(value));
 }
 
 export function formatStoredPhone(value: string | undefined): string {
   if (!value) return '';
-  return /^\d{10}$/.test(value) ? formatDigits(value) : value;
+  return isStoredPhone(value) ? formatDigits(value) : value;
 }
 
 export function normalizePhone(value: string): string {
   return value.trim() ? value.replace(/[\s().-]/g, '') : '';
 }
 
-export function editPhoneInput(
-  previous: string,
-  next: string,
-  cursor: number,
-  inputType?: string,
-): PhoneEdit {
+export function editPhoneInput({
+  previous,
+  next,
+  cursor,
+  inputType,
+  hadSelection = false,
+}: MaskChange): MaskEdit {
+  const previousDigits = digitsOf(previous);
   let digits = digitsOf(next);
-  let before = digitsOf(next.slice(0, cursor)).length;
-  if (digits === digitsOf(previous)) {
-    if (inputType === 'deleteContentBackward' && before > 0) {
-      digits = digits.slice(0, before - 1) + digits.slice(before);
-      before--;
+  let digitsBeforeCursor = digitsOf(next.slice(0, cursor)).length;
+  if (
+    inputType === 'insertText' &&
+    previousDigits.length >= PHONE_DIGITS &&
+    digits.length > previousDigits.length
+  ) {
+    digitsBeforeCursor -= digits.length - previousDigits.length;
+    digits = previousDigits;
+  } else if (digits === previousDigits && !hadSelection) {
+    if (inputType === 'deleteContentBackward' && digitsBeforeCursor > 0) {
+      digits =
+        digits.slice(0, digitsBeforeCursor - 1) +
+        digits.slice(digitsBeforeCursor);
+      digitsBeforeCursor--;
     } else if (inputType === 'deleteContentForward') {
-      digits = digits.slice(0, before) + digits.slice(before + 1);
+      digits =
+        digits.slice(0, digitsBeforeCursor) +
+        digits.slice(digitsBeforeCursor + 1);
     }
   }
-  const value = formatDigits(digits.slice(0, PHONE_DIGITS));
-  return {
-    value,
-    cursor: positionAfterDigits(value, Math.min(before, PHONE_DIGITS)),
-  };
+  const value = formatDigits(digits);
+  return { value, cursor: positionAfterDigits(value, digitsBeforeCursor) };
 }
 
-export const phoneMask = { format: formatPhoneInput, edit: editPhoneInput };
+export const phoneMask: InputMask = {
+  format: formatPhoneInput,
+  edit: editPhoneInput,
+};

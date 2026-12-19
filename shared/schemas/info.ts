@@ -1,4 +1,4 @@
-import { normalizePhone } from '../phone.ts';
+import { isStoredPhone, normalizePhone } from '../phone.ts';
 import { z } from '../zod.ts';
 
 export const PersonalInfoSchema = z.object({
@@ -13,7 +13,7 @@ export const PersonalInfoSchema = z.object({
       z.transform((val) => (val === undefined ? val : normalizePhone(val))),
     )
     .check(
-      z.refine((val) => !val || /^\d{10}$/.test(val), {
+      z.refine((val) => !val || isStoredPhone(val), {
         message: 'Phone number must be 10 digits',
       }),
     ),
