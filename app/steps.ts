@@ -141,24 +141,34 @@ const hubSteps: Partial<Record<Section, StepId>> = {
   experience: 'experience-summary',
   education: 'education-summary',
 };
-export function nextStepPath(id: StepId, user: User): string {
+function stepNeighbours(id: StepId): {
+  step?: Step;
+  previous?: Step;
+  next?: Step;
+} {
   const index = steps.findIndex((step) => step.id === id);
-  const next: Step | undefined = steps[index + 1];
-  if (!next) return '/';
-  const hub = next.section ? hubSteps[next.section] : undefined;
-  const entries = next.section ? user[next.section] : undefined;
-  if (
-    hub &&
-    next.section !== steps[index].section &&
-    Array.isArray(entries) &&
-    entries.length > 0
-  )
-    return stepPath(hub);
+  if (index < 0) return {};
+  return {
+    step: steps[index],
+    previous: steps[index - 1],
+    next: steps[index + 1],
+  };
+}
+export function continuePath(id: StepId, user: User): string {
+  const { step, next } = stepNeighbours(id);
+  if (!step || !next) return '/';
+  const section = next.section;
+  if (section && section !== step.section) {
+    const hub = hubSteps[section];
+    const entries = user[section];
+    if (hub && Array.isArray(entries) && entries.length > 0)
+      return stepPath(hub);
+  }
   return next.path;
 }
 export function builderNav(id: StepId, url: URL) {
-  const index = steps.findIndex((step) => step.id === id);
-  let previous: string = index > 0 ? steps[index - 1].path : '/';
+  const neighbours = stepNeighbours(id);
+  let previous: string = neighbours.previous?.path ?? '/';
   if (
     (id === 'education' || id === 'education-entry') &&
     url.searchParams.has('educationId')
@@ -175,7 +185,7 @@ export function builderNav(id: StepId, url: URL) {
   }
   return {
     previous,
-    next: steps[index + 1]?.path ?? '/',
+    next: neighbours.next?.path ?? '/',
     returnUrl: validatedReturnUrl(url),
   };
 }

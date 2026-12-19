@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test';
 import { summaryUser } from '../test/builder-fixtures.ts';
-import { builderNav, guardInitialUrl, guardStep, steps } from './steps.ts';
+import {
+  builderNav,
+  continuePath,
+  guardInitialUrl,
+  guardStep,
+  type StepId,
+  steps,
+} from './steps.ts';
 
 test('twelve ordered Steps each link Previous to the Step before', () => {
   const previous = Object.fromEntries(
@@ -23,6 +30,23 @@ test('twelve ordered Steps each link Previous to the Step before', () => {
     '/finish-up': '/summary',
     '/resume': '/finish-up',
   });
+});
+
+test('continuing goes to the next Step unless the next Section already has entries', () => {
+  const { education: _education, ...withoutEducation } = summaryUser;
+  expect(continuePath('experience-summary', withoutEducation)).toBe(
+    '/education-level',
+  );
+  expect(
+    continuePath('experience-summary', { ...summaryUser, education: [] }),
+  ).toBe('/education-level');
+  expect(continuePath('experience-summary', summaryUser)).toBe(
+    '/education-summary',
+  );
+  expect(continuePath('education-level', summaryUser)).toBe('/education');
+  expect(continuePath('experience', summaryUser)).toBe('/experience-entry');
+  expect(continuePath('resume', summaryUser)).toBe('/');
+  expect(continuePath('unknown' as StepId, summaryUser)).toBe('/');
 });
 
 test('every Step has a distinct id', () => {

@@ -6,9 +6,9 @@ import { get, post, route } from 'remix/routes';
 import {
   guardStep,
   currentHrefWithValidatedReturn,
-  nextStepPath,
+  continuePath,
   type StepId,
-  steps,
+  stepPath,
   validatedReturnUrl,
 } from '../steps.ts';
 import type { Drafts, User, UserStorage } from '../user.ts';
@@ -23,8 +23,7 @@ export function createEntryHub<K extends keyof Drafts>(
     handle: Handle<BuilderPageProps & { entries: NonNullable<User[K]> }>,
   ) => () => RemixNode,
 ) {
-  const index = steps.findIndex((value) => value.id === step);
-  const path = steps[index]!.path;
+  const path = stepPath(step);
   const routes = route({ index: get(path), action: post(path) });
   const controller = createController(routes, {
     actions: {
@@ -77,7 +76,7 @@ export function createEntryHub<K extends keyof Drafts>(
           return redirect(currentHrefWithValidatedReturn(url), 303);
         }
         return redirect(
-          validatedReturnUrl(url) ?? nextStepPath(step, stored.value.user),
+          validatedReturnUrl(url) ?? continuePath(step, stored.value.user),
           303,
         );
       },

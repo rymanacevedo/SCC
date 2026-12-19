@@ -94,6 +94,12 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await page.waitForFunction(() =>
       document.body.textContent?.includes('Preview'),
     );
+    expect(
+      await page.$eval(
+        'article[aria-label="Resume Preview"]',
+        (article) => article.textContent?.match(/Graduation: 2024/g)?.length,
+      ),
+    ).toBe(1);
     const session = await page.createCDPSession();
     await session.send('Browser.setDownloadBehavior', {
       behavior: 'allow',
