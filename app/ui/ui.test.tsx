@@ -198,6 +198,35 @@ test('a masked Field formats its value and each edit through the mask', async ()
   expect(input.value).toBe('172-077-5547');
 });
 
+test('a masked Field on an input without a text selection still formats edits', async () => {
+  const view = mount(
+    <Field name="contact" label="Contact" type="email" mask={phoneMask} />,
+  );
+  const input = view.$('#contact') as HTMLInputElement;
+  // The HTML spec throws here for email inputs; happy-dom does not.
+  input.setSelectionRange = () => {
+    throw new DOMException('No selection on email', 'InvalidStateError');
+  };
+  const errors: unknown[] = [];
+  const onError = (event: ErrorEvent) => {
+    errors.push(event.error);
+    event.preventDefault();
+  };
+  window.addEventListener('error', onError);
+  input.value = '7207';
+  try {
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+      );
+    });
+  } finally {
+    window.removeEventListener('error', onError);
+  }
+  expect(errors).toEqual([]);
+  expect(input.value).toBe('720-7');
+});
+
 test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {
   const view = mount(
     <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
