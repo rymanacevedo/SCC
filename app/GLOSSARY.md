@@ -33,7 +33,7 @@ A page that lists a Section's entries and continues to the next Section: the exp
 _Avoid_: summary page, overview, list page
 
 **Revisit**:
-Returning from a Hub page to one Builder page to change an answer, then coming straight back to where the user left.
+Returning from a Hub page or the Preview to a Builder page or Hub page to change an answer, then coming straight back to where the user left.
 _Avoid_: resubmit, return URL, edit flow
 
 **Suggestion**:
