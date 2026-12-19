@@ -234,6 +234,33 @@ test('a masked Field without beforeinput keeps the digits when a selected dash i
   expect(input.selectionStart).toBe(3);
 });
 
+test('a masked Field without beforeinput lets repeated Delete step past a dash', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="720775" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  const forwardDelete = async () => {
+    const caret = input.selectionStart ?? 0;
+    input.value = input.value.slice(0, caret) + input.value.slice(caret + 1);
+    input.setSelectionRange(caret, caret);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          inputType: 'deleteContentForward',
+        }),
+      );
+    });
+  };
+  input.setSelectionRange(3, 3);
+  await forwardDelete();
+  expect(input.value).toBe('720-775');
+  expect(input.selectionStart).toBe(4);
+  await forwardDelete();
+  expect(input.value).toBe('720-75');
+  expect(input.selectionStart).toBe(4);
+});
+
 test('PageHeading renders the title and an optional subtitle', async () => {
   const html = await renderToString(
     <PageHeading title="Tell us" subtitle="Basics first." />,

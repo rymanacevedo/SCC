@@ -150,7 +150,7 @@ describe('editPhoneInput', () => {
         inputType: 'deleteContentForward',
         hadSelection: false,
       }),
-    ).toEqual({ value: '720-755-473', cursor: 3 });
+    ).toEqual({ value: '720-755-473', cursor: 4 });
   });
 
   test('word and soft-line deletes that only remove a dash delete the next digit', () => {
@@ -173,11 +173,14 @@ describe('editPhoneInput', () => {
           inputType,
           hadSelection: false,
         }),
-      ).toEqual({ value: '720-755-473', cursor: 3 });
+      ).toEqual({ value: '720-755-473', cursor: 4 });
   });
 
   test('deleting a selected dash removes no digit', () => {
-    for (const inputType of ['deleteContentBackward', 'deleteContentForward'])
+    for (const [inputType, cursor] of [
+      ['deleteContentBackward', 3],
+      ['deleteContentForward', 4],
+    ] as const)
       expect(
         editPhoneInput({
           previous: '720-775',
@@ -186,7 +189,7 @@ describe('editPhoneInput', () => {
           inputType,
           hadSelection: true,
         }),
-      ).toEqual({ value: '720-775', cursor: 3 });
+      ).toEqual({ value: '720-775', cursor });
   });
 
   test('correcting a rejected value deletes only the character removed', () => {
@@ -207,7 +210,7 @@ describe('editPhoneInput', () => {
         inputType: 'deleteContentForward',
         hadSelection: false,
       }),
-    ).toEqual({ value: '720-775', cursor: 3 });
+    ).toEqual({ value: '720-775', cursor: 4 });
   });
 
   test('an unknown pre-edit selection keeps the digits when a dash is deleted', () => {

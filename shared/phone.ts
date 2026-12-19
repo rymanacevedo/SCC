@@ -97,13 +97,14 @@ export function editPhoneInput({
     }
   }
   const value = formatDigits(digits.slice(0, PHONE_DIGITS));
-  return {
+  let caret = positionAfterDigits(
     value,
-    cursor: positionAfterDigits(
-      value,
-      Math.min(digitsBeforeCursor, PHONE_DIGITS),
-    ),
-  };
+    Math.min(digitsBeforeCursor, PHONE_DIGITS),
+  );
+  // A forward delete leaves the caret after a dash so the next Delete
+  // reaches a digit instead of the same restored dash.
+  if (FORWARD_DELETES.has(inputType ?? '') && value[caret] === '-') caret++;
+  return { value, cursor: caret };
 }
 
 export const phoneMask: InputMask = {
