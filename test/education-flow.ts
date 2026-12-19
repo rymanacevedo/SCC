@@ -27,14 +27,6 @@ try {
   });
   await page.setRequestInterception(true);
   page.on('request', (request) => {
-    if (new URL(request.url()).hostname.endsWith('cloudflareinsights.com')) {
-      void request.respond({
-        status: 200,
-        contentType: 'application/javascript',
-        body: '',
-      });
-      return;
-    }
     if (new URL(request.url()).pathname.startsWith('/api/'))
       void request.respond({
         status: 200,

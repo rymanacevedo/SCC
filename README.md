@@ -36,7 +36,8 @@ secret. Clear stray keys out of `.env.local` before running `bun run env:check`.
 `app/` contains the browser application, `worker/` the API and generation seam,
 `shared/` their schemas, `evals/` the model roster and corpus, and `test/` shared
 Test support. Domain vocabulary starts at [GLOSSARY-MAP.md](GLOSSARY-MAP.md).
-The analytics token in `index.html` is filled by the dev during cutover.
+SCC uses Cloudflare request metrics. See [ADR-0003](docs/adr/0003-app-shell-csp.md)
+for the analytics decision and [CSP rollout](docs/runbooks/csp.md) for verification.
 Deployment and cutover remain dev-run; see [the runbook](docs/runbooks/remix-v3-cutover.md).
 
 ## Generation budget

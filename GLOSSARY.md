@@ -45,7 +45,7 @@ The script transfer bytes a page downloads from the app's own build. The scored 
 _Avoid_: script transfer bytes, JS size, bundle size (the built-asset figure is a different, reported-only number)
 
 ### Third-party script bytes
-The script transfer bytes a page downloads from hosts outside the app's build, today only the Web Analytics beacon. Reported in the Verdict, never scored.
+The script transfer bytes a page downloads from hosts outside the app's build, including the Web Analytics beacon in historical runs and Turnstile during verification. Reported in the Verdict, never scored.
 _Avoid_: vendor bytes, analytics overhead
 
 ### Feature flag

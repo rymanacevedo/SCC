@@ -111,3 +111,32 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await browser.close();
   }
 }, 90000);
+
+test('the shell reports inline scripts on direct navigation', async () => {
+  const { browser, page } = await openBrowser();
+  try {
+    const response = await page.goto(new URL('/summary', page.url()).href);
+    const headers = response?.headers() ?? {};
+    const enforcing = headers['content-security-policy'];
+    const policy = enforcing ?? headers['content-security-policy-report-only'];
+    expect(policy).toContain("connect-src 'self';");
+    expect(policy).toContain(
+      "script-src 'self' https://challenges.cloudflare.com;",
+    );
+    expect(await page.content()).not.toContain('cloudflareinsights.com');
+    const report = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/csp-report',
+      { timeout: 5000 },
+    );
+    const ran = await page.evaluate(() => {
+      const probe = document.createElement('script');
+      probe.text = "document.documentElement.dataset.probe = 'ran'";
+      document.head.append(probe);
+      return document.documentElement.dataset.probe;
+    });
+    expect((await report).status()).toBe(204);
+    expect(ran).toBe(enforcing ? undefined : 'ran');
+  } finally {
+    await browser.close();
+  }
+});
