@@ -137,6 +137,25 @@ export function currentHrefWithValidatedReturn(url: URL): string {
   params.delete('returnUrl');
   return hrefWithReturn(url.pathname, validatedReturnUrl(url), params);
 }
+const hubSteps: Partial<Record<Section, StepId>> = {
+  experience: 'experience-summary',
+  education: 'education-summary',
+};
+export function nextStepPath(id: StepId, user: User): string {
+  const index = steps.findIndex((step) => step.id === id);
+  const next: Step | undefined = steps[index + 1];
+  if (!next) return '/';
+  const hub = next.section ? hubSteps[next.section] : undefined;
+  const entries = next.section ? user[next.section] : undefined;
+  if (
+    hub &&
+    next.section !== steps[index].section &&
+    Array.isArray(entries) &&
+    entries.length > 0
+  )
+    return stepPath(hub);
+  return next.path;
+}
 export function builderNav(id: StepId, url: URL) {
   const index = steps.findIndex((step) => step.id === id);
   let previous: string = index > 0 ? steps[index - 1].path : '/';

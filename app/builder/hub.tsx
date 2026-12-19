@@ -6,6 +6,7 @@ import { get, post, route } from 'remix/routes';
 import {
   guardStep,
   currentHrefWithValidatedReturn,
+  nextStepPath,
   type StepId,
   steps,
   validatedReturnUrl,
@@ -75,7 +76,10 @@ export function createEntryHub<K extends keyof Drafts>(
           if (!storage.deleteEntry(section, id).ok) return failed();
           return redirect(currentHrefWithValidatedReturn(url), 303);
         }
-        return redirect(validatedReturnUrl(url) ?? steps[index + 1]!.path, 303);
+        return redirect(
+          validatedReturnUrl(url) ?? nextStepPath(step, stored.value.user),
+          303,
+        );
       },
     },
   });

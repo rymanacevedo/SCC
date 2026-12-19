@@ -49,6 +49,31 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await type(page, 'graduationDate', '2024');
     await submit(page, '/education-summary');
     expect((await stored(page)).user.education[0].graduationDate).toBe('2024');
+    await page.goto(`${process.env.SCC_E2E_ORIGIN}/experience-summary`);
+    await waitPath(page, '/experience-summary');
+    await page.click('a[href="/experience"]');
+    await waitPath(page, '/experience');
+    for (const [name, value] of Object.entries({
+      jobTitle: 'Analyst',
+      employer: 'Second Company',
+      city: 'Boston',
+      state: 'MA',
+      startDate: '2018-01',
+    }))
+      await type(page, name, value);
+    await page.click('[name="currentlyEmployed"]');
+    await submit(page, '/experience-entry');
+    await type(page, 'details', 'Analyzed data');
+    await submit(page, '/experience-summary');
+    expect((await stored(page)).user.experience).toHaveLength(2);
+    await submit(page, '/education-summary');
+    expect((await stored(page)).user.education).toEqual([
+      expect.objectContaining({
+        schoolName: 'College',
+        educationLevel: 'Certificate',
+        graduationDate: '2024',
+      }),
+    ]);
     await submit(page, '/skills');
     await page.waitForSelector('aside button');
     await page.click('aside button');
