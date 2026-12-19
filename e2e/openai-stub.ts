@@ -44,7 +44,7 @@ if (import.meta.main) {
         const value =
           'summaries' in properties
             ? { summaries }
-            : { expertRecommended: ['TypeScript'], other: [] };
+            : { expertRecommended: ['Teamwork'], other: [] };
         return Response.json(completionResponse(value));
       }
       return new Response('not found', { status: 404 });

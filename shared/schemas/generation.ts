@@ -12,16 +12,24 @@ function outputCaps(bounded: boolean) {
   };
 }
 
-function suggestionsSchema(kind: string, bounded = false) {
+function suggestionsSchema(kind: 'skills' | 'experience', bounded = false) {
   const { text, list } = outputCaps(bounded);
   return z.object({
     expertRecommended: list(z.array(text(z.string()))).check(
-      z.describe(`The top 5 ${kind} necessary for the job.`),
+      z.describe(
+        kind === 'skills'
+          ? 'Five most relevant transferable soft skills, one per label, up to four words each.'
+          : `The top 5 ${kind} necessary for the job.`,
+      ),
     ),
     other: list(
       z.array(
         text(z.string()).check(
-          z.describe(`The other ${kind} necessary for the job.`),
+          z.describe(
+            kind === 'skills'
+              ? 'An additional distinct soft skill, up to four words. Return five alternatives.'
+              : `The other ${kind} necessary for the job.`,
+          ),
         ),
       ),
     ),

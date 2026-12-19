@@ -215,6 +215,43 @@ test('Skills markup carries values and errors; finish-up lists completed Section
   ])
     expect(doc.body.textContent).toContain(text);
 });
+test('Skills without employment history shows ten ordered choices without fetching', async () => {
+  let requests = 0;
+  globalThis.fetch = (async () => {
+    requests++;
+    return Response.error();
+  }) as unknown as typeof fetch;
+  const view = render(
+    <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+  );
+  cleanups.push(view.cleanup);
+  expect(Array.from(view.$$('aside h3'), (node) => node.textContent)).toEqual([
+    'Recommended Skills',
+    'Other Skills',
+  ]);
+  expect(
+    Array.from(view.$$('aside button'), (node) =>
+      node.textContent?.replace(/^\+ /, ''),
+    ),
+  ).toEqual([
+    'Reliability',
+    'Communication',
+    'Teamwork',
+    'Time management',
+    'Attention to detail',
+    'Good attitude',
+    'Adaptability',
+    'Organization',
+    'Patience',
+    'Problem solving',
+  ]);
+  await view.act(() => (view.$('aside button') as HTMLButtonElement).click());
+  expect((view.$('[name="expertRecommended"]') as HTMLInputElement).value).toBe(
+    'Reliability',
+  );
+  expect(requests).toBe(0);
+});
+
 test('Skills Suggestions call the API client and become selected only on click; manual add/remove and cap work', async () => {
   let calls = 0;
   globalThis.fetch = (async (path: RequestInfo | URL, init?: RequestInit) => {
@@ -222,7 +259,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
     expect(path).toBe('/api/skills');
     expect(JSON.parse(String(init?.body))).toEqual({ prompt: 'job' });
     return Response.json({
-      expertRecommended: ['TypeScript'],
+      expertRecommended: ['Teamwork'],
       other: ['Communication'],
     });
   }) as unknown as typeof fetch;
@@ -240,11 +277,11 @@ test('Skills Suggestions call the API client and become selected only on click; 
   expect(view.$$('input[type="hidden"]')).toHaveLength(0);
   await view.act(() => (view.$('aside button') as HTMLButtonElement).click());
   expect((view.$('[name="expertRecommended"]') as HTMLInputElement).value).toBe(
-    'TypeScript',
+    'Teamwork',
   );
   const input = view.$('#manual-skill') as HTMLInputElement;
   for (let index = 0; index < 5; index++) {
-    input.value = `Manual ${index}`;
+    input.value = `Manual technical entry with many words ${index}`;
     await view.act(() =>
       input.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -263,7 +300,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
   expect(view.$('#manual-skill')).toBeNull();
   expect((view.$('aside button') as HTMLButtonElement).disabled).toBe(true);
   await view.act(() =>
-    (view.$('[aria-label="Remove TypeScript"]') as HTMLButtonElement).click(),
+    (view.$('[aria-label="Remove Teamwork"]') as HTMLButtonElement).click(),
   );
   expect(view.$$('input[type="hidden"]')).toHaveLength(5);
   expect(view.$('[role="status"]')).toBeNull();

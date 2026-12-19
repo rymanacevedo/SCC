@@ -175,7 +175,26 @@ test('generation routes return schema-shaped JSON through the injected model', a
   };
   for (const [path, output, modelOutput] of [
     ['/api/summaries', summaries, { summaries }],
-    ['/api/skills', recommendations, recommendations],
+    [
+      '/api/skills',
+      {
+        expertRecommended: [
+          'Communication',
+          'Reliability',
+          'Time management',
+          'Attention to detail',
+          'Active listening',
+        ],
+        other: [
+          'Teamwork',
+          'Good attitude',
+          'Adaptability',
+          'Organization',
+          'Patience',
+        ],
+      },
+      recommendations,
+    ],
     ['/api/experience', recommendations, recommendations],
   ] as const) {
     const model = createMockJsonModel(modelOutput);
@@ -232,7 +251,7 @@ test('config failures are 500 and provider APICallError is 502', async () => {
   );
 });
 
-test('generated output at its limits is returned; one item or character over is a 502', async () => {
+test('generated output at its limits is accepted; one item or character over is a 502', async () => {
   const log = spyOn(console, 'error').mockImplementation(() => {});
   const generate = (path: string, output: unknown) =>
     createApiRouter(env, {
@@ -246,7 +265,23 @@ test('generated output at its limits is returned; one item or character over is 
     [
       '/api/skills',
       { expertRecommended: items(50, 2_000), other: items(50, 2_000) },
-      undefined,
+      {
+        expertRecommended: [
+          'X' + 'x'.repeat(1999),
+          'Reliability',
+          'Communication',
+          'Teamwork',
+          'Time management',
+        ],
+        other: [
+          'Good attitude',
+          'Adaptability',
+          'Organization',
+          'Patience',
+          'Problem solving',
+        ],
+      },
+
       [
         { expertRecommended: items(51), other: [] },
         { expertRecommended: [], other: items(1, 2_001) },
