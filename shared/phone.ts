@@ -2,6 +2,17 @@ import type { InputMask, MaskChange, MaskEdit } from './input-mask.ts';
 
 const PHONE_DIGITS = 10;
 
+const BACKWARD_DELETES = new Set([
+  'deleteContentBackward',
+  'deleteWordBackward',
+  'deleteSoftLineBackward',
+]);
+const FORWARD_DELETES = new Set([
+  'deleteContentForward',
+  'deleteWordForward',
+  'deleteSoftLineForward',
+]);
+
 function digitsOf(value: string): string {
   return value.replace(/\D/g, '');
 }
@@ -56,12 +67,12 @@ export function editPhoneInput({
     digitsBeforeCursor -= digits.length - previousDigits.length;
     digits = previousDigits;
   } else if (digits === previousDigits && hadSelection === false) {
-    if (inputType === 'deleteContentBackward' && digitsBeforeCursor > 0) {
+    if (BACKWARD_DELETES.has(inputType ?? '') && digitsBeforeCursor > 0) {
       digits =
         digits.slice(0, digitsBeforeCursor - 1) +
         digits.slice(digitsBeforeCursor);
       digitsBeforeCursor--;
-    } else if (inputType === 'deleteContentForward') {
+    } else if (FORWARD_DELETES.has(inputType ?? '')) {
       digits =
         digits.slice(0, digitsBeforeCursor) +
         digits.slice(digitsBeforeCursor + 1);

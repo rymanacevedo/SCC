@@ -136,6 +136,29 @@ describe('editPhoneInput', () => {
     ).toEqual({ value: '720-755-473', cursor: 3 });
   });
 
+  test('word and soft-line deletes that only remove a dash delete the next digit', () => {
+    for (const inputType of ['deleteWordBackward', 'deleteSoftLineBackward'])
+      expect(
+        editPhoneInput({
+          previous: '720-775-5473',
+          next: '720775-5473',
+          cursor: 3,
+          inputType,
+          hadSelection: false,
+        }),
+      ).toEqual({ value: '727-755-473', cursor: 2 });
+    for (const inputType of ['deleteWordForward', 'deleteSoftLineForward'])
+      expect(
+        editPhoneInput({
+          previous: '720-775-5473',
+          next: '720775-5473',
+          cursor: 3,
+          inputType,
+          hadSelection: false,
+        }),
+      ).toEqual({ value: '720-755-473', cursor: 3 });
+  });
+
   test('deleting a selected dash removes no digit', () => {
     for (const inputType of ['deleteContentBackward', 'deleteContentForward'])
       expect(
