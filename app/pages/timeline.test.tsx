@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { render } from 'remix/component/test';
 import { interactions, jsonReply, stubApi } from '../../test/api-stub.ts';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
+import { cleanTabRefresh } from '../timeline/clean-tab-refresh.ts';
+import { ownerSession } from '../timeline/owner-session.ts';
 import { syncRunner } from '../timeline/sync-runner.ts';
 import { SYNC_KEY, syncStorage } from '../timeline/sync-state.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
@@ -322,4 +324,219 @@ test('a tab with a refused save inspects the newer version, keeps its edits, and
     'version-1',
   ]);
   expect(local().user).toEqual(LOCAL);
+});
+
+const stored = () =>
+  [STORAGE_KEY, 'scc:user:backup', SYNC_KEY].filter(
+    (key) => window.sessionStorage.getItem(key) !== null,
+  );
+const removeButton = (page: Awaited<ReturnType<typeof mount>>, id: string) =>
+  page.view.$(`[data-delete-version="${id}"]`) as HTMLButtonElement;
+async function askToDelete(
+  page: Awaited<ReturnType<typeof mount>>,
+  id: string,
+) {
+  await page.view.act(async () => {
+    removeButton(page, id).click();
+    await new Promise((done) => setTimeout(done, 0));
+  });
+}
+function signedInAt(versionId: string, user: User) {
+  storeLocal(user);
+  syncStorage.markSaved(versionId, user);
+}
+
+afterEach(() => {
+  ownerSession.stop();
+  cleanTabRefresh.stop();
+});
+
+test('an older Resume version is deleted after confirming, and Latest and the local work stay', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  const before = window.sessionStorage.getItem(STORAGE_KEY);
+  const page = await mount();
+
+  await askToDelete(page, 'version-1');
+  const prompt = page.view.$('[data-confirm-delete="version-1"]');
+  expect(prompt?.textContent).toContain('Delete this version?');
+  expect(prompt?.textContent).toContain('cannot be undone');
+  expect(api.calls).toHaveLength(2);
+
+  await page.click('Cancel');
+  expect(page.view.$('[data-confirm-delete]')).toBeNull();
+  expect(api.calls).toHaveLength(2);
+
+  await askToDelete(page, 'version-1');
+  api.replies['/api/timeline/versions/version-1?baseVersionId=version-2'] = [
+    jsonReply({ latest: LATEST }),
+  ];
+  await page.click('Delete version');
+  expect(api.calls.at(-1)).toEqual({
+    method: 'DELETE',
+    path: '/api/timeline/versions/version-1?baseVersionId=version-2',
+    body: undefined,
+  });
+  expect(page.versions().map((version) => version.dataset.version)).toEqual([
+    'version-2',
+  ]);
+  expect(page.view.$('[data-confirm-delete]')).toBeNull();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(before);
+  expect(syncStorage.baseVersionId()).toBe('version-2');
+});
+
+test('deleting Latest names it as the base, promotes the version before it and moves the tab onto it', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  const page = await mount();
+
+  await askToDelete(page, 'version-2');
+  expect(
+    page.view.$('[data-confirm-delete="version-2"]')?.textContent,
+  ).toContain('The version before it becomes Latest');
+  api.replies['/api/timeline/versions/version-2?baseVersionId=version-2'] = [
+    jsonReply({ latest: FIRST }),
+  ];
+  await page.click('Delete version');
+  await page.settle();
+
+  expect(api.calls.slice(2)).toEqual([
+    {
+      method: 'DELETE',
+      path: '/api/timeline/versions/version-2?baseVersionId=version-2',
+      body: undefined,
+    },
+    {
+      method: 'GET',
+      path: '/api/timeline/versions/version-1',
+      body: undefined,
+    },
+  ]);
+  const [only] = page.versions();
+  expect(page.versions()).toHaveLength(1);
+  expect(only.dataset.version).toBe('version-1');
+  expect(only.querySelector('[data-latest]')).not.toBeNull();
+  expect(only.getAttribute('aria-pressed')).toBe('true');
+  expect(local().user).toEqual(FIRST_RESUME);
+  expect(syncStorage.baseVersionId()).toBe('version-1');
+  expect(syncRunner.status()).toBe('saved');
+});
+
+test('a Resume timeline that changed elsewhere is shown again instead of deleting', async () => {
+  serve();
+  const page = await mount();
+  await askToDelete(page, 'version-2');
+  api.replies['/api/timeline/versions/version-2?baseVersionId=version-2'] = [
+    jsonReply({ error: 'private', latest: null }, 412),
+  ];
+  const NEWER = { ...LATEST, id: 'version-3' };
+  api.replies['/api/timeline'] = [
+    jsonReply({ versions: [FIRST, LATEST, NEWER] }),
+  ];
+  api.replies['/api/timeline/versions/version-3'] = [
+    jsonReply({ version: NEWER, resume: LATEST_RESUME }),
+  ];
+  await page.click('Delete version');
+  await page.settle();
+  expect(page.versions()).toHaveLength(3);
+  expect(page.alerts()).toEqual([
+    'Your Resume timeline changed on another device. Check it and try again.',
+  ]);
+  expect(page.view.$('[data-confirm-delete]')).toBeNull();
+});
+
+test('a version that cannot be deleted right now says so and stays listed', async () => {
+  serve();
+  const page = await mount();
+  await askToDelete(page, 'version-1');
+  api.replies['/api/timeline/versions/version-1?baseVersionId=version-2'] = [
+    jsonReply({ error: 'private' }, 500),
+  ];
+  await page.click('Delete version');
+  expect(page.alerts()).toEqual([
+    "We couldn't delete this version. Please try again.",
+  ]);
+  expect(page.versions()).toHaveLength(2);
+});
+
+test('the only Resume version cannot be deleted on its own: the owner is offered Delete all saved data', async () => {
+  api.replies['/api/timeline'] = [jsonReply({ versions: [FIRST] })];
+  api.replies['/api/timeline/versions/version-1'] = [
+    jsonReply({ version: FIRST, resume: FIRST_RESUME }),
+  ];
+  signedInAt('version-1', FIRST_RESUME);
+  const page = await mount();
+
+  await askToDelete(page, 'version-1');
+  const prompt = page.view.$('[data-confirm-delete="all"]');
+  expect(prompt?.textContent).toContain('This is your only saved version');
+  expect(prompt?.textContent).toContain('permanently deletes');
+  expect(api.calls).toHaveLength(2);
+
+  await page.click('Keep my saved data');
+  expect(page.view.$('[data-confirm-delete]')).toBeNull();
+  expect(api.calls).toHaveLength(2);
+  expect(stored()).toEqual([STORAGE_KEY, SYNC_KEY]);
+});
+
+test('Delete all saved data asks first, then deletes everything, clears the browser and returns home', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  window.sessionStorage.setItem('scc:user:backup', '{"old":true}');
+  const page = await mount();
+
+  await page.click('Delete all saved data…');
+  const prompt = page.view.$('[data-confirm-delete="all"]');
+  expect(prompt?.textContent).toContain('It cannot be undone.');
+  expect(prompt?.textContent).toContain('signs you out on every device');
+  expect(api.calls).toHaveLength(2);
+  await page.click('Cancel');
+  expect(stored()).toHaveLength(3);
+
+  await page.click('Delete all saved data…');
+  api.replies['/api/timeline'] = [jsonReply({ error: 'private' }, 500)];
+  await page.click('Delete all saved data');
+  expect(page.alerts()).toEqual([
+    "We couldn't delete your saved data. Please try again.",
+  ]);
+  expect(stored()).toHaveLength(3);
+  expect(page.navigations).toEqual([]);
+
+  api.replies['/api/timeline'] = [jsonReply({ ok: true })];
+  await page.click('Delete all saved data');
+  expect(api.calls.at(-1)).toEqual({
+    method: 'DELETE',
+    path: '/api/timeline',
+    body: undefined,
+  });
+  expect(stored()).toEqual([]);
+  expect(page.navigations).toEqual(['/']);
+  expect(ownerSession.takeNotice()).toBeUndefined();
+});
+
+test('Sign out from the Resume timeline revokes the session, clears the browser and returns home', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  const page = await mount();
+  api.replies['/api/auth/sign-out'] = [jsonReply({ ok: true })];
+  await page.click('Sign out');
+  expect(api.calls.at(-1)).toEqual({
+    method: 'POST',
+    path: '/api/auth/sign-out',
+    body: {},
+  });
+  expect(stored()).toEqual([]);
+  expect(page.navigations).toEqual(['/']);
+});
+
+test('a 401 while a signed-in tab loads its Resume timeline wipes the tab and says the session ended', async () => {
+  signedInAt('version-2', LATEST_RESUME);
+  window.sessionStorage.setItem('scc:user:backup', '{"old":true}');
+  ownerSession.start();
+  api.replies['/api/timeline'] = [jsonReply({ error: 'private' }, 401)];
+  await mount();
+  expect(stored()).toEqual([]);
+  expect(ownerSession.takeNotice()).toBe(
+    'Your session ended. Sign in again to continue.',
+  );
 });
