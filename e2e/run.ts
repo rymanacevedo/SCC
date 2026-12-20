@@ -15,7 +15,7 @@ const STUB = 'http://127.0.0.1:8788';
 const secret = () =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
 const webhookSecret = `whsec_${secret()}`;
-const RESEND_COOLDOWN_SECONDS = '10';
+const RESEND_COOLDOWN_SECONDS = '2';
 const env: Record<string, string | undefined> = {
   ...process.env,
   CLOUDFLARE_CF_FETCH_PATH: resolve('e2e/cf-us.json'),

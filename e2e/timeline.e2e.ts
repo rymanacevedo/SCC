@@ -28,8 +28,8 @@ const info = {
   email: CONTACT_EMAIL,
 };
 const EDITED_PHONE = '9375550199';
-const COOLDOWN_MS =
-  (Number(process.env.SCC_E2E_RESEND_COOLDOWN_SECONDS) + 3) * 1000;
+const COOLDOWN_MS = Number(process.env.SCC_E2E_RESEND_COOLDOWN_SECONDS) * 1000;
+const COOLDOWN_RETRY_MS = 250;
 const WAIT = 60_000;
 const LOCAL_KEYS = ['scc:user', 'scc:user:backup', 'scc:sync', 'scc:owner'];
 
@@ -103,6 +103,25 @@ async function expectSignedOutHome(browser: Browser, page: Page) {
 async function continueMyResume(page: Page, address: string) {
   await type(page, 'email', address);
   await clickLabel(page, 'Send code');
+}
+
+async function continueAfterCooldown(
+  page: Page,
+  address: string,
+  sentAt: number,
+) {
+  await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const reply = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/auth/request-code',
+    );
+    await continueMyResume(page, address);
+    if ((await reply).status() !== 429) return;
+    await sleep(COOLDOWN_RETRY_MS);
+  }
+  throw new Error(`The code cooldown for ${address} never ended`);
 }
 
 test('an owner saves a Resume, returns to its Resume timeline and deletes it', async () => {
@@ -222,8 +241,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     await clickLabel(page, 'Continue my resume');
     await waitPath(page, '/', WAIT);
 
-    await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
-    await continueMyResume(page, SIGN_IN_EMAIL);
+    await continueAfterCooldown(page, SIGN_IN_EMAIL, sentAt);
     await page.waitForSelector('dialog[open] [name="code"]');
     sentAt = Date.now();
     await clickLabel(page, 'Cancel');
@@ -236,8 +254,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
       { timeout: WAIT },
     );
     expect(await emailsTo(SIGN_IN_EMAIL, 2)).toHaveLength(2);
-    await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
-    await continueMyResume(page, SIGN_IN_EMAIL);
+    await continueAfterCooldown(page, SIGN_IN_EMAIL, sentAt);
     const second = await enterCode(page, SIGN_IN_EMAIL, 3);
     sentAt = Date.now();
     expect(second.text).not.toBe(first.text);
@@ -264,8 +281,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     await click(page, '[data-confirm-delete="all"] button');
     await expectSignedOutHome(browser, page);
 
-    await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
-    await continueMyResume(page, SIGN_IN_EMAIL);
+    await continueAfterCooldown(page, SIGN_IN_EMAIL, sentAt);
     await enterCode(page, SIGN_IN_EMAIL, 4);
     await waitText(page, 'No saved resume for this email yet.');
     expect(new URL(page.url()).pathname).toBe('/');
