@@ -5,11 +5,12 @@ import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { userStorage } from '../user.ts';
 import { TIMELINE_PAGE } from './paths.ts';
-import { createSignIn, EMAIL_INVALID } from './sign-in.tsx';
+import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
 import { syncStorage } from './sync-state.ts';
 
 export interface ContinueResumeProps {
   navigate?: (path: string) => Promise<void>;
+  clock?: SignInClock;
 }
 
 export function ContinueResume(handle: Handle<ContinueResumeProps>) {
@@ -19,15 +20,20 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
 
-  const signIn = createSignIn(handle, async (result) => {
-    if (result.kind === 'new') noHistory = true;
-    else await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
-  });
+  const signIn = createSignIn(
+    handle,
+    async (result) => {
+      if (result.kind === 'new') noHistory = true;
+      else await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
+    },
+    () => handle.props.clock,
+  );
 
   async function submitEmail(event: Event) {
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget as HTMLFormElement;
+    signIn.clearRequestError();
     const parsed = signInEmailSchema.safeParse(new FormData(form).get('email'));
     if (!parsed.success) {
       emailError = EMAIL_INVALID;
@@ -38,11 +44,10 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
     emailError = '';
     await render();
     const stored = userStorage.read();
-    emailError =
-      (await signIn.request(parsed.data, {
-        resume: stored.ok ? stored.value.user : {},
-        hasDrafts: stored.ok && Object.keys(stored.value.drafts).length > 0,
-      })) ?? '';
+    await signIn.request(parsed.data, {
+      resume: stored.ok ? stored.value.user : {},
+      hasDrafts: stored.ok && Object.keys(stored.value.drafts).length > 0,
+    });
     pending = false;
     await render();
   }
@@ -68,6 +73,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
         </div>
       );
     const emailId = `${handle.id}-email`;
+    const formError = emailError || signIn.requestError();
     return (
       <form
         noValidate
@@ -92,7 +98,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
             className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2.5 text-base shadow-sm"
           />
         </div>
-        {emailError ? <Alert tone="error">{emailError}</Alert> : null}
+        {formError ? <Alert tone="error">{formError}</Alert> : null}
         {signIn.check()}
         <Button
           type="submit"

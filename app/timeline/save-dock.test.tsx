@@ -898,6 +898,20 @@ test.each([
   },
 );
 
+test('a code request in its cooldown counts down live in the drawer, then clears', async () => {
+  const dock = mount();
+  api.replies['/api/auth/request-code'] = [refusal(429, 'cooldown', '42')];
+  await dock.click('Save my progress');
+  await dock.sendEmail();
+  await dock.tick(2_000);
+  expect(dock.alerts()).toEqual([
+    'Please wait 40 seconds before sending a new code.',
+  ]);
+  await dock.tick(40_000);
+  expect(dock.alerts()).toEqual([]);
+  expect(clock.running()).toBe(0);
+});
+
 test.each([
   [refusal(429, 'address-limit', '3300'), ADDRESS_LIMITED],
   [refusal(429, 'busy', '45'), BUSY],

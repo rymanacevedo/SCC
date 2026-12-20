@@ -59,7 +59,10 @@ export function HomePage(handle: Handle<ContinueResumeProps>) {
                 We&apos;ll email you a code.
               </p>
             </div>
-            <ContinueResume navigate={handle.props.navigate} />
+            <ContinueResume
+              navigate={handle.props.navigate}
+              clock={handle.props.clock}
+            />
           </div>
         </div>
       </section>

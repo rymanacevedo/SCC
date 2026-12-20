@@ -82,10 +82,7 @@ function sendFailure(
       (retryAfterMs(result.retryAfter, now) ?? 0) / 1000,
     );
     const cooldown = seconds > 0 ? seconds : RESEND_COOLDOWN_SECONDS;
-    return {
-      message: `Please wait ${cooldown} seconds before sending a new code.`,
-      cooldown,
-    };
+    return { message: '', cooldown };
   }
   if (result.status === 429)
     return {
@@ -127,6 +124,7 @@ export function createSignIn(
   let codeSpent = false;
   let challenge: Challenge | undefined;
   let conflict: Conflict | undefined;
+  let requestFailure: SendFailure | undefined;
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
 
@@ -211,7 +209,7 @@ export function createSignIn(
     const failure = await send(current.email, current.local);
     if (handle.signal.aborted || !challenge) return;
     if (failure?.cooldown) countDown(failure.cooldown);
-    await fail(failure?.cooldown ? '' : (failure?.message ?? ''));
+    await fail(failure?.message ?? '');
   }
 
   async function cancel(event?: Event) {
@@ -465,9 +463,21 @@ export function createSignIn(
 
   return {
     async request(email: string, local: LocalWork) {
-      const failure = await send(email, local);
-      if (challenge && !failure) dialog.showModal();
-      return failure?.message;
+      requestFailure = await send(email, local);
+      if (requestFailure?.cooldown) countDown(requestFailure.cooldown);
+      const sent = Boolean(challenge) && !requestFailure;
+      if (sent) dialog.showModal();
+      return sent;
+    },
+    requestError() {
+      if (!requestFailure?.cooldown) return requestFailure?.message ?? '';
+      const wait = resendWait();
+      return wait
+        ? `Please wait ${wait} seconds before sending a new code.`
+        : '';
+    },
+    clearRequestError() {
+      requestFailure = undefined;
     },
     check: () =>
       check((node) => {

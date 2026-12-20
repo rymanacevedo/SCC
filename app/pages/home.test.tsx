@@ -3,6 +3,7 @@ import { render } from 'remix/component/test';
 import {
   interactions,
   jsonReply,
+  manualClock,
   modal,
   stubApi,
   stubTurnstile,
@@ -53,10 +54,11 @@ function storeLocal(envelope: { user?: object; drafts?: object }) {
 const localUser = () =>
   JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '{}').user;
 
-function mount() {
+function mount(clock?: ReturnType<typeof manualClock>) {
   let navigations: string[] = [];
   const view = render(
     <HomePage
+      clock={clock}
       navigate={async (path) => {
         navigations = [...navigations, path];
       }}
@@ -166,6 +168,29 @@ test('a suppressed Sign-in email is asked for a different address on the card', 
     "We can't send verification codes to this email address. Try a different email address.",
   ]);
   expect(home.text()).not.toContain('private worker detail');
+  expect(home.dialog.open).toBe(false);
+});
+
+test('a code request in its cooldown counts down live on the card, then clears', async () => {
+  const clock = manualClock();
+  const home = mount(clock);
+  api.replies['/api/auth/request-code'] = [
+    () =>
+      Response.json(
+        { error: 'private worker detail', code: 'cooldown' },
+        { status: 429, headers: { 'Retry-After': '42' } },
+      ),
+  ];
+  await home.sendEmail('ada@example.com');
+  expect(home.alerts()).toEqual([
+    'Please wait 42 seconds before sending a new code.',
+  ]);
+  await home.view.act(() => clock.advance(30_000));
+  expect(home.alerts()).toEqual([
+    'Please wait 12 seconds before sending a new code.',
+  ]);
+  await home.view.act(() => clock.advance(12_000));
+  expect(home.alerts()).toEqual([]);
   expect(home.dialog.open).toBe(false);
 });
 

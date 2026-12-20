@@ -69,6 +69,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     if (pending) return;
     const form = event.currentTarget as HTMLFormElement;
     const resume = handle.props.user;
+    signIn.clearRequestError();
     const parsed = signInEmailSchema.safeParse(new FormData(form).get('email'));
     if (!parsed.success) {
       emailError = EMAIL_INVALID;
@@ -78,14 +79,15 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     pending = true;
     emailError = '';
     await render();
-    emailError = (await signIn.request(parsed.data, { resume })) ?? '';
+    const sent = await signIn.request(parsed.data, { resume });
     pending = false;
-    if (!emailError) drawerOpen = false;
+    if (sent) drawerOpen = false;
     await render();
   }
 
   return () => {
     const { user } = handle.props;
+    const formError = emailError || signIn.requestError();
     const status = syncRunner.status(user);
     const sections = submittedSections(user);
     return (
@@ -121,6 +123,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
               mix={on('click', () => {
                 drawerOpen = true;
                 emailError = '';
+                signIn.clearRequestError();
                 void render();
               })}
             >
@@ -176,7 +179,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
                     .map((section) => SECTION_LABELS[section])
                     .join(', ')}
                 </p>
-                {emailError ? <Alert tone="error">{emailError}</Alert> : null}
+                {formError ? <Alert tone="error">{formError}</Alert> : null}
                 {signIn.check()}
                 <p data-save-disclosure className="text-xs text-slate-600">
                   Nothing uploads until you enter your code. After that, changes
