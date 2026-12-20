@@ -43,7 +43,7 @@ export function contractRequest(
 export const unlimitedBudget = {
   getByName: () => ({
     reserve: async () => ({ allowed: true }),
-    admitSend: async () => ({ allowed: true }) as const,
+    admitSend: async () => ({ allowed: true, at: 0 }) as const,
     reserveDailySend: async () => ({ allowed: true, day: 0 }) as const,
     refundSend: async () => {},
     admitVerifyAttempt: async () => ({ allowed: true }) as const,
@@ -78,9 +78,10 @@ export function createMemoryEmailBudget(
       );
       return {
         admitSend: async (sender) => budget.admitSend(sender),
-        reserveDailySend: async (address, dailyLimit) =>
-          budget.reserveDailySend(address, dailyLimit),
-        refundSend: async (address, day) => budget.refundSend(address, day),
+        reserveDailySend: async (address, at, dailyLimit) =>
+          budget.reserveDailySend(address, at, dailyLimit),
+        refundSend: async (address, at, day) =>
+          budget.refundSend(address, at, day),
         admitVerifyAttempt: async (network) =>
           budget.admitVerifyAttempt(network),
       };

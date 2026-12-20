@@ -459,3 +459,43 @@ test('rate-limit refusals are logged by scope without the Sign-in email', async 
   });
   expect(JSON.stringify(log.mock.calls)).not.toContain('ada');
 });
+
+test('a failed send refunds its own spend, not a later send to the same Sign-in email', async () => {
+  let rejectFirst: (response: Response) => void = () => {};
+  resendReplies = [
+    () =>
+      new Promise<Response>((resolve) => {
+        rejectFirst = resolve;
+      }),
+  ];
+  const first = requestCode({ ip: '198.51.100.1' });
+  while (emails.length === 0) await Bun.sleep(1);
+  now += 61 * SECOND_MS;
+  expect((await requestCode({ ip: '198.51.100.2' })).status).toBe(200);
+
+  rejectFirst(resendStatus(422)());
+  expect((await first).status).toBe(400);
+
+  expect(
+    await refusal(await requestCode({ ip: '198.51.100.3' })),
+  ).toMatchObject({ status: 429, code: 'cooldown' });
+});
+
+test('a Resume timeline that cannot start a challenge refunds the Sign-in email and the daily cap', async () => {
+  const broken = api({
+    EMAIL_DAILY_LIMIT: '1',
+    RESUME_TIMELINE: {
+      getByName: () => ({
+        requestCode: async () => {
+          throw new Error('timeline unavailable');
+        },
+      }),
+    },
+  });
+  expect((await requestCode({ router: broken })).status).toBe(500);
+  expect(emails).toEqual([]);
+
+  const capped = api({ EMAIL_DAILY_LIMIT: '1' });
+  expect((await requestCode({ router: capped })).status).toBe(200);
+  expect(emails).toHaveLength(1);
+});

@@ -36,7 +36,7 @@ type Refused<Scope extends string> = {
   retryAfter: number;
 };
 export type SendAdmission =
-  | { allowed: true }
+  | { allowed: true; at: number }
   | Refused<'network' | 'cooldown' | 'address'>;
 export type DailyReservation =
   | { allowed: true; day: number }
@@ -45,8 +45,12 @@ export type VerifyAdmission = { allowed: true } | Refused<'network'>;
 
 export type EmailBudget = {
   admitSend(sender: EmailSender): SendAdmission;
-  reserveDailySend(address: string, dailyLimit: number): DailyReservation;
-  refundSend(address: string, day?: number): void;
+  reserveDailySend(
+    address: string,
+    at: number,
+    dailyLimit: number,
+  ): DailyReservation;
+  refundSend(address: string, at: number, day?: number): void;
   admitVerifyAttempt(network: string): VerifyAdmission;
 };
 export type EmailBudgetNamespace = {
@@ -122,27 +126,28 @@ export function createEmailBudget(
       if (cooldown > 0) return refused('cooldown', cooldown);
       store.put(networkKey, [...networkSends, now]);
       store.put(addressKey, [...addressSends, now]);
-      return { allowed: true };
+      return { allowed: true, at: now };
     },
 
-    reserveDailySend(address, dailyLimit) {
+    reserveDailySend(address, at, dailyLimit) {
       const now = clock();
       const day = Math.floor(now / DAY_MS);
       const key = `sent:${day}`;
       const sent = Number(store.get(key) ?? 0);
       if (sent >= dailyLimit) {
-        this.refundSend(address);
+        this.refundSend(address, at);
         return refused('global', (day + 1) * DAY_MS - now);
       }
       store.put(key, sent + 1);
       return { allowed: true, day };
     },
 
-    refundSend(address, day) {
+    refundSend(address, at, day) {
       const now = clock();
       const addressKey = `address:${address}`;
       const addressSends = log(store, addressKey, now);
-      if (addressSends.length) store.put(addressKey, addressSends.slice(0, -1));
+      const index = addressSends.lastIndexOf(at);
+      if (index >= 0) store.put(addressKey, addressSends.toSpliced(index, 1));
       if (day === undefined) return;
       const sent = Number(store.get(`sent:${day}`) ?? 0);
       if (sent > 0) store.put(`sent:${day}`, sent - 1);

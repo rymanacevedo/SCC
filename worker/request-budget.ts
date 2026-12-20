@@ -13,14 +13,16 @@ export class RequestBudget extends DurableObject {
     return this.ctx.storage.transactionSync(() => this.email.admitSend(sender));
   }
 
-  reserveDailySend(address: string, dailyLimit: number) {
+  reserveDailySend(address: string, at: number, dailyLimit: number) {
     return this.ctx.storage.transactionSync(() =>
-      this.email.reserveDailySend(address, dailyLimit),
+      this.email.reserveDailySend(address, at, dailyLimit),
     );
   }
 
-  refundSend(address: string, day?: number) {
-    this.ctx.storage.transactionSync(() => this.email.refundSend(address, day));
+  refundSend(address: string, at: number, day?: number) {
+    this.ctx.storage.transactionSync(() =>
+      this.email.refundSend(address, at, day),
+    );
   }
 
   admitVerifyAttempt(network: string) {
