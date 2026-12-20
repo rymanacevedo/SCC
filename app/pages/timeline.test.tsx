@@ -657,6 +657,23 @@ test('Sign out from the Resume timeline revokes the session, clears the browser 
   expect(page.navigations).toEqual(['/']);
 });
 
+test('Sign out with a Worker that does not answer drops the shown Resume versions at once and returns home', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  syncStorage.holdOwner(OWNER_TAG);
+  const page = await mount();
+  expect(page.preview()).not.toBeNull();
+  api.replies['/api/auth/sign-out'] = [() => new Promise<Response>(() => {})];
+
+  await page.click('Sign out');
+
+  expect(stored()).toEqual([]);
+  expect(page.navigations).toEqual(['/']);
+  expect(page.preview()).toBeNull();
+  expect(page.versions()).toEqual([]);
+  expect(page.view.container.textContent).not.toContain('Added Summary');
+});
+
 test('a 401 while a signed-in tab loads its Resume timeline wipes the tab and says the session ended', async () => {
   signedInAt('version-2', LATEST_RESUME);
   window.sessionStorage.setItem('scc:user:backup', '{"old":true}');

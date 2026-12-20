@@ -9,6 +9,7 @@ import {
   SESSION_ENDED,
   type SessionChannel,
   UNSAVED_QUERY_MS,
+  WORKER_REQUEST_TIMEOUT_MS,
 } from './owner-session.ts';
 import { createSyncRunner } from './sync-runner.ts';
 import { createSyncStorage, SYNC_KEY } from './sync-state.ts';
@@ -40,6 +41,15 @@ function browser() {
     const requests = { signOut: 0, deleteTimeline: 0, keepAlive: 0 };
     let signedOutAs: (string | undefined)[] = [];
     const replies = { deleteTimeline: true };
+    let stalled = false;
+    let abandoned: string[] = [];
+    const stall = (name: string, signal?: AbortSignal) =>
+      new Promise<never>((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          abandoned = [...abandoned, name];
+          reject(signal.reason);
+        });
+      });
     let saves: ((result: unknown) => void)[] = [];
     let navigations: string[] = [];
     let ended: ((code?: string, sentAt?: number) => void)[] = [];
@@ -69,12 +79,14 @@ function browser() {
       user: storage,
       edits,
       api: {
-        signOut: async (owner) => {
+        signOut: async (owner, signal) => {
           requests.signOut += 1;
           signedOutAs = [...signedOutAs, owner];
+          if (stalled) await stall('signOut', signal);
         },
-        deleteTimeline: async () => {
+        deleteTimeline: async (signal) => {
           requests.deleteTimeline += 1;
+          if (stalled) await stall('deleteTimeline', signal);
           return { ok: await replies.deleteTimeline };
         },
         keepAlive: async () => {
@@ -135,6 +147,12 @@ function browser() {
       },
       get signedOutAs() {
         return signedOutAs;
+      },
+      get abandoned() {
+        return abandoned;
+      },
+      stallWorker() {
+        stalled = true;
       },
       work() {
         for (const section of ['info', 'experience'] as const)
@@ -198,6 +216,42 @@ function signedInTab(shared = browser()) {
 }
 
 const ALL = [STORAGE_KEY, BACKUP_KEY, SYNC_KEY];
+
+test('Sign out clears the tab and returns home before the Worker answers, then gives up on a Worker that never answers', async () => {
+  const { shared, tab } = signedInTab();
+  tab.stallWorker();
+  let returned = false;
+  void tab.session.signOut().then(() => {
+    returned = true;
+  });
+  await settle();
+
+  expect(returned).toBe(true);
+  expect(tab.keys()).toEqual([]);
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.signedOutAs).toEqual([OWNER]);
+  expect(tab.abandoned).toEqual([]);
+
+  await shared.advance(WORKER_REQUEST_TIMEOUT_MS);
+  expect(tab.abandoned).toEqual(['signOut']);
+});
+
+test('Delete all saved data gives up on a Worker that never answers and keeps the tab as it was', async () => {
+  const { shared, tab } = signedInTab();
+  tab.stallWorker();
+  let deleted: boolean | undefined;
+  void tab.session.deleteAll().then((answer) => {
+    deleted = answer;
+  });
+  await shared.advance(WORKER_REQUEST_TIMEOUT_MS - 1);
+  expect(deleted).toBeUndefined();
+  await shared.advance(1);
+  expect(tab.abandoned).toEqual(['deleteTimeline']);
+  expect(deleted).toBe(false);
+  expect(tab.keys()).toEqual(ALL);
+  expect(tab.navigations).toEqual([]);
+});
 
 test('Sign out revokes the session, clears every signed-in tab of the browser and returns home', async () => {
   const { shared, tab } = signedInTab();

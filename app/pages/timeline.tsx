@@ -251,9 +251,25 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     else await render();
   }
 
+  function forget() {
+    resumes.clear();
+    versions = [];
+    selectedId = undefined;
+    deletion = undefined;
+    confirming = false;
+    state = 'signed-out';
+    void render();
+  }
+
   handle.queueTask(() => {
     let previous = syncRunner.status();
     void load();
+    handle.signal.addEventListener(
+      'abort',
+      ownerSession.subscribe(() => {
+        if (!handle.signal.aborted && !syncStorage.signedIn()) forget();
+      }),
+    );
     handle.signal.addEventListener(
       'abort',
       syncRunner.subscribe(() => {

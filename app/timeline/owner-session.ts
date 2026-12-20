@@ -30,6 +30,7 @@ export const SESSION_CHANNEL = 'scc:session';
 export const ACTIVITY_RECORD_MS = 15_000;
 export const KEEP_ALIVE_MS = 60_000;
 export const UNSAVED_QUERY_MS = 500;
+export const WORKER_REQUEST_TIMEOUT_MS = 10_000;
 
 export type UnsavedElsewhere = 'none' | 'unsaved' | 'unknown';
 export const UNSAVED_ELSEWHERE: Record<
@@ -75,8 +76,11 @@ export interface OwnerSessionOptions {
   user?: Pick<UserStorage, 'read' | 'clear'>;
   edits?: Pick<FormEdits, 'unsent' | 'forget'>;
   api?: {
-    signOut: (owner: string | undefined) => Promise<unknown>;
-    deleteTimeline: () => Promise<{ ok: boolean }>;
+    signOut: (
+      owner: string | undefined,
+      signal?: AbortSignal,
+    ) => Promise<unknown>;
+    deleteTimeline: (signal?: AbortSignal) => Promise<{ ok: boolean }>;
     keepAlive: () => Promise<unknown>;
   };
   sessionEnded?: (listener: SessionEndedListener) => Cancel;
@@ -164,6 +168,22 @@ export function createOwnerSession({
       refresh.start();
     } else runner.refresh();
     announce();
+  }
+
+  async function bounded<T>(request: (signal: AbortSignal) => Promise<T>) {
+    const timeout = new AbortController();
+    const cancel = schedule(() => timeout.abort(), WORKER_REQUEST_TIMEOUT_MS);
+    try {
+      return await request(timeout.signal);
+    } finally {
+      cancel();
+    }
+  }
+
+  async function revoke(owner: string | undefined) {
+    try {
+      await bounded((signal) => api.signOut(owner, signal));
+    } catch {}
   }
 
   async function leave(message?: string, go: Navigate = navigate) {
@@ -367,10 +387,7 @@ export function createOwnerSession({
       const shared = peers.size > 0;
       depart();
       sync.clear();
-      if (shared) return;
-      try {
-        await api.signOut(owner);
-      } catch {}
+      if (!shared) await revoke(owner);
     },
     unsavedInBrowser(): Promise<UnsavedInBrowser> {
       const here = unsaved();
@@ -405,16 +422,16 @@ export function createOwnerSession({
       notice = undefined;
       const owner = sync.owner();
       wipe();
-      try {
-        await api.signOut(owner);
-      } catch {}
+      void revoke(owner);
       try {
         await go(HOME_PAGE);
       } catch {}
     },
     async deleteAll(go?: Navigate) {
       const sentUnder = generation();
-      const result = await api.deleteTimeline();
+      const result = await bounded((signal) =>
+        api.deleteTimeline(signal),
+      ).catch(() => ({ ok: false }));
       if (!result.ok) return false;
       if (generation() !== sentUnder) return true;
       tell({ type: 'signed-out' });
