@@ -31,6 +31,9 @@ const suppressingEventSchema = z.union([
 ]);
 
 const acknowledged = () => Response.json({ ok: true });
+const ANGLE_ADDRESS = /<([^<>]*)>\s*$/;
+const bareAddress = (recipient: string) =>
+  recipient.match(ANGLE_ADDRESS)?.[1] ?? recipient;
 
 function suppression(
   body: string,
@@ -87,10 +90,12 @@ export function createResendWebhook(env: object) {
 
     const namespace = suppressions();
     const keys = new Set<string>();
+    let unparsable = 0;
     for (const recipient of report.to) {
-      const email = signInEmailSchema.safeParse(recipient);
+      const email = signInEmailSchema.safeParse(bareAddress(recipient));
       if (email.success)
         keys.add(await emailHash(emailHashPepper, 'suppression', email.data));
+      else unparsable += 1;
     }
     await Promise.all(
       [...keys].map((key) => namespace.getByName(key).suppress(report.reason)),
@@ -101,6 +106,7 @@ export function createResendWebhook(env: object) {
       category: 'email_suppressed',
       reason: report.reason,
       recipients: keys.size,
+      ...(unparsable ? { unparsable } : {}),
     });
     return acknowledged();
   };

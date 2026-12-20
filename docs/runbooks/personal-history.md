@@ -43,7 +43,7 @@ Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-000
 - In Resend, add a webhook for `https://<app host>/api/webhooks/resend` subscribed to `email.bounced` and `email.complained` only, then copy its signing secret into `RESEND_WEBHOOK_SECRET`.
 - The route skips the geo-restriction in the Worker. If a Cloudflare WAF or zone rule blocks by country or bot score, exempt this path, or Resend's deliveries never arrive.
 - Rotating the signing secret in Resend means setting the new value at once; deliveries signed with the old one are refused `401` and Resend retries them.
-- In Workers Logs: `email_suppressed` (with `reason` and a recipient count) marks a recorded event, `webhook_unsigned` a refused delivery, `email_suppressed_refused` a code request for a suppressed address. None carries an address.
+- In Workers Logs: `email_suppressed` (with `reason`, a recipient count and, when some recipient could not be read as an address, an `unparsable` count) marks a recorded event, `webhook_unsigned` a refused delivery, `email_suppressed_refused` a code request for a suppressed address. None carries an address.
 - A suppression is permanent and keyed by a hash, so it cannot be looked up or lifted by address from the dashboard. Lifting one means computing `HMAC-SHA256(EMAIL_HASH_PEPPER, "suppression:<canonical email>")` and deleting that `EmailSuppression` object's storage by hand.
 
 ## Deviations from the spec

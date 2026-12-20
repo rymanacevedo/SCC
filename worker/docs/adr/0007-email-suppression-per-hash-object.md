@@ -14,7 +14,7 @@ A Verification code sent to an address that permanently bounces, or whose owner 
 
 **2. `POST /api/webhooks/resend` is admitted by its signature alone.** Resend calls from its own servers, so the route has no Same-origin guard and no geo-restriction. It reads the raw body under a 64 KiB Body limit, then verifies the Svix signature (`worker/lib/svix.ts`): `HMAC-SHA256` of `<svix-id>.<svix-timestamp>.<body>` under the base64 key in `RESEND_WEBHOOK_SECRET`, matched against any `v1` entry of `svix-signature`, with the timestamp within five minutes of now. Anything else is `401` before the body is parsed. Message ids are not remembered: a replay inside the window can only repeat a write that changes nothing.
 
-**3. Only permanent bounces and complaints suppress.** `email.bounced` with `data.bounce.type` of `Permanent`, and `email.complained`, suppress every address in `data.to` (at most 50, canonicalized like a Sign-in email). A transient or undetermined bounce, any other event and any shape the Worker does not read are answered `200` so Resend stops redelivering them. A failed write, a missing binding or missing configuration is `500`, so Resend redelivers until it is recorded.
+**3. Only permanent bounces and complaints suppress.** `email.bounced` with `data.bounce.type` of `Permanent`, and `email.complained`, suppress every address in `data.to` (at most 50, canonicalized like a Sign-in email; a `Name <address>` entry is read as its bare address). A transient or undetermined bounce, any other event and any shape the Worker does not read are answered `200` so Resend stops redelivering them. A failed write, a missing binding or missing configuration is `500`, so Resend redelivers until it is recorded.
 
 **4. The webhook knows nothing of Resume timelines.** It reads and deletes none. A suppressed owner's saved history stays until it expires on its own; they can no longer sign in with that address.
 
@@ -24,7 +24,7 @@ A Verification code sent to an address that permanently bounces, or whose owner 
 
 ## Consequences
 
-- No raw address is stored or logged by the webhook; logs carry a reason and a recipient count.
+- No raw address is stored or logged by the webhook; logs carry a reason, a recipient count and, when some entry in `data.to` is still not an email address, an `unparsable` count.
 - A suppression cannot be listed or lifted by address without the pepper (see `docs/runbooks/personal-history.md`).
 - Every code request touches one more Durable Object. An address that was never suppressed has an object with no storage.
 - A `suppression`-key probe through `request-code` reveals that an address bounced or complained to anyone who passes Turnstile; it is rate limited per network and reveals nothing about saved history.

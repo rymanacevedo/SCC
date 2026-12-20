@@ -442,3 +442,29 @@ test('an event with more recipients than one email can have suppresses no one', 
   expect(response.status).toBe(200);
   expect(suppressions.names()).toEqual([]);
 });
+
+test('a recipient with a display name is suppressed under its bare address, and an unparsable one is only counted', async () => {
+  const response = await deliver(
+    bounced([
+      'Ada Lovelace <Ada@Example.com>',
+      '"Grace" <grace@example.com>',
+      'not an address',
+    ]),
+  );
+
+  expect(response.status).toBe(200);
+  expect(suppressions.names().sort()).toEqual(
+    [await suppressionKey(EMAIL), await suppressionKey(OTHER_EMAIL)].sort(),
+  );
+  const logs = logged.flatMap((spy) => spy.mock.calls).flat();
+  expect(logs).toContainEqual(
+    expect.objectContaining({
+      category: 'email_suppressed',
+      recipients: 2,
+      unparsable: 1,
+    }),
+  );
+  const kept = everythingKept().toLowerCase();
+  expect(kept).not.toContain('example.com');
+  expect(kept).not.toContain('not an address');
+});
