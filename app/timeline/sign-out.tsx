@@ -7,8 +7,6 @@ export interface SignOutProps {
   navigate?: (path: string) => Promise<void>;
 }
 
-// Sign out for a shared computer: it clears this browser and returns home.
-// With changes the Worker has not confirmed, it asks before discarding them.
 export function SignOut(handle: Handle<SignOutProps>) {
   let asking = false;
   let pending = false;

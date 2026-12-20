@@ -74,7 +74,6 @@ beforeEach(() => {
       return Response.json({
         success: token !== 'invalid',
         hostname: token === 'wrong-host' ? 'other.example' : 'scc.example',
-        // A token earned for Suggestions carries their action.
         action: token === 'suggestions-token' ? 'suggestions' : 'email-code',
       });
     }
@@ -187,18 +186,14 @@ test('a code request fails closed when Turnstile is not configured', async () =>
 });
 
 test('checks run in order: email, then Turnstile, then limits, then the daily cap and the send', async () => {
-  // An invalid email is refused before Turnstile is asked.
   const invalid = await requestCode({ email: 'ada at example', token: '' });
   expect(invalid.status).toBe(400);
   expect(upstream).toEqual([]);
 
-  // A missing token is refused before any limit is consulted, even one that
-  // is already exhausted.
   expect((await requestCode()).status).toBe(200);
   expect((await requestCode({ token: '' })).status).toBe(401);
   expect((await refusal(await requestCode())).code).toBe('cooldown');
 
-  // A per-address refusal comes before the daily cap, and reserves none of it.
   const capped = api({ EMAIL_DAILY_LIMIT: '1' });
   expect((await refusal(await requestCode({ router: capped }))).code).toBe(
     'cooldown',
@@ -230,7 +225,6 @@ test('one Sign-in email waits 60 seconds between codes, and cancelling does not 
     retryAfter: '42',
   });
 
-  // The wait is per Sign-in email, whatever its letter case, not per network.
   expect(
     (await refusal(await requestCode({ email: ' ADA@Example.com ' }))).code,
   ).toBe('cooldown');
@@ -246,7 +240,6 @@ test('one Sign-in email gets five codes an hour', async () => {
     expect((await requestCode({ ip: `198.51.100.${sends}` })).status).toBe(200);
     now += MINUTE_MS;
   }
-  // 5 minutes in: the first send leaves the hour in 55 minutes.
   const response = await requestCode({ ip: '198.51.100.9' });
   expect(await refusal(response)).toMatchObject({
     status: 429,
@@ -264,7 +257,6 @@ test('one Sign-in email gets ten codes in 24 hours', async () => {
     expect((await requestCode()).status).toBe(200);
     now += 61 * MINUTE_MS;
   }
-  // 610 minutes in: the first send leaves the 24 hours in 830 minutes.
   expect(await refusal(await requestCode())).toMatchObject({
     status: 429,
     code: 'address-limit',
@@ -295,7 +287,6 @@ test('one network sends sixty codes an hour', async () => {
     expect((await requestCode({ email: address(sends) })).status).toBe(200);
     now += 10 * SECOND_MS;
   }
-  // 10 minutes in: the first send leaves the hour in 50 minutes.
   expect(
     await refusal(await requestCode({ email: address(60) })),
   ).toMatchObject({ status: 429, code: 'busy', retryAfter: String(50 * 60) });
@@ -308,7 +299,6 @@ test('one network submits thirty Verification codes in 15 minutes', async () => 
     expect((await verifyCode()).status).toBe(410);
     now += 10 * SECOND_MS;
   }
-  // 5 minutes in: the first attempt leaves the window in 10 minutes.
   expect(await refusal(await verifyCode())).toMatchObject({
     status: 429,
     code: 'busy',
@@ -327,7 +317,6 @@ test('a refused Verification code submission is not checked against the code', a
   if (!code) throw new Error('No Verification code in the email');
   const right = `${code[1]}${code[2]}`;
   expect((await verifyCode(IP, challengeId, right)).status).toBe(429);
-  // The refused submission cost none of the code's five attempts.
   expect((await verifyCode('203.0.113.7', challengeId, right)).status).toBe(
     200,
   );
@@ -346,14 +335,12 @@ test('the global daily cap stops sends without revealing the quota, and costs th
   expect(response).toMatchObject({
     status: 429,
     code: 'busy',
-    // 13:00 UTC: the day's budget returns at midnight.
     retryAfter: String(11 * 60 * 60),
   });
   expect(response.text).not.toMatch(/\b2\b|limit|quota|daily/i);
   expect(emails).toHaveLength(2);
   expect(timelines.names()).toHaveLength(2);
 
-  // Refused by the cap, the email has no cooldown to wait out once it lifts.
   expect((await requestCode({ ip: '203.0.113.7' })).status).toBe(200);
 
   now += 11 * HOUR_MS;
@@ -397,7 +384,6 @@ test.each([
     const capped = api({ EMAIL_DAILY_LIMIT: '1' });
     resendReplies = [...replies];
     expect((await requestCode({ router: capped })).status).toBe(status);
-    // No cooldown, and the day's single unit is still there to spend.
     expect((await requestCode({ router: capped })).status).toBe(200);
     expect(
       (await refusal(await requestCode({ email: address(1), router: capped })))

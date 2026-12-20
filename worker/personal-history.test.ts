@@ -44,8 +44,6 @@ const RESUME = {
   summary: { summary: 'Analyst who documents every engine she studies.' },
 };
 
-// Turnstile and RequestBudget have their own Contract tests (email-abuse):
-// here every request carries a token that verifies and no limit applies.
 const contractRequest: typeof bareRequest = (path, body, init) =>
   bareRequest(path, body, {
     ...init,
@@ -671,8 +669,6 @@ test('two devices never overwrite each other: a stale save and a stale override 
     latest: fromPhone,
   });
 
-  // The phone saves again while the laptop's owner reads the prompt, so the
-  // override is checked against a Latest that is no longer the one reviewed.
   const again = await saved(phone.cookie, {
     saveId: 'p-2',
     baseVersionId: fromPhone.id,
@@ -705,7 +701,6 @@ test('two devices never overwrite each other: a stale save and a stale override 
     again.id,
     kept.id,
   ]);
-  // Nothing was merged: the override is the laptop's Resume alone.
   const snapshot = (await (
     await read(laptop.cookie, timelineVersionPath(kept.id))
   ).json()) as { resume: Record<string, unknown> };
@@ -1431,7 +1426,6 @@ test('deleting Latest needs its id as the base and promotes the version before i
   expect(await listed(cookie)).toEqual([first.id, second.id]);
   expect((await signIn()).body).toEqual({ latest: second });
 
-  // A late copy of the deleted version's save cannot bring it back.
   const lateCopy = await save(cookie, {
     saveId: 'save-3',
     baseVersionId: second.id,
@@ -1553,7 +1547,6 @@ test('Sign out revokes this browser session and leaves other devices signed in',
   expect((await read(here.cookie, TIMELINE_PATH)).status).toBe(401);
   expect(await listed(elsewhere.cookie)).toEqual([first.id]);
 
-  // Signing out is always answered the same way, signed in or not.
   for (const cookie of [here.cookie, undefined]) {
     const again = await signOut(cookie);
     expect(again.status).toBe(200);
@@ -1609,7 +1602,6 @@ test('a background save retry commits its version without keeping the session ac
     (await backgroundSave(cookie, { saveId: 'save-1', resume: RESUME })).status,
   ).toBe(401);
 
-  // The save still counts as activity on the Resume timeline itself.
   now = START + 70 * MINUTE_MS + 180 * DAY_MS - 1;
   expect((await signIn()).body).not.toEqual({ latest: null });
 });
@@ -1624,7 +1616,6 @@ test('the alarm follows the earliest of the challenge, session and timeline expi
   await requestCode();
   expect(timelines.alarmAt(name)).toBe(START + 25 * MINUTE_MS);
 
-  // The challenge ends without taking the owner's timeline with it.
   now = START + 25 * MINUTE_MS;
   await timelines.runAlarm(name);
   expect(Object.keys(timelines.stored(name))).not.toContain('challenge');

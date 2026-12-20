@@ -42,7 +42,6 @@ export const timelineEnvironmentSchema = z.object({
     .optional(),
 });
 
-// What the Resend webhook needs: it sends nothing, so it has no API key.
 export const webhookEnvironmentSchema = z.object({
   EMAIL_HASH_PEPPER: timelineEnvironmentSchema.shape.EMAIL_HASH_PEPPER,
   RESEND_WEBHOOK_SECRET: z.string().regex(SVIX_SECRET_PATTERN),

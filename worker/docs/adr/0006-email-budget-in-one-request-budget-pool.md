@@ -34,3 +34,5 @@ A daily sweep deletes keys with nothing in the last 24 hours.
 - Every code request from a cold tab costs one refused round trip before the widget renders. That is the price of zero `Third-party script bytes` on first load and of keeping the site key out of the bundle.
 - The `email-code` instance is a single point of contention. At the volumes the global cap allows this is negligible; a much larger cap would be the time to shard the per-network counters.
 - The global cap resets at midnight UTC while the other windows slide.
+- The per-network windows are sized for a library or workshop behind one public address.
+- An address over its hourly or 24-hour limit is refused `address-limit` ahead of `cooldown`, so it never counts down to another refusal.

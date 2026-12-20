@@ -12,9 +12,6 @@ export interface ContinueResumeProps {
   navigate?: (path: string) => Promise<void>;
 }
 
-// The returning owner's door on the homepage: a Sign-in email, then the same
-// Verification code popup as Save my progress. Whether the email owns a Resume
-// timeline is only shown once its code is verified.
 export function ContinueResume(handle: Handle<ContinueResumeProps>) {
   let pending = false;
   let emailError = '';

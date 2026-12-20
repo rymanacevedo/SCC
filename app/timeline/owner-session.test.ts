@@ -14,7 +14,6 @@ const MINUTE_MS = 60_000;
 const START = Date.UTC(2026, 11, 20, 12);
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
-// One browser: a shared clock and a channel that reaches every other tab.
 function browser() {
   const clock = { now: START };
   let timers: { run: () => void; at: number }[] = [];
@@ -115,7 +114,6 @@ function browser() {
       get saves() {
         return saves;
       },
-      // Local work: a User, a Draft and a backup of an unreadable envelope.
       work() {
         for (const section of ['info', 'experience'] as const)
           storage.write(section, summaryUser[section]!);
@@ -142,7 +140,6 @@ function browser() {
   return {
     clock,
     tab,
-    // Moves the clock, running each timer as its time comes.
     async advance(ms: number) {
       const until = clock.now + ms;
       for (;;) {
@@ -157,7 +154,6 @@ function browser() {
       clock.now = until;
       await settle();
     },
-    // The computer slept: time passes and no timer runs.
     sleep(ms: number) {
       clock.now += ms;
     },
@@ -283,7 +279,6 @@ test('an idle tab warns at 78 minutes and signs out at 80', async () => {
   expect(tab.navigations).toEqual(['/']);
   expect(tab.session.warning()).toBe(false);
   expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
-  // The Worker ends an idle session itself; other devices are not touched.
   expect(tab.requests.signOut).toBe(0);
 });
 

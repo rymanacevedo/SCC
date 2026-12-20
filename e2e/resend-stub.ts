@@ -1,7 +1,3 @@
-// The Resend half of the Flow test's loopback stub. `POST /emails` answers as
-// Resend's send endpoint does and keeps each email in memory; `GET /emails`
-// hands a Flow test the ones sent to an address. Nothing leaves the machine.
-
 export interface CapturedEmail {
   from: string;
   to: string[];
@@ -49,8 +45,6 @@ export function createResendStub() {
   }
 
   return {
-    // Answers the Resend routes; `undefined` leaves the request to the rest of
-    // the stub server.
     handle(request: Request, url: URL) {
       if (url.pathname !== '/emails') return undefined;
       if (request.method === 'POST') return capture(request);

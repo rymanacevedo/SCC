@@ -10,8 +10,6 @@ export const jsonReply =
   () =>
     Response.json(body, { status });
 
-// Replaces `fetch` with queued replies per path and records every request, so
-// a Component test fails on any request it did not expect.
 export function stubApi() {
   const original = globalThis.fetch;
   let calls: ApiCall[] = [];
@@ -47,7 +45,6 @@ type View = {
   act(run: () => void | Promise<void>): Promise<void> | void;
 };
 
-// The clicks and submits a Component test makes, each settled before it returns.
 export function interactions(view: View) {
   const settle = () => new Promise((done) => setTimeout(done, 0));
   const button = (label: string) =>
@@ -88,7 +85,6 @@ export function interactions(view: View) {
   };
 }
 
-// happy-dom has no modal dialogs; opening and closing is all a test observes.
 export function modal(dialog: HTMLDialogElement) {
   dialog.showModal = () => dialog.setAttribute('open', '');
   dialog.close = () => dialog.removeAttribute('open');
@@ -102,8 +98,6 @@ type WidgetOptions = {
   'error-callback': () => void;
 };
 
-// Stands in for the Turnstile script's `window.turnstile`. Each render records
-// where the widget went and answers with `outcome`: a token, or a failed check.
 export function stubTurnstile(outcome: 'proof' | 'error' = 'proof') {
   const browser = window as Window & { turnstile?: unknown };
   let renders: { parent: Element | null; sitekey: string; action: string }[] =
@@ -139,7 +133,6 @@ export function stubTurnstile(outcome: 'proof' | 'error' = 'proof') {
   };
 }
 
-// A clock a Component test moves by hand, firing the intervals it passes.
 export function manualClock(start = Date.UTC(2026, 11, 20, 12)) {
   let now = start;
   let timers: { every: number; next: number; run: () => void }[] = [];

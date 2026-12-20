@@ -105,7 +105,6 @@ function setup({
     delays: () => timers.map(({ delayMs }) => delayMs),
     retryDelay: () =>
       timers.find(({ delayMs }) => delayMs !== TIMEOUT_MS)?.delayMs,
-    // Runs the pending timer with this delay, as the clock reaching it would.
     async fire(delayMs: number) {
       const timer = timers.find((candidate) => candidate.delayMs === delayMs);
       if (!timer) throw new Error(`No ${delayMs}ms timer`);
@@ -120,7 +119,6 @@ function setup({
       timer.run();
       await settle();
     },
-    // An owner whose stored User is already confirmed as `version-1`.
     signedIn(user: User = summaryUser) {
       for (const section of Object.keys(user) as (keyof User)[])
         storage.write(section, user[section]!);

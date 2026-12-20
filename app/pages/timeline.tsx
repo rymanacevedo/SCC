@@ -31,8 +31,6 @@ const TIMELINE_CHANGED =
 const DELETE_ALL_WARNING =
   'This permanently deletes your Resume timeline, every saved version and your sign-in email, signs you out on every device, and clears your resume from this browser. It cannot be undone.';
 
-// What the owner is being asked to confirm: deleting one Resume version, or
-// all saved data (`only` when they got there from their only version).
 type Deletion =
   | { kind: 'version'; version: ResumeVersion }
   | { kind: 'all'; only: boolean };
@@ -41,13 +39,8 @@ export interface TimelinePageProps {
   navigate?: (path: string) => Promise<void>;
 }
 
-// The owner's Resume timeline: dated Resume versions on the left, a read-only
-// Preview of the selected one on the right. Viewing changes nothing; the local
-// User changes only on Continue editing latest and when Latest is deleted,
-// and everything goes on Delete all saved data.
 export function TimelinePage(handle: Handle<TimelinePageProps>) {
   let state: 'loading' | 'ready' | 'signed-out' | 'failed' = 'loading';
-  // Newest first, so Latest leads the list.
   let versions: ResumeVersion[] = [];
   let selectedId: string | undefined;
   let selectedFailed = false;
@@ -126,8 +119,6 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
       return;
     }
     syncStorage.markSaved(latest.id, resume);
-    // A save still in flight for the replaced work is followed by one for
-    // this Resume, so the tab ends on what it shows.
     syncRunner.trigger();
     await go();
   }
@@ -150,9 +141,6 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     await render();
   }
 
-  // Editing stays anchored to Latest, so a signed-in tab follows the version
-  // that was promoted. If it cannot be loaded the tab keeps its copy, and its
-  // next save is a conflict the owner resolves.
   async function followPromoted(promoted: ResumeVersion) {
     if (!syncStorage.signedIn()) return;
     const resume = await resumeOf(promoted.id);
@@ -170,7 +158,6 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     if (handle.signal.aborted) return;
     pending = false;
     if (!deleted.ok) {
-      // The list this tab shows is out of date: show the current one.
       if ([404, 409, 412].includes(deleted.status ?? 0)) {
         deletion = undefined;
         await load();
@@ -188,8 +175,6 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     else await render();
   }
 
-  // A tab whose save was refused came here to look before choosing. Once it
-  // has chosen, the list is read again, because Latest has changed.
   handle.queueTask(() => {
     let choosing = syncRunner.status() === 'conflict';
     void load();

@@ -13,11 +13,9 @@ import { apiError } from './lib/response.ts';
 import { verifySvixSignature } from './lib/svix.ts';
 
 export const RESEND_WEBHOOK_BODY_LIMIT = 64 * 1024;
-// Resend accepts at most 50 recipients on one email.
 const MAX_RECIPIENTS = 50;
 
 const recipients = z.array(z.string()).min(1).max(MAX_RECIPIENTS);
-// Only what decides a suppression is read; the rest of the event is dropped.
 const suppressingEventSchema = z.union([
   z.object({
     type: z.literal('email.bounced'),
@@ -51,12 +49,8 @@ function suppression(
   };
 }
 
-// Resend reports a permanent bounce or a spam complaint; SCC stops sending
-// Verification codes to that address. It reads no Resume timeline and
-// deletes nothing.
 export function createResendWebhook(env: object) {
   const config = lazy(() => validateWebhookEnvironment(env));
-  // Fails closed: an event that cannot be recorded is not acknowledged.
   function suppressions() {
     const namespace: EmailSuppressionNamespace | undefined = (
       env as Partial<Env>
@@ -88,8 +82,6 @@ export function createResendWebhook(env: object) {
       return apiError(401, 'Invalid webhook signature');
     }
 
-    // A soft bounce, another event type or a shape SCC does not read: a
-    // redelivery would change nothing, so Resend is told it arrived.
     const report = suppression(body.text);
     if (!report) return acknowledged();
 

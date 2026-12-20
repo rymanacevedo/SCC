@@ -39,5 +39,12 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 - The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.
 - A verified owner with no Resume version still holds a record until its retention period ends.
 - A code typed into a tab other than the one that asked for it cannot verify, because that tab has no challenge id.
+- A canonical email is trimmed and lower-cased only; `+` subaddresses and dots still name different owners.
+- The app enforces the idle deadline too, so a shared computer is wiped even offline; a deadline already past at load or after the computer slept signs out at once.
+- Every Owner session ending (Sign out, Delete all saved data, idle, `401`) clears the local User, Drafts, backup and sync metadata, and only `app/timeline/owner-session.ts` clears them. Sign out clears local data before telling the Worker; Delete all saved data changes nothing locally until the Worker confirms.
+- A tab keeps at most one save in flight (`app/timeline/sync-runner.ts`). Unchanged content keeps its save id; changed content takes a new one and names the unconfirmed save as `previousSaveId`.
+- After a `412` neither copy changes until the owner chooses, and copies are never merged. Keeping the local copy saves against the Latest they reviewed, so a newer Latest is another conflict.
+- A clean tab takes a newer Latest on navigation or focus through background reads, and checks it is still clean when the answer arrives, so nothing typed, drafted or submitted meanwhile is replaced.
+- A tab that keeps its own copy after verifying stays anonymous and ends the session its code opened.
 
 Decided in https://github.com/rymanacevedo/SCC/issues/361.

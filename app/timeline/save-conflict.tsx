@@ -14,16 +14,10 @@ const LOAD_FAILED =
   "We couldn't load the newer version right now. Please try again.";
 
 export interface SaveConflictProps {
-  // Shows the page again once the local User has been replaced.
   reload?: () => Promise<void> | void;
-  // Leaves out the link to the Resume timeline, for the timeline itself.
   onTimeline?: boolean;
 }
 
-// The owner's choice after a save was refused because another tab or device
-// saved first. Neither copy changes until they choose, and the two are never
-// merged: the local copy becomes Latest on top of the version shown here, or
-// that version replaces the local copy.
 export function SaveConflict(handle: Handle<SaveConflictProps>) {
   let confirming = false;
   let pending = false;

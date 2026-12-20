@@ -17,8 +17,6 @@ import { type SyncStorage, syncStorage } from './sync-state.ts';
 export const SESSION_ENDED = 'Your session ended. Sign in again to continue.';
 export const HOME_PAGE = '/';
 export const SESSION_CHANNEL = 'scc:session';
-// How often the owner's activity is written down and told to other tabs, and
-// how often it is told to the Worker so its idle expiry keeps step.
 export const ACTIVITY_RECORD_MS = 15_000;
 export const KEEP_ALIVE_MS = 60_000;
 
@@ -54,10 +52,6 @@ export interface OwnerSessionOptions {
   navigate?: Navigate;
 }
 
-// The signed-in state of this tab and how it ends: Sign out, Delete all saved
-// data, 80 minutes without the owner doing anything, or the Worker answering
-// 401. Every ending cancels saving, removes the User, its Drafts, the backup
-// and the sync metadata, and returns home; nothing else in the app clears them.
 export function createOwnerSession({
   sync = syncStorage,
   runner = syncRunner,
@@ -93,9 +87,7 @@ export function createOwnerSession({
   function tell(message: Message) {
     try {
       link?.postMessage(message);
-    } catch {
-      // Another tab that cannot be told still ends on its own deadline or 401.
-    }
+    } catch {}
   }
 
   function disarm() {
@@ -106,13 +98,10 @@ export function createOwnerSession({
   function wipe() {
     disarm();
     warning = false;
-    // Stopping drops the save and the refresh check in flight, so a late
-    // reply writes nothing back.
     runner.stop();
     refresh.stop();
     user.clear();
     sync.clear();
-    // In the running app both listen again, for the next sign-in.
     if (stopListening) {
       runner.start();
       refresh.start();
@@ -125,16 +114,11 @@ export function createOwnerSession({
     wipe();
     try {
       await go(HOME_PAGE);
-    } catch {
-      // The data is already gone; a failed navigation leaves an empty page.
-    }
+    } catch {}
   }
 
   const idleDeadline = () => sync.idleDeadline() ?? 0;
 
-  // Sets the one timer for whichever comes next, the warning or the sign-out,
-  // and signs out at once when the deadline has already passed: a timer that
-  // fires late after the computer slept lands here too.
   function arm() {
     disarm();
     if (!sync.signedIn()) return;
@@ -153,8 +137,6 @@ export function createOwnerSession({
     }
   }
 
-  // The owner did something in this tab. A background save or refresh never
-  // comes through here.
   function active(force = false) {
     if (!sync.signedIn()) return;
     const at = now();
@@ -197,8 +179,6 @@ export function createOwnerSession({
   }
 
   return {
-    // Called once when the app loads, before anything stored is rendered.
-    // Answers whether the tab had sat past its deadline and was wiped.
     start() {
       stopListening?.();
       const events = target();
@@ -239,21 +219,15 @@ export function createOwnerSession({
       warning = false;
       notice = undefined;
     },
-    // Signs out every tab of this browser; other devices stay signed in. The
-    // local data goes first, so it is gone even if the Worker cannot be told.
     async signOut(go?: Navigate) {
       if (sync.signedIn()) tell({ type: 'signed-out' });
       notice = undefined;
       wipe();
       try {
         await api.signOut();
-      } catch {
-        // The session then ends on the Worker's own idle expiry.
-      }
+      } catch {}
       await leave(undefined, go);
     },
-    // Hard-deletes the Resume timeline. Nothing local changes unless the
-    // Worker confirms; answers whether it did.
     async deleteAll(go?: Navigate) {
       const result = await api.deleteTimeline();
       if (!result.ok) return false;
@@ -267,7 +241,6 @@ export function createOwnerSession({
       const status = runner.status();
       return status !== 'saved' && status !== 'not-saved';
     },
-    // Why the tab was returned home, once.
     takeNotice() {
       const message = notice;
       notice = undefined;

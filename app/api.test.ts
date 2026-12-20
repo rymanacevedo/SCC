@@ -330,7 +330,6 @@ test('a Verification code request whose Turnstile script cannot load keeps the c
     undefined,
     () => slot,
   );
-  // happy-dom refuses to load script files, as a blocked network would.
   expect(await result).toEqual({ ok: false, error: 'server', status: 401 });
   expect(requests).toBe(1);
   expect(scripts()).toHaveLength(0);

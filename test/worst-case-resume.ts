@@ -1,7 +1,5 @@
 import type { User } from '../shared/schemas/user.ts';
 
-// The largest User the caps allow, written out from the spec's numbers rather
-// than from the limits module so tests can disagree with the code.
 export function worstCaseResume(character = 'x'): User {
   const text = (length: number) => character.repeat(length);
   return {
@@ -42,7 +40,6 @@ export function worstCaseResume(character = 'x'): User {
   };
 }
 
-// JSON may escape every UTF-16 code unit of a string value as six ASCII bytes.
 export function escapedJson(value: unknown): string {
   if (typeof value === 'string')
     return `"${Array.from(

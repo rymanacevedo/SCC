@@ -37,7 +37,6 @@ const ok = (body: unknown, init?: ResponseInit) =>
     headers: { ...NO_STORE, ...init?.headers },
   });
 
-// A refusal the app tells apart by `code`; its `error` text is never shown.
 const refuse = (
   status: number,
   code: (typeof AUTH_REFUSALS)[keyof typeof AUTH_REFUSALS],
@@ -82,14 +81,12 @@ export function createPersonalHistory(env: object) {
     if (!namespace) throw new Error('Missing Resume timeline binding');
     return namespace;
   }
-  // Fails closed: without the binding nothing is sent or verified.
   function emailBudget() {
     const namespace: EmailBudgetNamespace | undefined = (env as Partial<Env>)
       .REQUEST_BUDGET;
     if (!namespace) throw new Error('Missing request budget binding');
     return namespace.getByName(EMAIL_BUDGET_POOL);
   }
-  // Fails closed: without the binding no code is sent to anyone.
   function suppressions() {
     const namespace: EmailSuppressionNamespace | undefined = (
       env as Partial<Env>
@@ -97,8 +94,6 @@ export function createPersonalHistory(env: object) {
     if (!namespace) throw new Error('Missing Email suppression binding');
     return namespace;
   }
-  // A fresh Managed Turnstile token for every code. An outage refuses the
-  // request rather than letting unchecked email through.
   async function emailCheck(request: Request) {
     try {
       return (await verifyVisitor(env, request, EMAIL_CODE_ACTION))
@@ -145,8 +140,6 @@ export function createPersonalHistory(env: object) {
     );
   const signedOut = () =>
     ok({ ok: true }, { headers: { 'Set-Cookie': CLEAR_SESSION_COOKIE } });
-  // A clean tab checking for a newer Latest, or a save retried on a timer,
-  // says so, and the request does not count as the owner being active.
   const readOptions = (request: Request) => ({
     foreground: !new URL(request.url).searchParams.has('background'),
   });
@@ -171,9 +164,6 @@ export function createPersonalHistory(env: object) {
       });
       if (!admission.allowed) return limited(AUTH_PATHS.requestCode, admission);
 
-      // An address that bounced or complained gets no email, no challenge and
-      // no daily unit. Either way out, it gets its wait and its count back;
-      // only the network keeps its count.
       let suppressed: boolean;
       try {
         suppressed = await suppressions()
@@ -217,7 +207,6 @@ export function createPersonalHistory(env: object) {
       });
       if (sent.ok) return ok({ challengeId });
       await owner.discardChallenge(challengeId);
-      // The email never went out: only the network keeps its count.
       await budget.refundSend(address, reservation.day);
       // oxlint-disable-next-line no-console
       console.error({
@@ -325,8 +314,6 @@ export function createPersonalHistory(env: object) {
         : unauthorized();
     },
 
-    // Ends this browser's session only. The answer is the same whether or
-    // not there was one, and always drops the cookie.
     async signOut(_: object, request: Request) {
       const signedIn = sessionFor(request);
       if (signedIn) await signedIn.owner.signOut(signedIn.session);

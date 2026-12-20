@@ -21,15 +21,11 @@ export type SyncStatus =
   | 'full'
   | 'conflict';
 
-// The Latest a save was refused against (`null` when the Worker named none),
-// and whether that save was already the owner's choice to save over a conflict.
 export interface SaveConflict {
   latest: ResumeVersion | null;
   again: boolean;
 }
 
-// Why automatic retries stopped: sending the same save again cannot succeed
-// until the owner does something.
 type Pause = 'conflict' | 'full' | 'signed-out' | 'rejected';
 type SaveFailure = Extract<SaveVersionResult, { ok: false }>;
 type Cancel = () => void;
@@ -57,7 +53,6 @@ function pauseFor({ error, status }: SaveFailure): Pause | undefined {
     : undefined;
 }
 
-// `Retry-After` on a 429 or 503, as delay seconds or an HTTP date.
 function retryAfterMs({ status, retryAfter }: SaveFailure, now: number) {
   if ((status !== 429 && status !== 503) || retryAfter === undefined)
     return undefined;
@@ -70,10 +65,6 @@ function retryAfterMs({ status, retryAfter }: SaveFailure, now: number) {
     : undefined;
 }
 
-// The one place a signed-in tab uploads Resume versions from. Every reason to
-// save (a Builder submission, a retry timer, the browser coming back online,
-// the Retry button, a reload) asks this runner, and it keeps at most one save
-// in flight, sending whatever the User is when that save starts.
 export function createSyncRunner({
   sync = syncStorage,
   user: readUser = () => {
@@ -101,9 +92,6 @@ export function createSyncRunner({
   let conflict: SaveConflict | undefined;
   let overriding = false;
   let changedInFlight = false;
-  // Whether the owner asked for the next save (a submission, Retry). A save
-  // the runner starts on its own is a background one, which the Worker does
-  // not count as the owner being active.
   let ownerAsked = false;
   let guarded = false;
   let started = false;
@@ -214,8 +202,6 @@ export function createSyncRunner({
     });
   }
 
-  // A new reason to save. It joins the save in flight, or a wait the Worker
-  // asked for with `Retry-After`; otherwise it saves now.
   function trigger() {
     ownerAsked = true;
     join();
@@ -244,11 +230,7 @@ export function createSyncRunner({
     trigger,
     retry: trigger,
     refresh: announce,
-    // Set while a 412 has paused saving, until the owner chooses a copy.
     conflict: () => conflict,
-    // The owner's choice to keep the local copy: it is sent again, checked
-    // against the Latest they reviewed, so that version stays on the Resume
-    // timeline right before it. A Latest newer than that is a conflict again.
     saveOver(reviewed: ResumeVersion | null) {
       if (flight || paused !== 'conflict') return;
       sync.rebase(reviewed?.id);
@@ -261,8 +243,6 @@ export function createSyncRunner({
         listeners.delete(listener);
       };
     },
-    // Called once when the app loads: picks up edits a reload interrupted and
-    // listens for the browser coming back online.
     start() {
       if (!started) target().addEventListener('online', online);
       started = true;
@@ -289,7 +269,6 @@ export function createSyncRunner({
 export type SyncRunner = ReturnType<typeof createSyncRunner>;
 export const syncRunner = createSyncRunner();
 
-// User storage whose confirmed Resume writes also ask the runner to save.
 export function withSync(
   storage: UserStorage,
   runner: Pick<SyncRunner, 'trigger'>,

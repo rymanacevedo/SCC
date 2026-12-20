@@ -49,7 +49,6 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-// Another device saved `version-2` after this tab last saved `version-1`.
 function newerLatest(hold?: Promise<unknown>) {
   api.replies[TIMELINE] = [
     jsonReply({ versions: [version('version-1'), version('version-2')] }),
@@ -65,8 +64,6 @@ function newerLatest(hold?: Promise<unknown>) {
   ];
 }
 
-// A signed-in tab whose stored User is confirmed as `version-1`, showing a
-// Builder page with one form. Its check at start found nothing newer.
 async function setup() {
   const mock = createSessionStorageMock();
   const storage = createUserStorage(
@@ -102,7 +99,6 @@ async function setup() {
       };
     },
   });
-  // What the dock does with the event: show the page again.
   refresh.subscribe((event) => {
     if (event === 'updated') reloads += 1;
   });
@@ -125,7 +121,6 @@ async function setup() {
   const started = api.calls.length;
 
   return {
-    // Requests made since the tab started.
     calls: () => api.calls.slice(started),
     paths: () => api.paths().slice(started),
     storage,
@@ -143,7 +138,6 @@ async function setup() {
       navigation.dispatchEvent(new Event('navigatesuccess'));
       await settle();
     },
-    // The owner types into the Builder page's form without submitting it.
     type(text: string) {
       input.dispatchEvent(new Event('keydown', { bubbles: true }));
       input.value = text;

@@ -51,15 +51,12 @@ export async function waitPath(page: Page, path: string, timeout = 15000) {
     path,
   );
 }
-// Clicks like someone who can see the control: the sticky save dock covers
-// the foot of the viewport, so the control is scrolled clear of it first.
 export async function click(page: Page, selector: string) {
   const control = await page.waitForSelector(selector);
   if (!control) throw new Error(`Nothing to click at ${selector}`);
   await control.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await control.click();
 }
-// Clicks the enabled button or link with exactly this label.
 export async function clickLabel(page: Page, label: string) {
   const control = await page.waitForFunction(
     (label) =>
@@ -125,8 +122,6 @@ export async function waitStored(
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
-// The emails the loopback Resend stub captured for one address, once there
-// are at least `count` of them.
 export async function emailsTo(address: string, count: number) {
   const url = `${process.env.SCC_E2E_STUB}/emails?to=${encodeURIComponent(address)}`;
   const deadline = Date.now() + 60000;
@@ -138,7 +133,6 @@ export async function emailsTo(address: string, count: number) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
-// The session cookie as Chrome holds it; page script cannot read it.
 export async function sessionCookie(browser: Browser) {
   return (await browser.cookies()).find(
     (cookie) => cookie.name === '__Host-scc-session',

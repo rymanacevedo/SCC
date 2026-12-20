@@ -6,8 +6,6 @@ export const SYNC_KEY = 'scc:sync';
 
 export type SaveStatus = 'not-saved' | 'saved' | 'unsaved';
 
-// The save whose outcome is not known yet: its id, the unconfirmed save it
-// replaced, and the digest and revision of the content it carries.
 interface ActiveSave {
   id: string;
   previousId?: string;
@@ -20,7 +18,6 @@ interface SyncState {
   savedContent?: string;
   localRevision: number;
   save?: ActiveSave;
-  // When this tab signs itself out unless the owner does something first.
   idleDeadline?: number;
 }
 
@@ -117,7 +114,6 @@ export function createSyncStorage(
       });
     },
     idleDeadline: () => read()?.idleDeadline,
-    // The owner did something: the tab stays signed in until this time.
     keepActive(idleDeadline: number) {
       const state = read();
       return state ? write({ ...state, idleDeadline }) : false;
@@ -125,9 +121,7 @@ export function createSyncStorage(
     clear() {
       try {
         storage().removeItem(SYNC_KEY);
-      } catch {
-        // Storage that cannot be reached holds nothing to remove.
-      }
+      } catch {}
     },
     status(user: User): SaveStatus {
       const state = read();
@@ -136,19 +130,12 @@ export function createSyncStorage(
         ? 'saved'
         : 'unsaved';
     },
-    // Moves the pending edits onto another Latest after a conflict: the next
-    // save is checked against that version, and nothing counts as saved until
-    // the Worker confirms it.
     rebase(versionId: string | undefined) {
       const state = read();
       return state
         ? write({ ...state, baseVersionId: versionId, savedContent: undefined })
         : false;
     },
-    // What to send for this User, or nothing when it is already confirmed.
-    // Unchanged content keeps its save id, so a retry can only confirm the
-    // Resume version it may already have created; changed content takes a
-    // new id and names the unconfirmed one it replaces.
     planSave(user: User, newId: () => string): SavePlan | undefined {
       const state = read();
       if (!state) return undefined;

@@ -45,7 +45,6 @@ export async function sendVerificationCode({
   signal,
 }: {
   apiKey: string;
-  // Resend's API origin, or the loopback stub of an offline Flow test.
   baseUrl: string;
   from: string;
   to: string;

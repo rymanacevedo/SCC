@@ -3,8 +3,6 @@ import { EducationLevelSchema } from './education.ts';
 import { USER_LIMITS } from './limits.ts';
 import { SkillsSchema } from './skills.ts';
 
-// Drafts stay local and unbounded so over-long typing survives until the
-// Builder page reports it as a Field error; everything in the User is capped.
 function storedEntrySchemas(bounded: boolean) {
   const text = (limit: number) =>
     bounded ? z.string().check(z.maxLength(limit)) : z.string();

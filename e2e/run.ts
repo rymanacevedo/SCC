@@ -10,11 +10,8 @@ const previousVars = (await Bun.file(varsPath).exists())
   ? await readFile(varsPath)
   : undefined;
 const downloadsDirectory = await mkdtemp(join(tmpdir(), 'scc-flow-'));
-// Each run gets empty Durable Objects, so no run meets another's Resume
-// timelines, Email suppressions or spent email limits (or a developer's).
 const stateDirectory = await mkdtemp(join(tmpdir(), 'scc-flow-state-'));
 const STUB = 'http://127.0.0.1:8788';
-// Made up for this run and known only to its Worker and its Flow tests.
 const secret = () =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
 const webhookSecret = `whsec_${secret()}`;
@@ -105,7 +102,6 @@ try {
       SCC_E2E_STUB: STUB,
       SCC_E2E_WEBHOOK_SECRET: webhookSecret,
     },
-    // The timeline journey waits out two real resend cooldowns.
     480_000,
   );
 } finally {

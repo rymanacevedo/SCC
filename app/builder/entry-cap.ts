@@ -7,8 +7,6 @@ export const ENTRY_CAP_ERRORS = {
   education: 'You can add up to three schools.',
 } as const satisfies Record<keyof Drafts, string>;
 
-// Reports a full Section as a Form error unless the submission edits an entry
-// the User already holds.
 export function withEntryCap<T extends z.ZodMiniType>(
   schema: T,
   section: keyof Drafts,

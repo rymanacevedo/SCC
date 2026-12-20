@@ -9,7 +9,6 @@ import { emailHash } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
 
 const PEPPER = 'contract-test-pepper-0123456789abcdef';
-// A Svix signing key is `whsec_` and base64 key bytes; these are made up here.
 const svixKey = (seed: string) =>
   `whsec_${Buffer.from(seed.padEnd(24, '.')).toString('base64')}`;
 const SECRET = svixKey('contract-test-webhook');
@@ -110,7 +109,6 @@ function deliver(
   );
 }
 
-// Shapes follow Resend's webhook event reference.
 const bounced = (
   to: string[],
   type: 'Permanent' | 'Transient' | 'Undetermined' = 'Permanent',

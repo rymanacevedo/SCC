@@ -115,7 +115,6 @@ export const reportIssue = (
   input: SanitizedUserIssueReport,
   signal?: AbortSignal,
 ) => post('/api/report-issue', input, reportAcknowledgementSchema, signal);
-// `slot` is where the inline Turnstile widget renders if the Worker asks.
 export const requestCode = (
   input: { email: string },
   signal?: AbortSignal,
@@ -136,9 +135,6 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
-// Every request made as the signed-in owner goes through here, so a tab
-// learns that its session ended (idle expiry, Delete all saved data on another
-// device) from whichever request meets the 401 first.
 const sessionEndListeners = new Set<() => void>();
 export function onSessionEnded(listener: () => void) {
   sessionEndListeners.add(listener);
@@ -152,14 +148,10 @@ async function asOwner<R extends Result<unknown>>(request: Promise<R>) {
     for (const listener of sessionEndListeners) listener();
   return result;
 }
-// A background request is a clean tab checking for a newer Latest or a save
-// retried on a timer; the Worker does not count it as the owner being active.
 type Activity = { background?: boolean };
 const withActivity = (path: string, { background = false }: Activity) =>
   background ? `${path}?background=1` : path;
 
-// A 412 also carries the Latest the save was refused against (`null` when the
-// Worker named none), which is what the owner reviews before choosing a copy.
 export type SaveVersionResult = Result<
   z.infer<typeof saveVersionResponseSchema>
 > & { latest?: ResumeVersion | null };
@@ -211,8 +203,6 @@ export const readVersion = (
       signal,
     ),
   );
-// Deleting Latest names it as the base, so a Latest that moved on another
-// device is not the one deleted.
 export const deleteVersion = (
   versionId: string,
   baseVersionId: string,

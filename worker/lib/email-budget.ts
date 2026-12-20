@@ -6,8 +6,6 @@ const DAY_MS = 24 * HOUR_MS;
 
 type Window = { limit: number; windowMs: number };
 
-// Every limit on Verification code email. The per-IP windows are wide enough
-// for a library or workshop behind one public address.
 export const EMAIL_BUDGET_LIMITS = {
   resendCooldownMs: RESEND_COOLDOWN_SECONDS * 1000,
   address: [
@@ -21,8 +19,6 @@ export const EMAIL_BUDGET_LIMITS = {
   networkVerifyAttempts: [{ limit: 30, windowMs: 15 * MINUTE_MS }],
 } as const satisfies Record<string, number | readonly Window[]>;
 
-// The one RequestBudget instance that holds every email counter, so a send is
-// admitted or refused in a single transaction.
 export const EMAIL_BUDGET_POOL = 'email-code';
 
 type Store = {
@@ -32,8 +28,6 @@ type Store = {
   list(): Iterable<[string, unknown]>;
 };
 
-// `network` is a hash of the client IP and `address` the `rate` hash of the
-// Sign-in email: no raw IP or email reaches storage.
 export type EmailSender = { network: string; address: string };
 
 type Refused<Scope extends string> = {
@@ -72,7 +66,6 @@ function log(store: Store, key: string, now: number) {
   );
 }
 
-// Milliseconds until the sliding windows admit one more, or 0 when they do now.
 function wait(times: number[], windows: readonly Window[], now: number) {
   let longest = 0;
   for (const { limit, windowMs } of windows) {
@@ -86,8 +79,6 @@ function wait(times: number[], windows: readonly Window[], now: number) {
   return longest;
 }
 
-// Once a day, drop the logs nobody has added to for 24 hours and the send
-// counts of earlier days.
 function sweep(store: Store, now: number) {
   const day = Math.floor(now / DAY_MS);
   if (store.get('swept') === day) return;
@@ -103,14 +94,11 @@ function sweep(store: Store, now: number) {
 const refused = <Scope extends string>(scope: Scope, waitMs: number) =>
   ({ allowed: false, scope, retryAfter: seconds(waitMs) }) as const;
 
-// One synchronous transaction each. Only admitted requests create entries.
 export function createEmailBudget(
   store: Store,
   clock: () => number,
 ): EmailBudget {
   return {
-    // Counts a send against its network and its Sign-in email, and starts the
-    // resend cooldown. Nothing here is undone by cancelling a challenge.
     admitSend({ network, address }) {
       const now = clock();
       sweep(store, now);
@@ -130,7 +118,6 @@ export function createEmailBudget(
           ? 0
           : last + EMAIL_BUDGET_LIMITS.resendCooldownMs - now;
       const addressWait = wait(addressSends, EMAIL_BUDGET_LIMITS.address, now);
-      // A capped address says so, rather than counting down to another refusal.
       if (addressWait) return refused('address', addressWait);
       if (cooldown > 0) return refused('cooldown', cooldown);
       store.put(networkKey, [...networkSends, now]);
@@ -138,8 +125,6 @@ export function createEmailBudget(
       return { allowed: true };
     },
 
-    // The global circuit breaker. A send it refuses was never made, so the
-    // address gets its cooldown and count back; the network keeps its count.
     reserveDailySend(address, dailyLimit) {
       const now = clock();
       const day = Math.floor(now / DAY_MS);
@@ -153,8 +138,6 @@ export function createEmailBudget(
       return { allowed: true, day };
     },
 
-    // Gives back the address's latest send and, when a `day` is named, that
-    // day's global unit.
     refundSend(address, day) {
       const now = clock();
       const addressKey = `address:${address}`;

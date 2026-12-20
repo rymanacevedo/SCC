@@ -1,8 +1,5 @@
 import { z } from '../zod.ts';
 
-// The single source of truth for how large a User may be. Builder validation,
-// the stored User and the Worker's save-request Body limit all derive from it,
-// so every Resume the Builder accepts is saveable.
 export const USER_LIMITS = {
   id: 64,
   info: {

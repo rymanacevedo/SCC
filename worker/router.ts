@@ -153,8 +153,6 @@ export function createApiRouter(
       },
     });
   }
-  // Routes whose requests carry no body: a read, and a deletion of what the
-  // same path reads.
   function registerBodiless(
     path: string,
     handlers: Partial<
@@ -347,8 +345,6 @@ export function createApiRouter(
     },
     timelineReadErrors,
   );
-  // Resend calls this from its own servers: no Same-origin guard and no
-  // geo-restriction. The Svix signature is what admits a delivery.
   const resendWebhook = createResendWebhook(env);
   router.route('ANY', RESEND_WEBHOOK_PATH, {
     middleware: [

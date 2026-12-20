@@ -9,7 +9,6 @@ export interface IdleWarningProps {
   >;
 }
 
-// Shown for the last two of the 80 idle minutes, on every page.
 export function IdleWarning(handle: Handle<IdleWarningProps>) {
   const session = () => handle.props.session ?? ownerSession;
   handle.queueTask(() => {

@@ -17,8 +17,6 @@ const OWNER_KEY = 'owner';
 const CHALLENGE_KEY = 'challenge';
 const SESSION_PREFIX = 'session:';
 const VERSION_PREFIX = 'version:';
-// A Resume version's metadata without its snapshot, so listing a Resume
-// timeline never reads the Resumes themselves.
 const VERSION_META_PREFIX = 'meta:';
 const SAVE_PREFIX = 'save:';
 const CODE_SPACE = 1_000_000;
@@ -60,8 +58,6 @@ type Session = {
   idleExpiresAt: number;
 };
 type StoredVersion = ResumeVersion & { resume: User };
-// What became of a save id: the Resume version it committed, or, with no
-// version, that a newer save superseded it before it arrived.
 type SaveRecord = { version?: ResumeVersion; savedAt: number };
 
 export type SessionCredentials = { id: string; secret: string };
@@ -86,9 +82,6 @@ export type SaveOutcome =
   | { status: 'conflict'; latest: ResumeVersion | null }
   | { status: 'full' };
 
-// A background request (a clean tab checking for a newer Latest, a save retried
-// on a timer) must not keep an abandoned session alive, so only a foreground
-// request slides the idle expiry.
 export type ReadOptions = { foreground: boolean };
 export type DeleteVersionOutcome =
   | { status: 'deleted'; latest: ResumeVersion }
@@ -252,7 +245,6 @@ export function createTimelineOwner(
     return true;
   }
 
-  // Oldest first: keys sort as text, so the sequence in the key orders them.
   function versions() {
     return (
       Array.from(kv.list({ prefix: VERSION_META_PREFIX })) as [
@@ -390,8 +382,6 @@ export function createTimelineOwner(
             wiped: false,
             value: { status: 'confirmed', latest: saved.version },
           };
-        // A superseded save id is a late packet: its edits are already part
-        // of the save that superseded it.
         if (saved) return conflict;
         const timedOut = previousSaveId
           ? (kv.get(`${SAVE_PREFIX}${previousSaveId}`) as
@@ -404,8 +394,6 @@ export function createTimelineOwner(
           } satisfies SaveRecord);
           pruneSaveRecords(now);
         }
-        // The timed-out save did commit and nothing has landed since: this
-        // save continues from it, whatever base its sender still believes in.
         const continuesTimedOut =
           latest !== undefined && timedOut?.version?.id === latest.id;
         if (!continuesTimedOut && baseVersionId !== latest?.id) return conflict;
@@ -477,14 +465,10 @@ export function createTimelineOwner(
         const isLatest = latest.id === versionId;
         if (isLatest && baseVersionId !== latest.id)
           return { status: 'conflict', latest: versionOf(latest) };
-        // An empty Resume timeline is not a state: the owner deletes all
-        // saved data instead.
         if (all.length === 1) return { status: 'last' };
         const { sequence } = all[index];
         kv.delete(`${VERSION_PREFIX}${sequence}`);
         kv.delete(`${VERSION_META_PREFIX}${sequence}`);
-        // A late copy of the save that made this version is answered as
-        // superseded, so it cannot bring the version back.
         for (const [key, record] of saveRecords())
           if (record.version?.id === versionId)
             kv.put(key, { savedAt: record.savedAt } satisfies SaveRecord);

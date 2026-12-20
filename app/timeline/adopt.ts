@@ -9,9 +9,6 @@ export interface AdoptOptions {
   runner?: Pick<SyncRunner, 'trigger'>;
 }
 
-// Makes a saved Resume version the tab's own: it replaces the local User,
-// drops the Drafts and any pending save, and leaves the tab saved at that
-// version. False when the browser refused the write; nothing changed then.
 export function adoptVersion(
   versionId: string,
   resume: User,
@@ -27,7 +24,6 @@ export function adoptVersion(
   return true;
 }
 
-// Renders the current page again from the stored User, in place.
 export const reloadPage = () =>
   navigate(`${window.location.pathname}${window.location.search}`, {
     history: 'replace',

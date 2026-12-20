@@ -7,8 +7,6 @@ import { type SyncStorage, syncStorage } from './sync-state.ts';
 export const NOTICE_MS = 8_000;
 export const UPDATED_NOTICE = 'Updated from another device';
 
-// `updated`: a newer Latest replaced the local User, so the page showing it is
-// out of date. `notice-ended`: the notice about that has run its time.
 export type RefreshEvent = 'updated' | 'notice-ended';
 type Cancel = () => void;
 type Page = Pick<
@@ -24,21 +22,12 @@ export interface CleanTabRefreshOptions {
   version?: typeof readVersion;
   schedule?: (run: () => void, delayMs: number) => Cancel;
   target?: () => EventTarget;
-  // The Navigation API, where the browser has it. Without it every navigation
-  // loads the app again, and the check at start covers it.
   navigation?: () => EventTarget | undefined;
   page?: () => Page;
 }
 
-// The first things an owner does before a form can change under their hands.
 const TOUCHES = ['pointerdown', 'keydown', 'focusin'] as const;
 
-// Keeps an idle signed-in tab on the newest Latest. On a navigation or when
-// the tab gets focus, a tab with nothing of its own to lose asks whether
-// another tab or device saved since, and takes that Resume version if so. The
-// tab is asked again when the answer arrives, so nothing typed, drafted or
-// submitted in between is ever replaced. Its reads are background reads: they
-// never count as the owner being active.
 export function createCleanTabRefresh({
   sync = syncStorage,
   storage = userStorage,
@@ -57,8 +46,6 @@ export function createCleanTabRefresh({
   let stopListening: Cancel | undefined;
   let cancelNotice: Cancel | undefined;
   let flight: object | undefined;
-  // The forms as they were when the owner first touched the page, or nothing
-  // while the page is untouched.
   let untouched: string | undefined;
 
   function announce(event: RefreshEvent) {
@@ -80,7 +67,6 @@ export function createCleanTabRefresh({
     untouched ??= forms();
   }
 
-  // Typed answers the owner has not submitted, or submitted and had refused.
   function unsentEdits() {
     return (
       page().querySelector('form [aria-invalid="true"]') !== null ||
@@ -142,7 +128,6 @@ export function createCleanTabRefresh({
 
   return {
     check,
-    // True for a short while after a newer Latest was taken.
     notice: () => cancelNotice !== undefined,
     subscribe(listener: (event: RefreshEvent) => void) {
       listeners.add(listener);
@@ -150,7 +135,6 @@ export function createCleanTabRefresh({
         listeners.delete(listener);
       };
     },
-    // Called once when the app loads.
     start() {
       if (!stopListening) {
         const controller = new AbortController();

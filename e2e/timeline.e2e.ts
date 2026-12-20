@@ -15,7 +15,6 @@ import {
   waitText,
 } from './support.ts';
 
-// Fictional people at a reserved example domain.
 const CONTACT_EMAIL = 'mira.contact@example.com';
 const SIGN_IN_EMAIL = 'mira.okafor@example.com';
 const BOUNCED_EMAIL = 'returned.letter@example.com';
@@ -29,10 +28,7 @@ const info = {
   email: CONTACT_EMAIL,
 };
 const EDITED_PHONE = '9375550199';
-// The Worker refuses a second code for one Sign-in email inside a minute.
 const COOLDOWN_MS = 61_000;
-// Local workerd now and then holds a Durable Object's answer for seconds
-// after the idle minute of a cooldown, so every wait here is a patient one.
 const WAIT = 60_000;
 const LOCAL_KEYS = ['scc:user', 'scc:user:backup', 'scc:sync'];
 
@@ -60,7 +56,6 @@ const saveStatus = (page: Page, status: string) =>
     status,
   );
 
-// What the left pane lists, Latest first.
 const versions = (page: Page) =>
   page.$$eval('[data-version]', (buttons) =>
     buttons.map((button) => ({
@@ -85,8 +80,6 @@ const previewText = (page: Page) =>
     (article) => article.textContent ?? '',
   );
 
-// Reads the code out of the nth email the stub captured for the address and
-// enters it in the popup the way the email shows it, `123 456`.
 async function enterCode(page: Page, address: string, nth: number) {
   await page.waitForSelector('dialog[open] [name="code"]');
   const emails = await emailsTo(address, nth);
@@ -123,7 +116,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
       apiCalls.push(`${request.method()} ${url.pathname}${url.search}`);
   });
   try {
-    // Build anonymously.
     await click(page, 'a[href="/info"]');
     await waitPath(page, '/info');
     for (const [name, value] of Object.entries(info))
@@ -131,7 +123,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     await submit(page, '/experience');
     await saveStatus(page, 'Not saved');
 
-    // Save my progress: the contact email is offered, any email is accepted.
     await clickLabel(page, 'Save my progress');
     await page.waitForSelector('form[data-save-email]');
     expect(
@@ -156,7 +147,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     expect(first.text).not.toContain('Okafor');
 
     await saveStatus(page, 'Saved');
-    // Nothing of the Resume left the tab before the code was verified.
     expect(apiCalls.slice(0, 3)).toEqual([
       'POST /api/auth/request-code',
       'POST /api/auth/verify-code',
@@ -178,7 +168,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     const firstVersionId = await baseVersion(page);
     expect(firstVersionId).toBeString();
 
-    // Edit a Section: a second version saves on its own.
     await previous(page, '/info');
     await type(page, 'phone', EDITED_PHONE);
     await submit(page, '/experience');
@@ -192,7 +181,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
       firstVersionId,
     );
 
-    // The two-pane Resume timeline.
     await click(page, 'a[href="/timeline"]');
     await waitPath(page, '/timeline', WAIT);
     await waitVersions(page, 2);
@@ -205,7 +193,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     expect(earliest.text).toContain('First version');
     expect(await previewText(page)).toContain('937-555-0199');
 
-    // The First version is read-only and leaves the editing copy alone.
     await click(page, `[data-version="${earliest.id}"]`);
     await page.waitForFunction(
       () =>
@@ -225,10 +212,8 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     ).toBe(0);
     expect((await stored(page)).user.info.phone).toBe(EDITED_PHONE);
 
-    // Moving between pages asked, in the background, for a newer Latest.
     expect(apiCalls).toContain('GET /api/timeline?background=1');
 
-    // Sign out clears this browser and returns home.
     await clickLabel(page, 'Sign out');
     await expectSignedOutHome(browser, page);
     await page.goto(new URL('/timeline', page.url()).href);
@@ -236,7 +221,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     await clickLabel(page, 'Continue my resume');
     await waitPath(page, '/', WAIT);
 
-    // Continue my resume: the cooldown holds, then a new code signs in.
     await continueMyResume(page, SIGN_IN_EMAIL);
     await page.waitForFunction(
       () =>
@@ -262,7 +246,6 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
       phone: EDITED_PHONE,
     });
 
-    // Delete one version.
     await click(page, `[data-delete-version="${earliest.id}"]`);
     await click(page, `[data-confirm-delete="${earliest.id}"] button`);
     await waitVersions(page, 1);
@@ -271,12 +254,10 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     ]);
     expect(await previewText(page)).toContain('937-555-0199');
 
-    // Delete all saved data.
     await click(page, '[data-delete-all]');
     await click(page, '[data-confirm-delete="all"] button');
     await expectSignedOutHome(browser, page);
 
-    // The Sign-in email verifies again and owns nothing.
     await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
     await continueMyResume(page, SIGN_IN_EMAIL);
     await enterCode(page, SIGN_IN_EMAIL, 3);

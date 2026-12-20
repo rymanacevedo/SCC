@@ -498,7 +498,6 @@ test('keeping the local Resume closes the prompt with nothing uploaded or replac
   await verifyIntoHistory(dock);
   replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Keep working here');
-  // The tab stays anonymous, so the session its code opened is ended.
   expect(calls.map(({ path }) => path)).toEqual([
     '/api/auth/request-code',
     '/api/auth/verify-code',
@@ -786,7 +785,6 @@ test('a Turnstile check that fails keeps the drawer, the local Resume and safe c
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(dock.view.$('form[data-save-email]')).not.toBeNull();
 
-  // The next try asks for a new check rather than reusing anything.
   replies['/api/auth/request-code'] = [challengeReply];
   await dock.sendEmail();
   expect(turnstile.renders).toHaveLength(2);

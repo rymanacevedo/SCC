@@ -2,7 +2,6 @@ const SECRET_PREFIX = 'whsec_';
 const TOLERANCE_SECONDS = 5 * 60;
 const encoder = new TextEncoder();
 
-// Matches a Svix signing secret: `whsec_` and a base64 key.
 export const SVIX_SECRET_PATTERN = /^whsec_[A-Za-z0-9+/]+={0,2}$/;
 
 function base64Bytes(value: string) {
@@ -20,10 +19,6 @@ export type SvixDelivery = {
   body: string;
 };
 
-// Verifies a Svix webhook delivery: `HMAC-SHA256(<id>.<timestamp>.<body>)`
-// under the base64 key after `whsec_`, against any `v1,<base64>` entry of the
-// space-separated signature header, with the timestamp (Unix seconds) within
-// five minutes of now. The comparison runs inside `crypto.subtle.verify`.
 export async function verifySvixSignature(
   secret: string,
   { id, timestamp, signature, body }: SvixDelivery,

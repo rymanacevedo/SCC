@@ -50,7 +50,6 @@ export const unlimitedBudget = {
   }),
 };
 
-// The email counters of RequestBudget, one in-memory store per pool name.
 export function createMemoryEmailBudget(
   clock: () => number = () => Date.now(),
 ): EmailBudgetNamespace & {
@@ -91,8 +90,6 @@ export function createMemoryEmailBudget(
   };
 }
 
-// EmailSuppression, one in-memory store per hashed address. As with the real
-// class, asking about an address stores nothing.
 export function createMemoryEmailSuppression(
   clock: () => number = () => Date.now(),
 ): EmailSuppressionNamespace & {

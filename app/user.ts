@@ -202,21 +202,16 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
-  // Swaps the whole User for a saved Resume version. Drafts belong to the User
-  // they were typed against, so they go with it.
   function replace(user: User): Result<Envelope> {
     const parsed = UserSchema.safeParse(user);
     if (!parsed.success) return { ok: false, error: 'validation' };
     return save({ ...createEnvelope(), user: parsed.data });
   }
-  // Removes the User, its Drafts and any backup of an unreadable envelope.
   function clear() {
     try {
       storage().removeItem(STORAGE_KEY);
       storage().removeItem(BACKUP_KEY);
-    } catch {
-      // Storage that cannot be reached holds nothing to remove.
-    }
+    } catch {}
   }
   return {
     read,

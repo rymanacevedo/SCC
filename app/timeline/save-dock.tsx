@@ -28,7 +28,6 @@ export interface SaveDockProps {
   user: User;
   navigate?: (path: string) => Promise<void>;
   clock?: SignInClock;
-  // Shows the current page again after the stored User was replaced.
   reload?: () => Promise<void>;
 }
 
@@ -45,7 +44,6 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
         if (!handle.signal.aborted) void handle.update().catch(() => {});
       }),
     );
-    // A clean tab that took a newer Latest shows the page again from it.
     handle.signal.addEventListener(
       'abort',
       cleanTabRefresh.subscribe((event) => {
@@ -56,8 +54,6 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     );
   });
 
-  // The first save, like every later one, is the runner's: a verified email
-  // with no Resume timeline starts it, and it uploads the stored User.
   const signIn = createSignIn(
     handle,
     async (result) => {

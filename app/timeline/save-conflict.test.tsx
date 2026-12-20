@@ -52,8 +52,6 @@ const stored = () =>
 const conflictReply = (latest: typeof NEWER) =>
   jsonReply({ error: 'private', latest }, 412);
 
-// A signed-in tab saved at `version-1` whose edits are then refused, because
-// another device saved `version-2` in the meantime.
 async function conflicted(drafts: Record<string, unknown> = {}) {
   window.sessionStorage.setItem(
     STORAGE_KEY,

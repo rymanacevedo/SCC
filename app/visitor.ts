@@ -51,8 +51,6 @@ function loadTurnstile() {
   }));
 }
 
-// Renders one widget into `element` and resolves with its token. The widget is
-// removed however the check ends, so every token is a fresh one.
 async function token(
   api: Turnstile,
   element: HTMLElement,
@@ -114,8 +112,6 @@ async function verify(sitekey: string, signal?: AbortSignal) {
   }
 }
 
-// The Managed widget of a Verification code request, inline in `slot` rather
-// than in a dialog of its own.
 async function verifyInline(
   sitekey: string,
   slot: HTMLElement,
@@ -137,10 +133,6 @@ async function verifyInline(
   }
 }
 
-// Sends a Verification code request. The Worker answers the first attempt with
-// its Turnstile site key; only then does the Turnstile script load, the widget
-// render in `slot()`, and the request go again with the token. A check that
-// cannot finish leaves the Worker's 401 as the answer.
 export function emailCodeFetch(slot: () => HTMLElement | undefined) {
   return async (path: string, init: RequestInit) => {
     const response = await fetch(path, init);

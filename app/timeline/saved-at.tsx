@@ -5,7 +5,6 @@ const savedAtFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 });
 
-// When a Resume version was saved, in the reader's own locale and time zone.
 export function SavedAt(handle: Handle<{ createdAt: string }>) {
   return () => {
     const { createdAt } = handle.props;

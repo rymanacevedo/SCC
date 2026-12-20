@@ -64,8 +64,6 @@ describe('Save request size', () => {
   test('counts every capped string in the largest valid Resume', () => {
     const resume = worstCaseResume();
     expect(UserSchema.safeParse(resume).success).toBe(true);
-    // info 654 + 15 roles x 2,994 + 3 schools x 546 + skills 600 + summary
-    // 2,000, plus three 64-character identifiers.
     expect(SAVE_REQUEST_SIZE.stringLength).toBe(49_802 + 3 * 64);
   });
 

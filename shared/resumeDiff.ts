@@ -16,7 +16,6 @@ type Change = (typeof CHANGES)[number];
 
 export const FIRST_VERSION_DESCRIPTION = 'First version';
 
-// Key order and absent optional answers are storage detail, not Resume content.
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value === null || typeof value !== 'object') return value;
@@ -69,8 +68,6 @@ function list(labels: string[]) {
   return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
 }
 
-// Compares two Resume snapshots. `previous` is undefined for an owner's first
-// Resume version. The description names Sections only, never their content.
 export function diffResume(previous: User | undefined, next: User): ResumeDiff {
   if (!previous)
     return { empty: false, description: FIRST_VERSION_DESCRIPTION };

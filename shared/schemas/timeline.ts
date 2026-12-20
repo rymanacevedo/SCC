@@ -5,8 +5,6 @@ import { type User, UserSchema } from './user.ts';
 
 export const SIGN_IN_EMAIL_MAX_LENGTH = 254;
 
-// Canonical form of a Sign-in email: surrounding whitespace and letter case
-// never distinguish two owners, but `+` subaddresses and dots do.
 export const signInEmailSchema = z.pipe(
   z.pipe(
     z.string(),
@@ -15,9 +13,6 @@ export const signInEmailSchema = z.pipe(
   z.email('Invalid email address').check(z.maxLength(SIGN_IN_EMAIL_MAX_LENGTH)),
 );
 
-// An Owner session ends after this long without the owner doing anything.
-// The Worker enforces it; a signed-in tab warns shortly before and enforces
-// it locally too, so a shared computer is wiped even while offline.
 export const SESSION_IDLE_MS = 80 * 60_000;
 export const SESSION_IDLE_WARNING_MS = 78 * 60_000;
 
@@ -64,11 +59,8 @@ export const cancelCodeRequestSchema = z.object({
   challengeId: timelineIdSchema,
 });
 
-// Seconds before another Verification code can be sent to one Sign-in email.
 export const RESEND_COOLDOWN_SECONDS = 60;
 
-// Why the Worker refused a Verification code request, as the `code` of its
-// error body. The app picks its copy from these; the `error` text is not shown.
 export const AUTH_REFUSALS = {
   cooldown: 'cooldown',
   addressLimit: 'address-limit',
@@ -106,7 +98,6 @@ export const deleteVersionResponseSchema = z.object({
 export const saveVersionResponseSchema = z.object({
   latest: resumeVersionSchema,
 });
-// The body of a 412: the Latest the refused save was checked against.
 export const saveConflictResponseSchema = z.object({
   latest: z.nullable(resumeVersionSchema),
 });
@@ -153,8 +144,6 @@ const resumeStringLength = total([
   summary.summary,
 ]);
 
-// Every key, delimiter and boolean of the largest Resume, with its strings
-// emptied; typed as a User so a new field cannot be left out of the count.
 const largestResumeStructure: User = {
   info: {
     firstName: '',
@@ -192,9 +181,6 @@ const largestResumeStructure: User = {
   summary: { summary: '' },
 };
 
-// What a save request can hold, in the two terms a Body limit is derived from
-// (Worker ADR-0004): UTF-16 code units across every capped string, and the
-// bytes of JSON structure around them.
 export const SAVE_REQUEST_SIZE = {
   stringLength: resumeStringLength + 3 * TIMELINE_ID_MAX_LENGTH,
   structureBytes: JSON.stringify(largestResumeStructure).length,

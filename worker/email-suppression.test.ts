@@ -128,14 +128,12 @@ test('a suppressed Sign-in email is refused without a challenge, a send or a dai
   });
   expect(sends()).toBe(0);
   expect(timelines.names()).toEqual([]);
-  // The day's single unit is still there for someone else.
   expect(
     (await requestCode({ email: address(1), router: capped })).status,
   ).toBe(200);
 });
 
 test('the refusal is the same for a bounce and a complaint, with or without a Resume timeline', async () => {
-  // This address already owns a challenge-bearing Resume timeline object.
   expect((await requestCode({ email: address(1) })).status).toBe(200);
   await suppress(address(1), 'complaint');
   await suppress(address(2), 'hard_bounce');
@@ -162,10 +160,8 @@ test('the suppression check comes after Turnstile and the rate limits', async ()
   expect((await requestCode()).status).toBe(200);
   await suppress();
 
-  // No token: challenged before anyone learns the address is suppressed.
   const unchecked = await requestCode({ token: '' });
   expect(unchecked.status).toBe(401);
-  // Still inside the 60-second wait: the limit answers first.
   expect(await code(await requestCode())).toBe('cooldown');
 
   now += MINUTE_MS;

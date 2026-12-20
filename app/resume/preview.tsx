@@ -42,8 +42,6 @@ function PreviewBlock(handle: Handle<{ block: Block }>) {
     }
   };
 }
-// `readOnly` drops the links back to the Builder pages, for a Resume that is
-// not the one being edited (a saved Resume version).
 export function Preview(
   handle: Handle<{ outline: Outline; readOnly?: boolean }>,
 ) {

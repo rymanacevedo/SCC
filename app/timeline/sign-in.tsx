@@ -28,8 +28,6 @@ export const EMAIL_INVALID =
   'Check that your email address is entered correctly.';
 const SEND_FAILED = "We couldn't send the code right now. Please try again.";
 const CHECK_FAILED = "Verification check couldn't load. Please try again.";
-// Says nothing of why: a bounce, a complaint and a Resume timeline all read
-// the same.
 const SUPPRESSED =
   "We can't send verification codes to this email address. Try a different email address.";
 const ADDRESS_LIMITED = 'Too many codes sent to this email. Try again later.';
@@ -44,24 +42,16 @@ const LOAD_FAILED =
 const LATEST_CHANGED =
   'Your saved resume just changed on another device. Choose again.';
 
-// The Resume in the tab when a code was asked for. Drafts never upload, but an
-// open Draft is still work the owner would lose by switching.
 export interface LocalWork {
   resume: User;
   hasDrafts?: boolean;
 }
 
-// How a verified sign-in ended. A cancelled one ends without a result and
-// leaves the tab as it was.
 export type SignInResult =
-  // The Sign-in email has no Resume timeline yet; the tab is signed in.
   | { kind: 'new'; resume: User }
-  // The local Resume was saved on top of the saved history as the new Latest.
   | { kind: 'saved' }
-  // The local Resume was replaced by the saved Latest.
   | { kind: 'switched' };
 
-// The clock behind the resend countdown; a Component test supplies its own.
 export interface SignInClock {
   now(): number;
   every(ms: number, run: () => void): () => void;
@@ -74,8 +64,6 @@ const systemClock: SignInClock = {
   },
 };
 
-// Why a code was not sent: the copy to show and, during the resend cooldown,
-// the seconds left of it.
 interface SendFailure {
   message: string;
   cooldown?: number;
@@ -119,18 +107,12 @@ interface Conflict {
   confirming: boolean;
 }
 
-// One sign-in for both doors (Save my progress, Continue my resume): the
-// Verification code popup and, when the verified Sign-in email already owns a
-// Resume timeline while the tab holds work of its own, the choice between the
-// two copies. Neither copy changes before the owner chooses.
 export function createSignIn(
   handle: Handle<object>,
   settled: (result: SignInResult) => Promise<void> | void,
   clock: () => SignInClock | undefined = () => undefined,
 ) {
   let dialog: HTMLDialogElement;
-  // Where the inline Turnstile widget renders: in the door that asked for the
-  // first code, in the popup for a resend.
   let doorCheck: HTMLElement | undefined;
   let popupCheck: HTMLElement | undefined;
   let sending: AbortController | undefined;
@@ -155,8 +137,6 @@ export function createSignIn(
   }
   handle.signal.addEventListener('abort', endCountdown);
 
-  // Send a new code stays disabled, counting down, for as long as the Worker
-  // would refuse another code for this Sign-in email.
   function countDown(seconds: number) {
     endCountdown();
     resendAt = time().now() + seconds * 1000;
@@ -186,8 +166,6 @@ export function createSignIn(
     return undefined;
   }
 
-  // Signs the tab in at a Resume version it now matches. The runner then has
-  // nothing to send unless the stored User has moved on since.
   function adopt(versionId: string, resume: User) {
     syncStorage.markSaved(versionId, resume);
     syncRunner.trigger();
@@ -229,7 +207,6 @@ export function createSignIn(
     await begin();
     const failure = await send(current.email, current.local);
     if (handle.signal.aborted || !challenge) return;
-    // The Worker's cooldown shows as the countdown, not as an error.
     if (failure?.cooldown) countDown(failure.cooldown);
     await fail(failure?.cooldown ? '' : (failure?.message ?? ''));
   }
@@ -242,8 +219,6 @@ export function createSignIn(
     await close();
     if (abandoned)
       await cancelCode({ email: abandoned.email, challengeId: abandoned.id });
-    // Verifying opened a session; a tab that keeps working on its own copy
-    // stays anonymous, so that session is ended instead of left in the cookie.
     if (declined) await signOut();
   }
 
@@ -486,15 +461,11 @@ export function createSignIn(
   }
 
   return {
-    // Asks for a code and opens the popup. Resolves to the message to show
-    // when the code could not be sent.
     async request(email: string, local: LocalWork) {
       const failure = await send(email, local);
       if (challenge && !failure) dialog.showModal();
       return failure?.message;
     },
-    // The door's place for the inline Turnstile widget. Empty, and loading
-    // nothing, until the Worker asks for the check.
     check: () =>
       check((node) => {
         doorCheck = node;

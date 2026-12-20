@@ -48,3 +48,8 @@ Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-000
 ## Durable Objects
 
 `wrangler.jsonc` binds `RESUME_TIMELINE` (migration `v3`) and `EMAIL_SUPPRESSION` (migration `v4`). The next deploy creates the classes; there is nothing to create by hand.
+
+## Flow tests
+
+- Each run gets its own Durable Object directory, so runs never share Resume timelines, Email suppressions or spent limits.
+- Local workerd can hold a Durable Object's answer for seconds after a cooldown ends, so Flow test waits are deliberately long.

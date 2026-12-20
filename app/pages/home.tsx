@@ -11,7 +11,6 @@ const doorClass =
   'flex flex-col justify-between rounded-2xl border p-8 shadow-sm';
 
 export function HomePage(handle: Handle<ContinueResumeProps>) {
-  // Why the tab was returned here, when a session ended under it.
   let notice: string | undefined;
   handle.queueTask(() => {
     handle.signal.addEventListener(

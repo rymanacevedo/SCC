@@ -3,7 +3,6 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { reportAssets } from './build/report-assets.ts';
 
-// A Flow test run keeps its Durable Objects in a directory of its own.
 const flowState = process.env.SCC_E2E_STATE;
 
 export default defineConfig({

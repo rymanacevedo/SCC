@@ -17,7 +17,6 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-// A signed-in tab with a clock the test moves; no request leaves it.
 function signedIn() {
   const clock = { now: Date.UTC(2026, 11, 20, 12) };
   let timer: (() => void) | undefined;

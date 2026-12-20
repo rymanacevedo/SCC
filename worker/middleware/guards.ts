@@ -11,7 +11,6 @@ const crossSite = (request: Request) =>
     ? apiError(403, 'Access denied: cross-site request')
     : undefined;
 
-// The Same-origin guard for a request without a body.
 export const crossSiteGuard: Middleware = ({ request }, next) =>
   crossSite(request) ?? next();
 
