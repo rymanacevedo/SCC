@@ -1,5 +1,6 @@
 import { run } from 'remix/spa';
 import { installErrorReporting } from './error-runtime.tsx';
+import { flags } from './flags.ts';
 import './app.css';
 import { builderPageIds, router } from './router.tsx';
 import { guardInitialUrl } from './steps.ts';
@@ -10,6 +11,7 @@ import { syncRunner } from './timeline/sync-runner.ts';
 import { userStorage } from './user.ts';
 
 function start() {
+  void flags.load();
   if (ownerSession.start().expired)
     window.history.replaceState(window.history.state, '', HOME_PAGE);
   const stored = userStorage.read();

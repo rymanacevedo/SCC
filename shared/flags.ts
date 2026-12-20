@@ -1,4 +1,6 @@
-export const FLAG_DEFAULTS = {} as const satisfies Record<string, false>;
+export const FLAG_DEFAULTS = {
+  personalHistory: false, // Remove after rollout (rymanacevedo/SCC#374).
+} as const satisfies Record<string, false>;
 
 export const FLAGS_PATH = '/api/flags';
 
@@ -13,9 +15,9 @@ export function flagNames<D extends FlagDefaults>(
   return Object.keys(defaults) as (keyof D & string)[];
 }
 
-export function resolveFlags<D extends FlagDefaults = typeof FLAG_DEFAULTS>(
+export function resolveFlags<D extends FlagDefaults>(
   raw: Partial<Record<string, unknown>>,
-  defaults: D = FLAG_DEFAULTS as D,
+  defaults: D,
 ): FlagSet<D> {
   const flags: Record<string, boolean> = { ...defaults };
   for (const name of flagNames(defaults)) {

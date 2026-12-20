@@ -17,6 +17,7 @@ import { OWNER_HEADER } from '../shared/schemas/timeline.ts';
 import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import {
+  historyFlags,
   contractRequest as bareRequest,
   createMemoryResumeTimeline,
   unlimitedBudget,
@@ -71,6 +72,7 @@ function createTimelines() {
 function environment(overrides: Record<string, unknown> = {}) {
   return {
     ALLOWED_COUNTRIES: 'US',
+    FLAGS: historyFlags,
     EMAIL_HASH_PEPPER: PEPPER,
     RESEND_API_KEY: 're_contract_key',
     TURNSTILE_SITE_KEY: 'public',
@@ -85,6 +87,20 @@ function environment(overrides: Record<string, unknown> = {}) {
 function api(overrides?: Record<string, unknown>) {
   return createApiRouter(environment(overrides));
 }
+
+test('the off flag rejects new sign-ins before sending mail or issuing sessions', async () => {
+  const router = api({ FLAGS: { getBooleanValue: async () => false } });
+  for (const [path, body] of [
+    [AUTH_PATHS.requestCode, { email: EMAIL }],
+    [
+      AUTH_PATHS.verifyCode,
+      { email: EMAIL, challengeId: 'challenge', code: '123456' },
+    ],
+  ] as const) {
+    expect((await router.fetch(contractRequest(path, body))).status).toBe(404);
+  }
+  expect(sent).toHaveLength(0);
+});
 
 beforeEach(() => {
   now = START;

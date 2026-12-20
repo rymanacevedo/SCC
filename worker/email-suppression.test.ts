@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { AUTH_PATHS } from '../shared/routes.ts';
 import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import {
+  historyFlags,
   contractRequest,
   createMemoryEmailBudget,
   createMemoryEmailSuppression,
@@ -39,6 +40,7 @@ function createTimelines() {
 function api(overrides: Record<string, unknown> = {}) {
   return createApiRouter({
     ALLOWED_COUNTRIES: 'US',
+    FLAGS: historyFlags,
     EMAIL_HASH_PEPPER: PEPPER,
     RESEND_API_KEY: 're_contract_key',
     TURNSTILE_SITE_KEY: 'public',

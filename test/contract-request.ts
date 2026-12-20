@@ -230,3 +230,7 @@ export function createMemoryResumeTimeline({
     runAlarm: (name) => ownerFor(name).alarm(),
   };
 }
+
+export const historyFlags = {
+  getBooleanValue: async (key: string) => key === 'personalHistory',
+};

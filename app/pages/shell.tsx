@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import { IdleWarning } from '../timeline/idle-warning.tsx';
+import { TextLink } from '../ui/link.tsx';
 import { ReportIssue } from './report-issue.tsx';
 
 export function Shell(handle: Handle<{ children?: RemixNode }>) {
@@ -38,9 +39,14 @@ export function Shell(handle: Handle<{ children?: RemixNode }>) {
       </main>
       <footer className="border-t border-slate-200">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-          <p className="text-sm text-slate-700">
-            Need help? Click the report issue button to submit a report.
-          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="text-sm text-slate-700">
+              Need help? Click the report issue button to submit a report.
+            </p>
+            <TextLink href="/privacy" className="underline underline-offset-2">
+              Privacy policy
+            </TextLink>
+          </div>
           <ReportIssue />
         </div>
       </footer>

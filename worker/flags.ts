@@ -5,6 +5,8 @@ import {
   flagNames,
   resolveFlags,
 } from '../shared/flags.ts';
+import { EMAIL_CODE_ACTION } from '../shared/visitor.ts';
+import { flowStubbed } from './lib/turnstile.ts';
 
 export interface FlagsEnv {
   FLAGS: Pick<Flagship, 'getBooleanValue'>;
@@ -34,9 +36,15 @@ export function flagsBinding(env: object): FlagsEnv['FLAGS'] {
   };
 }
 
-export async function readFlags<D extends FlagDefaults = typeof FLAG_DEFAULTS>(
+export async function workerFlags(env: object) {
+  const flags = await readFlags({ FLAGS: flagsBinding(env) }, FLAG_DEFAULTS);
+  if (flowStubbed(env, EMAIL_CODE_ACTION)) flags.personalHistory = true;
+  return flags;
+}
+
+export async function readFlags<D extends FlagDefaults>(
   env: FlagsEnv,
-  defaults: D = FLAG_DEFAULTS as D,
+  defaults: D,
 ): Promise<FlagSet<D>> {
   const raw: Record<string, boolean> = {};
   const failed: Record<string, string> = {};

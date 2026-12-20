@@ -1,4 +1,5 @@
 import type { Handle } from 'remix/component';
+import { flags, watchFlags } from '../flags.ts';
 import { stepPath } from '../steps.ts';
 import {
   ContinueResume,
@@ -13,6 +14,7 @@ const doorClass =
 export function HomePage(handle: Handle<ContinueResumeProps>) {
   let notice: string | undefined;
   handle.queueTask(() => {
+    watchFlags(handle);
     handle.signal.addEventListener(
       'abort',
       ownerSession.subscribe(() => {
@@ -22,6 +24,7 @@ export function HomePage(handle: Handle<ContinueResumeProps>) {
   });
   return () => {
     notice = ownerSession.takeNotice() ?? notice;
+    const { personalHistory } = flags.current();
     return (
       <section className="mx-auto max-w-4xl py-16">
         {notice ? (
@@ -36,7 +39,13 @@ export function HomePage(handle: Handle<ContinueResumeProps>) {
         <h1 className="mb-10 text-center text-4xl font-bold tracking-tight text-gray-900 sm:text-5xl">
           Create Your Professional Resume
         </h1>
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div
+          className={
+            personalHistory
+              ? 'grid grid-cols-1 gap-6 md:grid-cols-2'
+              : 'mx-auto max-w-md'
+          }
+        >
           <div className={`${doorClass} border-blue-200 bg-blue-50/40`}>
             <div className="space-y-2">
               <h2 className="text-2xl font-bold text-slate-900">
@@ -50,20 +59,22 @@ export function HomePage(handle: Handle<ContinueResumeProps>) {
               </ButtonLink>
             </div>
           </div>
-          <div className={`${doorClass} border-slate-200 bg-white`}>
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-slate-900">
-                Continue my resume
-              </h2>
-              <p className="text-sm text-slate-600">
-                We&apos;ll email you a code.
-              </p>
+          {personalHistory ? (
+            <div className={`${doorClass} border-slate-200 bg-white`}>
+              <div className="space-y-2">
+                <h2 className="text-2xl font-bold text-slate-900">
+                  Continue my resume
+                </h2>
+                <p className="text-sm text-slate-600">
+                  We&apos;ll email you a code.
+                </p>
+              </div>
+              <ContinueResume
+                navigate={handle.props.navigate}
+                clock={handle.props.clock}
+              />
             </div>
-            <ContinueResume
-              navigate={handle.props.navigate}
-              clock={handle.props.clock}
-            />
-          </div>
+          ) : null}
         </div>
       </section>
     );
