@@ -26,9 +26,19 @@ const jobForm = Object.fromEntries(
 );
 test('Experience journey adds two jobs, edits first by id, deletes second, reloads Draft, and continues', async () => {
   const { mock, storage, router } = setup();
-  for (const id of ['job-1', 'job-2']) {
+  for (const [id, checked] of [
+    ['job-1', true],
+    ['job-2', false],
+  ] as const) {
+    const submitted = checked
+      ? { ...jobForm, jobId: id }
+      : Object.fromEntries(
+          Object.entries({ ...jobForm, jobId: id }).filter(
+            ([key]) => key !== 'currentlyEmployed',
+          ),
+        );
     const response = await router.fetch(
-      builderRequest('/experience', { ...jobForm, jobId: id }),
+      builderRequest('/experience', submitted),
     );
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe(
@@ -79,8 +89,13 @@ test('Experience journey adds two jobs, edits first by id, deletes second, reloa
     value: {
       user: {
         experience: [
-          { jobId: 'job-1', employer: 'Changed', details: ['Updated'] },
-          { jobId: 'job-2' },
+          {
+            jobId: 'job-1',
+            employer: 'Changed',
+            currentlyEmployed: true,
+            details: ['Updated'],
+          },
+          { jobId: 'job-2', currentlyEmployed: false },
         ],
       },
     },
@@ -370,7 +385,6 @@ test('Experience lays out month dates and a State select, with stored values pre
         state: 'MA',
         startDate: '2020-01-01T00:00:00.000Z',
         endDate: '2024-06-30T00:00:00.000Z',
-        currentlyEmployed: 'false',
       }}
     />,
   );
@@ -390,7 +404,7 @@ test('"I currently work here" disables End date, and unticking enables it again'
     <ExperiencePage
       user={{}}
       url={new URL('https://scc.example/experience')}
-      values={{ jobId: 'job-1', currentlyEmployed: 'true' }}
+      values={{ jobId: 'job-1', currentlyEmployed: 'on' }}
     />,
   );
   expect(stored).toMatch(/id="endDate"[^>]*\sdisabled[\s=/>]/);
@@ -460,7 +474,7 @@ test('"I currently work here" toggle persists for the same values and resets whe
     <ExperiencePage
       user={{}}
       url={url}
-      values={{ jobId: 'job-3', currentlyEmployed: 'true' }}
+      values={{ jobId: 'job-3', currentlyEmployed: 'on' }}
     />,
   );
   cleanups.push(currentView.cleanup);
@@ -474,7 +488,7 @@ test('"I currently work here" toggle persists for the same values and resets whe
       <ExperiencePage
         user={{}}
         url={url}
-        values={{ jobId: 'job-4', currentlyEmployed: 'true' }}
+        values={{ jobId: 'job-4', currentlyEmployed: 'on' }}
       />,
     );
   });

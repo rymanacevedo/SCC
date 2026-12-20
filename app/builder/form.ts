@@ -16,18 +16,25 @@ export function formValues(data: FormData): FormValues {
   }
   return values;
 }
+const CHECKED = 'on';
 export function entryFormValues(entry: object): FormValues {
   return Object.fromEntries(
-    Object.entries(entry).map(([key, value]) => [
-      key,
-      typeof value === 'boolean' ? String(value) : value,
-    ]),
+    Object.entries(entry).flatMap(([key, value]) => {
+      if (typeof value === 'boolean') return value ? [[key, CHECKED]] : [];
+      return [[key, value]];
+    }),
   ) as FormValues;
 }
-export function isChecked(value: unknown): boolean {
-  return value === true || value === 'on' || value === 'true';
+export function isChecked(value: FormValues[string] | undefined): boolean {
+  return value === CHECKED;
 }
-export const checkbox = () => z.pipe(z.transform(isChecked), z.boolean());
+export const checkbox = () =>
+  z.pipe(
+    z.transform((value: unknown) =>
+      typeof value === 'string' ? isChecked(value) : false,
+    ),
+    z.boolean(),
+  );
 export function monthValue(value: FormValues[string] | undefined): string {
   if (typeof value !== 'string') return '';
   return /^\d{4}-\d{2}/.test(value) ? value.slice(0, 7) : value;

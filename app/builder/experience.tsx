@@ -57,17 +57,24 @@ export function experienceControllers(storage: UserStorage) {
         : SAVE_ERROR;
     },
   };
-  const experienceSchema = z.pipe(
-    z.extend(BaseExperienceSchema, { currentlyEmployed: checkbox() }),
-    z.transform((job) => ({
+  const serializeExperienceDates = z.transform(
+    (job: z.infer<typeof BaseExperienceSchema>) => ({
       ...job,
       startDate: job.startDate.toISOString(),
       endDate: job.endDate?.toISOString(),
-    })),
+    }),
+  );
+  const experienceFormSchema = z.pipe(
+    z.extend(BaseExperienceSchema, { currentlyEmployed: checkbox() }),
+    serializeExperienceDates,
+  );
+  const experienceEntrySchema = z.pipe(
+    BaseExperienceSchema,
+    serializeExperienceDates,
   );
   const experience = createBuilderController({
     route: 'experience',
-    schema: experienceSchema,
+    schema: experienceFormSchema,
     page: ExperiencePage,
     pageProps,
     read: () => storage.read(),
@@ -124,7 +131,7 @@ export function experienceControllers(storage: UserStorage) {
       const id = url.searchParams.get('jobId');
       const job = findExperience(envelope, id);
       if (!job || typed.jobId !== id) return { ok: false, error: 'not-found' };
-      const parsed = experienceSchema.safeParse({
+      const parsed = experienceEntrySchema.safeParse({
         ...job,
         details: typed.details,
       });
