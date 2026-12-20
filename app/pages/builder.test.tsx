@@ -33,6 +33,9 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   expect(html).toContain('data-rmx-reset-scroll="false"');
   expect(html).toContain('novalidate');
   expect(html).toContain('Resubmit');
+  expect(html).toMatch(
+    /<a [^>]*href="\/finish-up"[^>]*>Back without submitting<\/a>/,
+  );
   expect(html).toContain('/info?returnUrl=%2Ffinish-up');
   expect(html).toContain('start with your basic information.');
   expect(html).toContain('grid grid-cols-1 gap-6 sm:grid-cols-2');

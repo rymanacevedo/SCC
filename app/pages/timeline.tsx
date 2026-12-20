@@ -5,7 +5,7 @@ import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
 import { deleteVersion, readTimeline, readVersion } from '../api.ts';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
-import { stepPath } from '../steps.ts';
+import { editingPath, stepPath } from '../steps.ts';
 import { adoptVersion, sessionGeneration } from '../timeline/adopt.ts';
 import { hasUnsavedWork, readLocalWork } from '../timeline/local-work.ts';
 import {
@@ -114,7 +114,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
 
   async function chooseLatest(
     confirmed: boolean,
-  ): Promise<'go' | 'ask' | 'stay'> {
+  ): Promise<User | 'ask' | 'stay'> {
     for (let attempt = 0; attempt < LATEST_ATTEMPTS; attempt += 1) {
       await syncRunner.settled(handle.signal);
       const before = localState();
@@ -136,7 +136,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
         syncStorage.baseVersionId() === latest.id &&
         (work.hasDrafts || submittedSections(work.resume).length > 0)
       )
-        return 'go';
+        return work.resume;
       if (!confirmed && hasUnsavedWork(work, saved)) return 'ask';
       const resume = await select(latest.id);
       if (handle.signal.aborted) return 'stay';
@@ -148,7 +148,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
         selectedFailed = true;
         return 'stay';
       }
-      return 'go';
+      return resume;
     }
     deleteError = TIMELINE_CHANGED;
     return 'stay';
@@ -163,8 +163,8 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     const outcome = await chooseLatest(confirmed);
     pending = false;
     if (handle.signal.aborted) return;
-    if (outcome === 'go') {
-      await (handle.props.navigate ?? navigateTo)(stepPath('resume'));
+    if (typeof outcome === 'object') {
+      await (handle.props.navigate ?? navigateTo)(editingPath(outcome));
       return;
     }
     confirming = outcome === 'ask';

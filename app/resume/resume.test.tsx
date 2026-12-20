@@ -114,6 +114,14 @@ test('Preview contains every Block in order and one Edit link per Section that R
   expect(partial).not.toContain('<script>');
   expect(partial.match(/href=/g)?.length).toBe(1);
 });
+test('a partial Preview links back to the first unfinished builder step', async () => {
+  const partial = { info: user.info };
+  const html = await renderToString(
+    <ResumePage outline={createOutline(partial)} user={partial} />,
+  );
+  expect(html).toMatch(/<a [^>]*href="\/experience"[^>]*>Back to editing<\/a>/);
+});
+
 test('Preview toolbar offers primary Export buttons and blue Edit links without Start over', async () => {
   const html = await renderToString(<ResumePage outline={outline} />);
   const doc = new DOMParser().parseFromString(html, 'text/html');

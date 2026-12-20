@@ -233,6 +233,10 @@ export function guardStep(
   }
 }
 
+export function editingPath(user: User): string {
+  return guardStep('finish-up', user) ?? stepPath('finish-up');
+}
+
 export function guardInitialUrl(
   url: URL,
   user: User,

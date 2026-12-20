@@ -87,11 +87,12 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
               <Alert tone="error">{message}</Alert>
             ))}
             <nav className="flex items-center justify-between gap-4 pt-4">
-              {!nav.returnUrl ? (
-                <ButtonLink href={nav.previous} variant="secondary">
-                  Previous
-                </ButtonLink>
-              ) : null}
+              <ButtonLink
+                href={nav.returnUrl ?? nav.previous}
+                variant="secondary"
+              >
+                {nav.returnUrl ? 'Back without submitting' : 'Previous'}
+              </ButtonLink>
               {handle.props.hideSubmit ? null : (
                 <Button
                   type="submit"

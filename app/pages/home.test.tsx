@@ -484,5 +484,5 @@ test('an unfamiliar Sign-in email can take the local work once the owner says so
     path: '/api/timeline/versions',
     body: { saveId: expect.any(String), resume: summaryUser },
   });
-  expect(home.navigations).toEqual(['/resume']);
+  expect(home.navigations).toEqual(['/summary']);
 });
