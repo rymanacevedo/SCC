@@ -30,6 +30,10 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 
 **10. Timeline reads are bodiless `GET`s behind the cross-site half of the Same-origin guard.** They carry no `Content-Type` to check, so `crossSiteGuard` refuses only `Sec-Fetch-Site: cross-site`; geo-restriction and the `Error envelope` apply as on every other route. An unknown or malformed version id and another owner's version id are both a `404`.
 
+**11. Deletion keeps the timeline non-empty or removes the owner entirely.** `DELETE /api/timeline/versions/:versionId` removes the snapshot and its `meta:` key in one transaction. Deleting Latest needs `?baseVersionId=<Latest id>` (`412` with the current Latest otherwise) and promotes the version before it. The only remaining version is refused with `409`: the owner uses `DELETE /api/timeline`, which empties the object with `deleteAll()` and clears the cookie, so every other device gets `401` on its next request. A `save:` record of a deleted version is kept as superseded, so a late copy of that save is answered `412` instead of bringing the version back. Both deletions are bodiless and sit behind the same guards as the reads (item 10).
+
+**12. Only the owner doing something slides the 80-minute idle expiry.** A request with `?background=1` (a clean tab checking for a newer Latest, a save retried on a timer or after a reconnect or reload) authenticates without sliding it. A background save still extends `timelineExpiresAt`, because the Resume timeline did change. `POST /api/auth/sign-out` deletes the caller's session only, answers `200` and clears the cookie whether or not a session matched.
+
 ## Consequences
 
 - The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.
