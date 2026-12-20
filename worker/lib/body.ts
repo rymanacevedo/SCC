@@ -1,4 +1,5 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
+import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
 
 const MAX_JSON_BYTES_PER_CODE_UNIT = 6;
 const JSON_STRUCTURE_BYTES = 1024;
@@ -6,6 +7,12 @@ const JSON_STRUCTURE_BYTES = 1024;
 export function jsonBodyLimit(maxStringLength: number) {
   return maxStringLength * MAX_JSON_BYTES_PER_CODE_UNIT + JSON_STRUCTURE_BYTES;
 }
+
+// Derived from the shared User caps, so a Resume the Builder accepts is never
+// refused as too large (ADR-0004).
+export const saveRequestBodyLimit =
+  jsonBodyLimit(SAVE_REQUEST_SIZE.stringLength) +
+  SAVE_REQUEST_SIZE.structureBytes;
 
 export type BoundedJson =
   | { ok: true; value: unknown }
