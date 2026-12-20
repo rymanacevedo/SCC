@@ -37,9 +37,9 @@ Fill in as each milestone passes. These lines are the record.
 | milestone | date (UTC) |
 | --- | --- |
 | `scc` created (1.1) | 2026-10-14 (version `d53e1337`, from `50ad8a4`) |
-| Gate run passed (final attempt) | |
-| Smoke checks passed (3.2) | |
-| Netlify 301 live: cutover, rollback window opens (3.3) | |
+| Gate run passed (final attempt) | Gate 3 failed. Release exception approved 2026-12-20. |
+| Smoke checks (3.2) | 2026-12-20, public issue test waived |
+| Netlify 301 live: cutover, rollback window opens (3.3) | [2026-12-20 19:26:13 UTC](https://app.netlify.com/projects/sccc/deploys/6b282bd4557aa63245cb08fc) |
 | `scc-backend` deleted: rollback window closes (3.5) | |
 | Report run committed | |
 | Netlify site deleted (cutover + 30 days) | |
@@ -454,6 +454,13 @@ Old-origin `sessionStorage` is not carried over, by design
 is sent to the first missing step (`/info` for a fresh tab) when opening `/summary`.
 
 ### 3.4 Re-check through the redirect
+
+Production deploy `6b282bd4557aa63245cb08fc` returned 301 for all four draft checks.
+The query-string check reached the Worker in one hop with HTTP 200. A clean browser
+opened the old Summary link, reached `/info`, completed the Builder with manual
+answers and downloaded both exports. The automated browser received a 401 challenge
+for skills. Live suggestions were confirmed by the release owner before cutover.
+Keep `scc-backend` in place until a separate retirement decision.
 
 Open `https://sccc.netlify.app/summary` in a fresh browser tab: it must land on the Worker's
 `/info` (first missing step for an empty User) and suggestions must still work after filling a job. This is the
