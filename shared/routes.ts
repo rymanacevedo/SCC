@@ -15,6 +15,7 @@ export const APP_ROUTE_PATTERNS = [
   '/resume',
   '/skills',
   '/summary',
+  '/timeline',
 ] as const;
 
 export const AUTH_PATHS = {
@@ -22,7 +23,11 @@ export const AUTH_PATHS = {
   verifyCode: '/api/auth/verify-code',
   cancelCode: '/api/auth/cancel-code',
 } as const;
+export const TIMELINE_PATH = '/api/timeline';
 export const TIMELINE_VERSIONS_PATH = '/api/timeline/versions';
+export const TIMELINE_VERSION_PATTERN = `${TIMELINE_VERSIONS_PATH}/:versionId`;
+export const timelineVersionPath = (versionId: string) =>
+  `${TIMELINE_VERSIONS_PATH}/${encodeURIComponent(versionId)}`;
 
 export const API_ROUTE_PATTERNS = [
   AUTH_PATHS.cancelCode,
@@ -35,7 +40,9 @@ export const API_ROUTE_PATTERNS = [
   '/api/report-issue',
   '/api/skills',
   '/api/summaries',
+  TIMELINE_PATH,
   TIMELINE_VERSIONS_PATH,
+  TIMELINE_VERSION_PATTERN,
 ] as const;
 
 export const UNKNOWN_ROUTE = '/[unknown-route]';
@@ -45,7 +52,23 @@ export function matchRoute(
   patterns: readonly string[],
 ): string {
   const path = pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
-  return patterns.find((pattern) => pattern === path) ?? UNKNOWN_ROUTE;
+  const segments = path.split('/');
+  return (
+    patterns.find((pattern) => pattern === path) ??
+    patterns.find((pattern) => {
+      if (!pattern.includes('/:')) return false;
+      const expected = pattern.split('/');
+      return (
+        expected.length === segments.length &&
+        expected.every((segment, index) =>
+          segment.startsWith(':')
+            ? segments[index] !== ''
+            : segment === segments[index],
+        )
+      );
+    }) ??
+    UNKNOWN_ROUTE
+  );
 }
 
 export function routeOf(value: string, patterns: readonly string[]): string {

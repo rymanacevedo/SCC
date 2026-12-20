@@ -42,27 +42,32 @@ function PreviewBlock(handle: Handle<{ block: Block }>) {
     }
   };
 }
-export function Preview(handle: Handle<{ outline: Outline }>) {
+// `readOnly` drops the links back to the Builder pages, for a Resume that is
+// not the one being edited (a saved Resume version).
+export function Preview(
+  handle: Handle<{ outline: Outline; readOnly?: boolean }>,
+) {
   return () => (
     <article aria-label="Resume Preview">
       {handle.props.outline.map((block, index, blocks) => (
         <div>
-          {blocks[index - 1]?.section !== block.section && (
-            <div className="flex justify-end">
-              <TextLink
-                href={hrefWithReturn(
-                  editPaths[block.section],
-                  stepPath('resume'),
-                )}
-              >
-                Edit{' '}
-                {block.section === 'info'
-                  ? 'Info'
-                  : block.section.charAt(0).toUpperCase() +
-                    block.section.slice(1)}
-              </TextLink>
-            </div>
-          )}
+          {!handle.props.readOnly &&
+            blocks[index - 1]?.section !== block.section && (
+              <div className="flex justify-end">
+                <TextLink
+                  href={hrefWithReturn(
+                    editPaths[block.section],
+                    stepPath('resume'),
+                  )}
+                >
+                  Edit{' '}
+                  {block.section === 'info'
+                    ? 'Info'
+                    : block.section.charAt(0).toUpperCase() +
+                      block.section.slice(1)}
+                </TextLink>
+              </div>
+            )}
           <PreviewBlock block={block} />
         </div>
       ))}

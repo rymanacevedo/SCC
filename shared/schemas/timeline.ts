@@ -81,6 +81,16 @@ export const saveVersionResponseSchema = z.object({
   latest: resumeVersionSchema,
 });
 
+export const timelineResponseSchema = z.object({
+  versions: z.array(resumeVersionSchema),
+});
+export type TimelineResponse = z.infer<typeof timelineResponseSchema>;
+export const resumeSnapshotResponseSchema = z.object({
+  version: resumeVersionSchema,
+  resume: UserSchema,
+});
+export type ResumeSnapshot = z.infer<typeof resumeSnapshotResponseSchema>;
+
 const { id, info, experience, education, skills, summary } = USER_LIMITS;
 const longestEducationLevel = educationLevels.reduce((longest, level) =>
   level.length > longest.length ? level : longest,

@@ -1,0 +1,259 @@
+import { type Handle, navigate as navigateTo, on } from 'remix/component';
+import type { RemixNode } from 'remix/component/jsx-runtime';
+import { submittedSections } from '../../shared/resumeDiff.ts';
+import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
+import { readTimeline, readVersion } from '../api.ts';
+import { createOutline } from '../resume/outline.ts';
+import { Preview } from '../resume/preview.tsx';
+import { stepPath } from '../steps.ts';
+import { SavedAt } from '../timeline/saved-at.tsx';
+import { syncStorage } from '../timeline/sync-state.ts';
+import { Alert } from '../ui/alert.tsx';
+import { Button, ButtonLink } from '../ui/button.tsx';
+import { cardClass } from '../ui/card.tsx';
+import { PageHeading } from '../ui/heading.tsx';
+import { type User, userStorage } from '../user.ts';
+
+const TIMELINE_FAILED =
+  "We couldn't load your Resume timeline. Please try again.";
+const VERSION_FAILED =
+  "We couldn't load this Resume version. Please try again.";
+
+export interface TimelinePageProps {
+  navigate?: (path: string) => Promise<void>;
+}
+
+// The owner's Resume timeline: dated Resume versions on the left, a read-only
+// Preview of the selected one on the right. Nothing here changes a saved
+// version, and only Continue editing latest touches the local User.
+export function TimelinePage(handle: Handle<TimelinePageProps>) {
+  let state: 'loading' | 'ready' | 'signed-out' | 'failed' = 'loading';
+  // Newest first, so Latest leads the list.
+  let versions: ResumeVersion[] = [];
+  let selectedId: string | undefined;
+  let selectedFailed = false;
+  let confirming = false;
+  let pending = false;
+  const resumes = new Map<string, User>();
+
+  const render = () => (handle.signal.aborted ? undefined : handle.update());
+
+  async function resumeOf(versionId: string) {
+    const cached = resumes.get(versionId);
+    if (cached) return cached;
+    const snapshot = await readVersion(versionId, handle.signal);
+    if (!snapshot.ok) return undefined;
+    resumes.set(versionId, snapshot.value.resume);
+    return snapshot.value.resume;
+  }
+
+  async function select(versionId: string) {
+    selectedId = versionId;
+    selectedFailed = false;
+    await render();
+    const resume = await resumeOf(versionId);
+    if (handle.signal.aborted || selectedId !== versionId) return undefined;
+    selectedFailed = !resume;
+    await render();
+    return resume;
+  }
+
+  async function load() {
+    state = 'loading';
+    await render();
+    const timeline = await readTimeline({}, handle.signal);
+    if (handle.signal.aborted) return;
+    if (!timeline.ok) {
+      state = timeline.status === 401 ? 'signed-out' : 'failed';
+      await render();
+      return;
+    }
+    versions = timeline.value.versions.toReversed();
+    state = 'ready';
+    if (versions.length) await select(versions[0].id);
+    else await render();
+  }
+
+  async function continueLatest(confirmed: boolean) {
+    const latest = versions.at(0);
+    if (pending || !latest) return;
+    const stored = userStorage.read();
+    const user = stored.ok ? stored.value.user : {};
+    const hasWork =
+      stored.ok &&
+      (submittedSections(user).length > 0 ||
+        Object.keys(stored.value.drafts).length > 0);
+    const saved = syncStorage.status(user) === 'saved';
+    const go = () => (handle.props.navigate ?? navigateTo)(stepPath('resume'));
+    if (hasWork && saved && syncStorage.baseVersionId() === latest.id) {
+      await go();
+      return;
+    }
+    if (hasWork && !saved && !confirmed) {
+      confirming = true;
+      await render();
+      return;
+    }
+    pending = true;
+    confirming = false;
+    const resume = await select(latest.id);
+    pending = false;
+    if (handle.signal.aborted) return;
+    if (!resume || !userStorage.replace(resume).ok) {
+      selectedFailed = true;
+      await render();
+      return;
+    }
+    syncStorage.markSaved(latest.id, resume);
+    await go();
+  }
+
+  handle.queueTask(() => void load());
+
+  function message(text: string, action: RemixNode) {
+    return (
+      <section className="mx-auto max-w-xl py-16 text-center">
+        <PageHeading title="Resume timeline" subtitle={text} />
+        <div className="mt-6 flex justify-center">{action}</div>
+      </section>
+    );
+  }
+
+  return () => {
+    if (state === 'loading')
+      return (
+        <section className="mx-auto max-w-xl py-16 text-center">
+          <PageHeading title="Resume timeline" />
+          <p role="status" className="text-sm text-slate-600">
+            Loading your Resume timeline…
+          </p>
+        </section>
+      );
+    if (state === 'signed-out')
+      return message(
+        'Sign in to see your Resume timeline.',
+        <ButtonLink href="/">Continue my resume</ButtonLink>,
+      );
+    if (state === 'failed')
+      return (
+        <section className="mx-auto max-w-xl space-y-4 py-16 text-center">
+          <PageHeading title="Resume timeline" />
+          <Alert tone="error">{TIMELINE_FAILED}</Alert>
+          <Button mix={on('click', () => void load())}>Try again</Button>
+        </section>
+      );
+    const latest = versions.at(0);
+    if (!latest)
+      return message(
+        'No saved resume yet.',
+        <ButtonLink href={stepPath('info')}>Start my resume</ButtonLink>,
+      );
+    const selected =
+      versions.find((version) => version.id === selectedId) ?? latest;
+    const resume = resumes.get(selected.id);
+    return (
+      <section className="mx-auto max-w-6xl pb-16">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+          <h1 className="text-3xl font-bold text-slate-900">Resume timeline</h1>
+          <Button
+            disabled={pending}
+            mix={on('click', () => void continueLatest(false))}
+          >
+            Continue editing latest
+          </Button>
+        </div>
+        {confirming ? (
+          <div
+            data-confirm-continue
+            className="mb-6 space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+          >
+            <p className="text-sm text-slate-800">
+              This tab has changes that are not saved. Continuing replaces them
+              with your latest saved version.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                variant="dark"
+                mix={on('click', () => void continueLatest(true))}
+              >
+                Replace and continue
+              </Button>
+              <Button
+                variant="outline"
+                mix={on('click', () => {
+                  confirming = false;
+                  void render();
+                })}
+              >
+                Keep my changes
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[19rem_minmax(0,1fr)]">
+          <ol aria-label="Resume versions" className="space-y-2">
+            {versions.map((version) => {
+              const isSelected = version.id === selected.id;
+              return (
+                <li key={version.id}>
+                  <button
+                    type="button"
+                    data-version={version.id}
+                    aria-pressed={isSelected ? 'true' : 'false'}
+                    className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:outline-none ${
+                      isSelected
+                        ? 'border-blue-600 bg-blue-50/70 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                    mix={on('click', () => void select(version.id))}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-900">
+                        <SavedAt createdAt={version.createdAt} />
+                      </span>
+                      {version.id === latest.id ? (
+                        <span
+                          data-latest
+                          className="rounded bg-blue-600 px-2 py-0.5 text-xs font-bold text-white"
+                        >
+                          Latest
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-1.5 block text-xs text-slate-600">
+                      {version.description}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">
+              <span className="font-medium text-slate-800">
+                <SavedAt createdAt={selected.createdAt} />
+              </span>
+              <span
+                data-viewing
+                className="rounded bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700"
+              >
+                {selected.id === latest.id ? 'Latest' : 'Earlier version'}
+              </span>
+            </div>
+            {selectedFailed ? (
+              <Alert tone="error">{VERSION_FAILED}</Alert>
+            ) : resume ? (
+              <div className={cardClass('outlined', 'bg-white p-8')}>
+                <Preview outline={createOutline(resume)} readOnly />
+              </div>
+            ) : (
+              <p role="status" className="text-sm text-slate-600">
+                Loading this Resume version…
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  };
+}

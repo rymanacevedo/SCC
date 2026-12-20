@@ -7,7 +7,12 @@ import {
   spyOn,
   test,
 } from 'bun:test';
-import { AUTH_PATHS, TIMELINE_VERSIONS_PATH } from '../shared/routes.ts';
+import {
+  AUTH_PATHS,
+  TIMELINE_PATH,
+  TIMELINE_VERSIONS_PATH,
+  timelineVersionPath,
+} from '../shared/routes.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import {
   contractRequest,
@@ -645,6 +650,241 @@ test('a session idle for 80 minutes no longer saves', async () => {
   expect(
     (await save(cookie, { saveId: 'save-1', resume: RESUME })).status,
   ).toBe(401);
+});
+
+function read(cookie: string | undefined, path: string, router = api()) {
+  return router.fetch(
+    contractRequest(path, undefined, {
+      method: 'GET',
+      headers: cookie ? { Cookie: cookie } : {},
+    }),
+  );
+}
+
+async function saved(cookie: string, body: Record<string, unknown>) {
+  const response = await save(cookie, body);
+  expect(response.status).toBe(201);
+  const { latest } = (await response.json()) as {
+    latest: { id: string; createdAt: string; description: string };
+  };
+  return latest;
+}
+
+test('the owner reads their Resume timeline oldest first, and each Resume version as it was saved', async () => {
+  const { cookie } = await signIn();
+  const empty = await read(cookie, TIMELINE_PATH);
+  expect(empty.status).toBe(200);
+  expect(empty.headers.get('Cache-Control')).toBe('no-store');
+  expect(await empty.json()).toEqual({ versions: [] });
+
+  const first = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  now += MINUTE_MS;
+  const edited = {
+    ...RESUME,
+    skills: { expertRecommended: ['Mathematics'], other: [] },
+  };
+  const second = await saved(cookie, {
+    saveId: 'save-2',
+    baseVersionId: first.id,
+    resume: edited,
+  });
+
+  const timeline = await read(cookie, TIMELINE_PATH);
+  expect(await timeline.json()).toEqual({
+    versions: [
+      {
+        id: first.id,
+        createdAt: new Date(START).toISOString(),
+        description: 'First version',
+      },
+      {
+        id: second.id,
+        createdAt: new Date(START + MINUTE_MS).toISOString(),
+        description: 'Added Skills',
+      },
+    ],
+  });
+
+  const earlier = await read(cookie, timelineVersionPath(first.id));
+  expect(earlier.status).toBe(200);
+  expect(earlier.headers.get('Cache-Control')).toBe('no-store');
+  expect(await earlier.json()).toEqual({ version: first, resume: RESUME });
+  const latest = await read(cookie, timelineVersionPath(second.id));
+  expect(await latest.json()).toEqual({ version: second, resume: edited });
+
+  const unknown = await read(cookie, timelineVersionPath(crypto.randomUUID()));
+  expect(unknown.status).toBe(404);
+  const tooLong = await read(cookie, timelineVersionPath('v'.repeat(65)));
+  expect(tooLong.status).toBe(404);
+});
+
+test('a Resume timeline lists its versions in the order they were saved past the tenth', async () => {
+  const { cookie } = await signIn();
+  let ids: string[] = [];
+  for (let index = 0; index < 12; index += 1) {
+    now += MINUTE_MS;
+    const version = await saved(cookie, {
+      saveId: `save-${index}`,
+      baseVersionId: ids.at(-1),
+      resume: {
+        summary: { summary: `Summary number ${index} of the Resume.` },
+      },
+    });
+    ids = [...ids, version.id];
+  }
+  const { versions } = (await (await read(cookie, TIMELINE_PATH)).json()) as {
+    versions: { id: string }[];
+  };
+  expect(versions.map(({ id }) => id)).toEqual(ids);
+});
+
+test('reading a Resume timeline needs the session cookie, and one owner never reads another', async () => {
+  const ada = await signIn();
+  const version = await saved(ada.cookie, { saveId: 'save-1', resume: RESUME });
+  const grace = await signIn('grace@example.com');
+  const [ownerKey, sessionId, secret] = ada.cookie.split('=')[1].split('.');
+  const graceKey = grace.cookie.split('=')[1].split('.')[0];
+  for (const candidate of [
+    undefined,
+    '__Host-scc-session=not-a-session',
+    `__Host-scc-session=${ownerKey}.${crypto.randomUUID()}.${secret}`,
+    `__Host-scc-session=${graceKey}.${sessionId}.${secret}`,
+  ])
+    for (const path of [TIMELINE_PATH, timelineVersionPath(version.id)]) {
+      const response = await read(candidate, path);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: expect.any(String) });
+    }
+  const other = await read(grace.cookie, timelineVersionPath(version.id));
+  expect(other.status).toBe(404);
+  expect(await (await read(grace.cookie, TIMELINE_PATH)).json()).toEqual({
+    versions: [],
+  });
+});
+
+test('timeline reads sit behind the cross-site check, geo-restriction and GET', async () => {
+  const { cookie } = await signIn();
+  for (const path of [TIMELINE_PATH, timelineVersionPath('version-1')]) {
+    const request = (init: Parameters<typeof contractRequest>[2]) =>
+      api().fetch(
+        contractRequest(path, undefined, {
+          method: 'GET',
+          ...init,
+          headers: { Cookie: cookie, ...init?.headers },
+        }),
+      );
+    expect(
+      (await request({ headers: { 'Sec-Fetch-Site': 'cross-site' } })).status,
+    ).toBe(403);
+    expect((await request({ country: 'FR' })).status).toBe(403);
+    const put = await request({ method: 'PUT', body: '{}' });
+    expect(put.status).toBe(405);
+    expect(put.headers.get('Allow')).toBe('GET');
+  }
+});
+
+test('a foreground read keeps the session active; a background read does not', async () => {
+  const { cookie } = await signIn();
+  await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  now = START + 70 * MINUTE_MS;
+  expect((await read(cookie, `${TIMELINE_PATH}?background=1`)).status).toBe(
+    200,
+  );
+  now = START + 80 * MINUTE_MS;
+  expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
+
+  const again = await signIn();
+  now += 70 * MINUTE_MS;
+  expect((await read(again.cookie, TIMELINE_PATH)).status).toBe(200);
+  now += 70 * MINUTE_MS;
+  expect((await read(again.cookie, TIMELINE_PATH)).status).toBe(200);
+});
+
+test('timeline reads fail closed when the Resume timeline cannot be reached', async () => {
+  const log = spyOn(console, 'error').mockImplementation(() => {});
+  const { cookie } = await signIn();
+  const version = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const failing = api({
+    RESUME_TIMELINE: {
+      getByName: () => {
+        throw new Error(`storage failed for ${EMAIL} ${cookie}`);
+      },
+    },
+  });
+  for (const router of [failing, api({ RESUME_TIMELINE: undefined })])
+    for (const path of [TIMELINE_PATH, timelineVersionPath(version.id)]) {
+      const response = await read(cookie, path, router);
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        error: 'Failed to read Resume timeline',
+      });
+    }
+  const output = JSON.stringify(log.mock.calls);
+  expect(output).toContain('/api/timeline/versions/:versionId');
+  for (const value of [EMAIL, version.id, ...cookie.split('=')[1].split('.')])
+    expect(output).not.toContain(value);
+});
+
+test('an unfamiliar Sign-in email gets the same answers as a familiar one until its code is verified', async () => {
+  const owner = await signIn();
+  const version = await saved(owner.cookie, {
+    saveId: 'save-1',
+    resume: RESUME,
+  });
+  const shape = ({ response, challengeId }: typeof familiar) => ({
+    status: response.status,
+    headers: [...response.headers.keys()].sort(),
+    challengeId: typeof challengeId,
+  });
+
+  const familiar = await requestCode(EMAIL);
+  const unfamiliar = await requestCode('grace@example.com');
+  expect(familiar.response.status).toBe(200);
+  expect(shape(unfamiliar)).toEqual(shape(familiar));
+  expect(sent.at(-1)?.body.subject).toBe(sent.at(-2)?.body.subject);
+
+  const wrongFamiliar = await verify(
+    familiar.challengeId,
+    wrongCode(familiar.code),
+  );
+  const wrongUnfamiliar = await verify(
+    unfamiliar.challengeId,
+    wrongCode(unfamiliar.code),
+    'grace@example.com',
+  );
+  expect(wrongUnfamiliar.status).toBe(wrongFamiliar.status);
+  expect(await wrongUnfamiliar.json()).toEqual(await wrongFamiliar.json());
+
+  const returning = await verify(familiar.challengeId, familiar.code);
+  expect(await returning.json()).toEqual({ latest: version });
+  const fresh = await verify(
+    unfamiliar.challengeId,
+    unfamiliar.code,
+    'grace@example.com',
+  );
+  expect(fresh.status).toBe(200);
+  expect(await fresh.json()).toEqual({ latest: null });
+});
+
+test('changing the contact email on the Resume leaves the Sign-in email as it was', async () => {
+  const { cookie } = await signIn();
+  const first = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const moved = await saved(cookie, {
+    saveId: 'save-2',
+    baseVersionId: first.id,
+    resume: {
+      ...RESUME,
+      info: { ...RESUME.info, email: 'countess@example.com' },
+    },
+  });
+
+  expect((await signIn('countess@example.com')).body).toEqual({ latest: null });
+  const returning = await signIn();
+  expect(returning.body).toEqual({ latest: moved });
+  const { versions } = (await (
+    await read(returning.cookie, TIMELINE_PATH)
+  ).json()) as { versions: unknown[] };
+  expect(versions).toHaveLength(2);
 });
 
 test('a Resume timeline is deleted after the retention period without a sign-in or save', async () => {

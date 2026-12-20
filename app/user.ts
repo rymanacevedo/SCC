@@ -9,6 +9,7 @@ import {
   type Section,
   sectionSchemas,
   type User,
+  UserSchema,
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
@@ -201,8 +202,16 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
+  // Swaps the whole User for a saved Resume version. Drafts belong to the User
+  // they were typed against, so they go with it.
+  function replace(user: User): Result<Envelope> {
+    const parsed = UserSchema.safeParse(user);
+    if (!parsed.success) return { ok: false, error: 'validation' };
+    return save({ ...createEnvelope(), user: parsed.data });
+  }
   return {
     read,
+    replace,
     write,
     writeDraft,
     writeEntry,

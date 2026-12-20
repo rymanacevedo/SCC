@@ -79,7 +79,7 @@ The one pending Verification code an Owner key can hold: a challenge id, a per-c
 _Avoid_: login attempt, pending code
 
 ### Owner session
-A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes.
+A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes. Only a foreground request counts as activity: a read marked `?background=1` (a clean tab checking for a newer Latest) is authenticated without sliding the idle expiry.
 _Avoid_: login, token
 
 ## Quality measurement

@@ -3,6 +3,7 @@ import { validateTimelineEnvironment } from './lib/environment.ts';
 import { lazy } from './lib/lazy.ts';
 import {
   createTimelineOwner,
+  type ReadOptions,
   type SaveInput,
   type SessionCredentials,
 } from './lib/resume-timeline.ts';
@@ -42,6 +43,18 @@ export class ResumeTimeline extends DurableObject {
 
   saveVersion(session: SessionCredentials, save: SaveInput) {
     return this.owner().saveVersion(session, save);
+  }
+
+  readTimeline(session: SessionCredentials, options: ReadOptions) {
+    return this.owner().readTimeline(session, options);
+  }
+
+  readVersion(
+    session: SessionCredentials,
+    versionId: string,
+    options: ReadOptions,
+  ) {
+    return this.owner().readVersion(session, versionId, options);
   }
 
   alarm() {

@@ -24,6 +24,10 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 
 **7. Resend is a bounded upstream like the others ([ADR-0003](0003-upstream-bounds-and-cancellation.md)).** Each `POST /emails` attempt has an 8 second deadline. A timeout, network failure or `5xx` is retried once under the same `Idempotency-Key` (the challenge id), so a retry cannot send a second email. A `4xx` is never retried. A client disconnect aborts the call and leaves the challenge in place, because the email may already be on its way.
 
+**8. Listing a Resume timeline never reads a Resume.** Each Resume version is stored twice: its full snapshot under `version:<sequence>` and its id, date and description alone under `meta:<sequence>`. `GET /api/timeline` lists only the `meta:` keys, so its cost is bounded by the 200-version cap rather than by 200 snapshots of up to ~300 KiB. Anything that writes or deletes a snapshot must write or delete its `meta:` key in the same transaction.
+
+**9. Timeline reads are bodiless `GET`s behind the cross-site half of the Same-origin guard.** They carry no `Content-Type` to check, so `crossSiteGuard` refuses only `Sec-Fetch-Site: cross-site`; geo-restriction and the `Error envelope` apply as on every other route. An unknown or malformed version id and another owner's version id are both a `404`.
+
 ## Consequences
 
 - The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.

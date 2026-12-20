@@ -91,6 +91,10 @@ _Avoid_: Draft, Export, submission
 The owner's chronological history of dated Resume versions, each with a short description of what changed.
 _Avoid_: activity log, case history
 
+**Latest**:
+The newest Resume version on a Resume timeline, and the only one editing continues from. Earlier versions are read-only.
+_Avoid_: current version, head, live copy
+
 **Verification code**:
 A single-use 6-digit code sent to a Sign-in email and entered in the requesting tab to verify ownership before saving or opening a Resume timeline.
 _Avoid_: OTP, magic link, token, PIN

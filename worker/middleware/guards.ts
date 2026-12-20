@@ -6,10 +6,18 @@ import { type BoundedJson, readBoundedJson } from '../lib/body.ts';
 import { pathForLog } from '../lib/log.ts';
 import { apiError } from '../lib/response.ts';
 
+const crossSite = (request: Request) =>
+  request.headers.get('Sec-Fetch-Site') === 'cross-site'
+    ? apiError(403, 'Access denied: cross-site request')
+    : undefined;
+
+// The Same-origin guard for a request without a body.
+export const crossSiteGuard: Middleware = ({ request }, next) =>
+  crossSite(request) ?? next();
+
 export const sameOriginGuard: Middleware = ({ request }, next) => {
-  if (request.headers.get('Sec-Fetch-Site') === 'cross-site') {
-    return apiError(403, 'Access denied: cross-site request');
-  }
+  const refused = crossSite(request);
+  if (refused) return refused;
   if (
     request.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !==
     'application/json'

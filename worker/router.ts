@@ -10,7 +10,12 @@ import {
   USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
-import { AUTH_PATHS, TIMELINE_VERSIONS_PATH } from '../shared/routes.ts';
+import {
+  AUTH_PATHS,
+  TIMELINE_PATH,
+  TIMELINE_VERSION_PATTERN,
+  TIMELINE_VERSIONS_PATH,
+} from '../shared/routes.ts';
 import {
   GENERATED_OUTPUT_LIMITS,
   generationRequestSchema,
@@ -45,6 +50,7 @@ import {
 import {
   bodyValidation,
   createGeoRestrictionMiddleware,
+  crossSiteGuard,
   createProfanityFilter,
   sameOriginGuard,
 } from './middleware/guards.ts';
@@ -142,6 +148,25 @@ export function createApiRouter(
           throw new Error('Missing validated request body');
         return handler(payload, context.request);
       },
+    });
+  }
+  function registerRead(
+    path: string,
+    handler: (context: RequestContext) => Promise<Response>,
+    errorPolicy: RouteErrorPolicy,
+  ) {
+    const methodGuard: Middleware = ({ request }, next) =>
+      request.method === 'GET'
+        ? next()
+        : apiError(405, 'Method not allowed', undefined, { Allow: 'GET' });
+    router.route('ANY', path, {
+      middleware: [
+        methodGuard,
+        createRouteErrorMiddleware(path, undefined, errorPolicy),
+        crossSiteGuard,
+        geoGuard,
+      ],
+      handler,
     });
   }
   function generationRoute(
@@ -268,6 +293,25 @@ export function createApiRouter(
       logReportMetadata: false,
       errorMessage: 'Failed to save Resume version',
     },
+  );
+  const timelineReadErrors: RouteErrorPolicy = {
+    unknownErrorStatus: 500,
+    logReportMetadata: false,
+    errorMessage: 'Failed to read Resume timeline',
+  };
+  registerRead(
+    TIMELINE_PATH,
+    ({ request }) => personalHistory.readTimeline(request),
+    timelineReadErrors,
+  );
+  registerRead(
+    TIMELINE_VERSION_PATTERN,
+    ({ request, params }) =>
+      personalHistory.readVersion(
+        request,
+        (params as { versionId?: string }).versionId ?? '',
+      ),
+    timelineReadErrors,
   );
   return router;
 }

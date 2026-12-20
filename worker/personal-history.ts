@@ -1,5 +1,8 @@
 import { AUTH_PATHS } from '../shared/routes.ts';
-import type { SaveVersionRequest } from '../shared/schemas/timeline.ts';
+import {
+  type SaveVersionRequest,
+  timelineIdSchema,
+} from '../shared/schemas/timeline.ts';
 import { validateTimelineEnvironment } from './lib/environment.ts';
 import { emailHash } from './lib/hash.ts';
 import { lazy } from './lib/lazy.ts';
@@ -46,6 +49,13 @@ export function createPersonalHistory(env: object) {
       session: { id, secret } satisfies SessionCredentials,
     };
   }
+  const unauthorized = () =>
+    apiError(401, 'Sign in to continue', undefined, NO_STORE);
+  // A clean tab checking for a newer Latest says so, and the check does not
+  // count as the owner being active.
+  const readOptions = (request: Request) => ({
+    foreground: !new URL(request.url).searchParams.has('background'),
+  });
 
   return {
     async requestCode({ email }: { email: string }, request: Request) {
@@ -135,7 +145,7 @@ export function createPersonalHistory(env: object) {
         : ({ status: 'unauthorized' } as const);
       switch (outcome.status) {
         case 'unauthorized':
-          return apiError(401, 'Sign in to save', undefined, NO_STORE);
+          return unauthorized();
         case 'conflict':
           return Response.json(
             { error: 'Base version is not Latest', latest: outcome.latest },
@@ -148,6 +158,38 @@ export function createPersonalHistory(env: object) {
             { latest: outcome.latest },
             { status: outcome.status === 'created' ? 201 : 200 },
           );
+      }
+    },
+
+    async readTimeline(request: Request) {
+      const signedIn = sessionFor(request);
+      const outcome = signedIn
+        ? await signedIn.owner.readTimeline(
+            signedIn.session,
+            readOptions(request),
+          )
+        : ({ status: 'unauthorized' } as const);
+      return outcome.status === 'found'
+        ? ok({ versions: outcome.versions })
+        : unauthorized();
+    },
+
+    async readVersion(request: Request, versionId: string) {
+      const signedIn = sessionFor(request);
+      if (!signedIn) return unauthorized();
+      const id = timelineIdSchema.safeParse(versionId);
+      const outcome = await signedIn.owner.readVersion(
+        signedIn.session,
+        id.success ? id.data : '',
+        readOptions(request),
+      );
+      switch (outcome.status) {
+        case 'unauthorized':
+          return unauthorized();
+        case 'missing':
+          return apiError(404, 'Resume version not found', undefined, NO_STORE);
+        default:
+          return ok({ version: outcome.version, resume: outcome.resume });
       }
     },
   };

@@ -14,7 +14,7 @@ const VERSION = {
 const WRONG_CODE = "That code didn't work. Check the code and try again.";
 const INVALID_CODE = 'This code is no longer valid. Send a new code.';
 
-type Call = { path: string; body: Record<string, unknown> };
+type Call = { path: string; body: Record<string, unknown> | undefined };
 type Reply = () => Response | Promise<Response>;
 
 let calls: Call[] = [];
@@ -33,7 +33,10 @@ beforeEach(() => {
   window.sessionStorage.clear();
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
-    calls.push({ path, body: JSON.parse(String(init?.body)) });
+    calls.push({
+      path,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
     const reply = replies[path]?.shift();
     if (!reply) throw new Error(`Unexpected request to ${path}`);
     return reply();
@@ -48,12 +51,20 @@ afterEach(() => {
 
 function mount(initial: User = summaryUser) {
   let current = initial;
+  let navigations: string[] = [];
   let update = async () => {};
   function Harness(handle: Handle) {
     update = async () => {
       await handle.update();
     };
-    return () => <SaveDock user={current} />;
+    return () => (
+      <SaveDock
+        user={current}
+        navigate={async (path) => {
+          navigations = [...navigations, path];
+        }}
+      />
+    );
   }
   const view = render(<Harness />);
   cleanups.push(view.cleanup);
@@ -88,6 +99,9 @@ function mount(initial: User = summaryUser) {
   return {
     view,
     dialog,
+    get navigations() {
+      return navigations;
+    },
     button,
     click,
     status: () => view.$('[data-save-status]')?.textContent,
@@ -267,7 +281,7 @@ test('a Section edited while verifying leaves Unsaved changes after the first ve
   replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
 
-  expect(calls.at(-1)?.body.resume).toEqual(summaryUser);
+  expect(calls.at(-1)?.body?.resume).toEqual(summaryUser);
   expect(dock.status()).toBe('Unsaved changes');
   await dock.edit(summaryUser);
   expect(dock.status()).toBe('Saved');
@@ -381,20 +395,169 @@ test('a first version that fails to upload leaves Unsaved changes and the local 
   ]);
 });
 
-test('an email that already owns a Resume timeline uploads nothing', async () => {
-  const dock = mount();
+const SAVED_RESUME = { summary: { summary: 'x'.repeat(60) } };
+
+async function verifyIntoHistory(dock: ReturnType<typeof mount>) {
   await openPopup(dock);
   replies['/api/auth/verify-code'] = [json({ latest: VERSION })];
   await dock.enterCode('123456');
+}
+
+test('an email that already owns a Resume timeline asks before either copy changes', async () => {
+  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ kept: true }));
+  const dock = mount();
+  await verifyIntoHistory(dock);
+
   expect(calls.map(({ path }) => path)).toEqual([
     '/api/auth/request-code',
     '/api/auth/verify-code',
   ]);
+  expect(dock.dialog.open).toBe(true);
+  expect(dock.dialog.querySelector('input[name="code"]')).toBeNull();
+  expect(dock.dialog.textContent).toContain('First version');
+  expect(dock.dialog.querySelector('time')?.getAttribute('datetime')).toBe(
+    VERSION.createdAt,
+  );
+  for (const choice of [
+    'Save this resume as my latest version',
+    'Use my saved resume',
+    'Keep working here',
+  ])
+    expect(dock.button(choice)).toBeDefined();
+  expect(dock.status()).toBe('Not saved');
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe('{"kept":true}');
+});
+
+test('keeping the local Resume closes the prompt with nothing uploaded or replaced', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  await dock.click('Keep working here');
+  expect(calls).toHaveLength(2);
   expect(dock.dialog.open).toBe(false);
-  expect(dock.status()).toBe('Unsaved changes');
+  expect(dock.status()).toBe('Not saved');
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(dock.navigations).toEqual([]);
+});
+
+test('saving the local Resume into existing history makes it the new Latest on top of the saved one', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  const next = { ...VERSION, id: 'version-2', description: 'Added Skills' };
+  replies['/api/timeline/versions'] = [
+    json({ error: 'private' }, 500),
+    json({ latest: next }, 201),
+  ];
+  await dock.click('Save this resume as my latest version');
+  expect(dock.dialog.open).toBe(true);
   expect(dock.alerts()).toEqual([
-    'This email already has saved progress. Nothing here was uploaded.',
+    "We couldn't save your resume right now. Please try again.",
   ]);
+  expect(dock.status()).toBe('Not saved');
+
+  await dock.click('Save this resume as my latest version');
+  const saves = calls.filter(({ path }) => path === '/api/timeline/versions');
+  expect(saves[0].body).toEqual({
+    saveId: expect.any(String),
+    baseVersionId: 'version-1',
+    resume: summaryUser,
+  });
+  expect(saves[1].body).toEqual(saves[0].body);
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Saved');
+  expect(dock.navigations).toEqual([]);
+});
+
+test('a saved Resume that changed while choosing is shown again before anything is saved', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  const newer = { ...VERSION, id: 'version-9', description: 'Updated Summary' };
+  replies['/api/timeline/versions'] = [
+    json({ error: 'stale', latest: newer }, 412),
+    json({ latest: { ...newer, id: 'version-10' } }, 201),
+  ];
+  replies['/api/timeline'] = [json({ versions: [VERSION, newer] })];
+  await dock.click('Save this resume as my latest version');
+  expect(dock.dialog.open).toBe(true);
+  expect(dock.dialog.textContent).toContain('Updated Summary');
+  expect(dock.alerts()).toEqual([
+    'Your saved resume just changed on another device. Choose again.',
+  ]);
+
+  await dock.click('Save this resume as my latest version');
+  expect(calls.at(-1)?.body).toMatchObject({ baseVersionId: 'version-9' });
+  expect(dock.status()).toBe('Saved');
+});
+
+test('switching to the saved Latest replaces the local Resume only after confirming the loss', async () => {
+  window.sessionStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ drafts: { experience: { jobTitle: 'Unfinished' } } }),
+  );
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  await dock.click('Use my saved resume');
+  expect(calls).toHaveLength(2);
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(dock.dialog.textContent).toContain('will be lost');
+
+  await dock.click('Back');
+  expect(dock.button('Keep working here')).toBeDefined();
+  expect(calls).toHaveLength(2);
+
+  await dock.click('Use my saved resume');
+  replies['/api/timeline/versions/version-1'] = [
+    json({ error: 'private' }, 500),
+    json({ version: VERSION, resume: SAVED_RESUME }),
+  ];
+  await dock.click('Replace the resume in this tab');
+  expect(dock.alerts()).toEqual([
+    "We couldn't load your saved resume right now. Please try again.",
+  ]);
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(dock.navigations).toEqual([]);
+
+  await dock.click('Replace the resume in this tab');
+  expect(calls.at(-1)).toEqual({
+    path: '/api/timeline/versions/version-1',
+    body: undefined,
+  });
+  const envelope = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY)!);
+  expect(envelope.user).toEqual(SAVED_RESUME);
+  expect(envelope.drafts).toEqual({});
+  expect(JSON.parse(window.sessionStorage.getItem(SYNC_KEY)!)).toMatchObject({
+    baseVersionId: 'version-1',
+  });
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.navigations).toEqual(['/timeline']);
+  expect(calls.filter(({ path }) => path === '/api/timeline/versions')).toEqual(
+    [],
+  );
+});
+
+test('dismissing the conflict prompt with Escape keeps the local Resume and cancels nothing', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  await dock.view.act(async () => {
+    dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(calls).toHaveLength(2);
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Not saved');
+});
+
+test('a signed-in owner reaches the Resume timeline from the dock', async () => {
+  const dock = mount();
+  expect(dock.view.$('a[href="/timeline"]')).toBeNull();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode('123456');
+  expect(dock.view.$('a[href="/timeline"]')?.textContent).toBe(
+    'Resume timeline',
+  );
 });
 
 test('a signed-in tab reads its status from session storage on the next page', async () => {

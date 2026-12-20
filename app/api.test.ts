@@ -15,6 +15,8 @@ import {
   createExperience,
   createSkills,
   createSummaries,
+  readTimeline,
+  readVersion,
   reportError,
   reportIssue,
 } from './api.ts';
@@ -256,4 +258,51 @@ test('a verification challenge retries once with the same resume and removes the
   } finally {
     delete browser.turnstile;
   }
+});
+
+test('timeline reads are GET requests without a body, and a background read says so', async () => {
+  const version = {
+    id: 'version-1',
+    createdAt: '2026-12-20T12:00:00.000Z',
+    description: 'First version',
+  };
+  const requests: { path: string; init?: RequestInit }[] = [];
+  mockFetch(async (path, init) => {
+    requests.splice(requests.length, 0, { path: String(path), init });
+    return String(path).startsWith('/api/timeline/versions/')
+      ? Response.json({ version, resume: { summary: { summary: 'Saved' } } })
+      : Response.json({ versions: [version] });
+  });
+  const signal = new AbortController().signal;
+
+  expect(await readTimeline({}, signal)).toEqual({
+    ok: true,
+    value: { versions: [version] },
+  });
+  expect(await readTimeline({ background: true })).toEqual({
+    ok: true,
+    value: { versions: [version] },
+  });
+  expect(await readVersion('version 1/..', signal)).toEqual({
+    ok: true,
+    value: { version, resume: { summary: { summary: 'Saved' } } },
+  });
+
+  expect(requests.map(({ path }) => path)).toEqual([
+    '/api/timeline',
+    '/api/timeline?background=1',
+    '/api/timeline/versions/version%201%2F..',
+  ]);
+  for (const { init } of requests) {
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+  }
+  expect(requests[0].init?.signal).toBe(signal);
+
+  mockFetch(async () => Response.json({ error: 'private' }, { status: 401 }));
+  expect(await readTimeline()).toEqual({
+    ok: false,
+    error: 'server',
+    status: 401,
+  });
 });

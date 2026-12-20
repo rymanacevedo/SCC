@@ -22,7 +22,9 @@ import { PrivacyPage } from './pages/privacy.tsx';
 import { Shell } from './pages/shell.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { SummaryPage } from './pages/summary.tsx';
+import { TimelinePage } from './pages/timeline.tsx';
 import { createResumeController } from './resume/controller.tsx';
+import { TIMELINE_PAGE } from './timeline/paths.ts';
 import { type UserStorage, userStorage } from './user.ts';
 
 export const builderPageIds = {
@@ -65,7 +67,11 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     },
   });
 
-  const routes = route({ home: get('/'), privacy: get('/privacy') });
+  const routes = route({
+    home: get('/'),
+    privacy: get('/privacy'),
+    timeline: get(TIMELINE_PAGE),
+  });
   router.map(
     routes,
     createController(routes, {
@@ -75,6 +81,9 @@ export function createAppRouter(storage: UserStorage = userStorage) {
         },
         privacy({ render }) {
           return render(<PrivacyPage />);
+        },
+        timeline({ render }) {
+          return render(<TimelinePage />);
         },
       },
     }),

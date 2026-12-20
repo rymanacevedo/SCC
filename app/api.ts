@@ -4,7 +4,12 @@ import {
   type SanitizedUserIssueReport,
 } from '../shared/errorReporting.ts';
 import type { FailureCode, Result } from '../shared/result.ts';
-import { AUTH_PATHS, TIMELINE_VERSIONS_PATH } from '../shared/routes.ts';
+import {
+  AUTH_PATHS,
+  TIMELINE_PATH,
+  TIMELINE_VERSIONS_PATH,
+  timelineVersionPath,
+} from '../shared/routes.ts';
 import {
   ExperienceSchema,
   type GenerationRequest,
@@ -15,8 +20,10 @@ import {
 import {
   cancelCodeResponseSchema,
   requestCodeResponseSchema,
+  resumeSnapshotResponseSchema,
   type SaveVersionRequest,
   saveVersionResponseSchema,
+  timelineResponseSchema,
   verifyCodeResponseSchema,
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
@@ -30,20 +37,15 @@ const failureCodeByStatus: Record<number, FailureCode> = {
   415: 'media-type',
   429: 'rate-limited',
 };
-async function post<T>(
+async function call<T>(
   path: string,
-  body: unknown,
+  init: RequestInit,
   schema: z.ZodMiniType<T>,
   signal?: AbortSignal,
   send: typeof fetchSuggestions = fetch,
 ): Promise<Result<T>> {
   try {
-    const response = await send(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal,
-    });
+    const response = await send(path, { ...init, signal });
     if (!response.ok)
       return {
         ok: false,
@@ -64,6 +66,26 @@ async function post<T>(
     return { ok: false, error: signal?.aborted ? 'aborted' : 'network' };
   }
 }
+const post = <T>(
+  path: string,
+  body: unknown,
+  schema: z.ZodMiniType<T>,
+  signal?: AbortSignal,
+  send?: typeof fetchSuggestions,
+) =>
+  call(
+    path,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    schema,
+    signal,
+    send,
+  );
+const get = <T>(path: string, schema: z.ZodMiniType<T>, signal?: AbortSignal) =>
+  call(path, { method: 'GET' }, schema, signal);
 export const createSummaries = (input: SummaryRequest, signal?: AbortSignal) =>
   post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
 export const createSkills = (input: GenerationRequest, signal?: AbortSignal) =>
@@ -92,3 +114,16 @@ export const cancelCode = (
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
 export const saveVersion = (input: SaveVersionRequest, signal?: AbortSignal) =>
   post(TIMELINE_VERSIONS_PATH, input, saveVersionResponseSchema, signal);
+// A background read is a clean tab checking for a newer Latest; the Worker does
+// not count it as the owner being active.
+export const readTimeline = (
+  { background = false }: { background?: boolean } = {},
+  signal?: AbortSignal,
+) =>
+  get(
+    background ? `${TIMELINE_PATH}?background=1` : TIMELINE_PATH,
+    timelineResponseSchema,
+    signal,
+  );
+export const readVersion = (versionId: string, signal?: AbortSignal) =>
+  get(timelineVersionPath(versionId), resumeSnapshotResponseSchema, signal);

@@ -13,6 +13,9 @@ const OWNER_KEY = 'owner';
 const CHALLENGE_KEY = 'challenge';
 const SESSION_PREFIX = 'session:';
 const VERSION_PREFIX = 'version:';
+// A Resume version's metadata without its snapshot, so listing a Resume
+// timeline never reads the Resumes themselves.
+const VERSION_META_PREFIX = 'meta:';
 const SAVE_PREFIX = 'save:';
 const CODE_SPACE = 1_000_000;
 
@@ -75,6 +78,17 @@ export type SaveOutcome =
   | { status: 'conflict'; latest: ResumeVersion | null }
   | { status: 'full' };
 
+// A background read (a clean tab checking for a newer Latest) must not keep an
+// abandoned session alive, so only a foreground read slides the idle expiry.
+export type ReadOptions = { foreground: boolean };
+export type TimelineOutcome =
+  | { status: 'found'; versions: ResumeVersion[] }
+  | { status: 'unauthorized' };
+export type VersionOutcome =
+  | { status: 'found'; version: ResumeVersion; resume: User }
+  | { status: 'unauthorized' }
+  | { status: 'missing' };
+
 export type TimelineOwner = {
   requestCode(): Promise<CodeRequest>;
   discardChallenge(challengeId: string): Promise<void>;
@@ -87,6 +101,15 @@ export type TimelineOwner = {
     session: SessionCredentials,
     save: SaveInput,
   ): Promise<SaveOutcome>;
+  readTimeline(
+    session: SessionCredentials,
+    options: ReadOptions,
+  ): Promise<TimelineOutcome>;
+  readVersion(
+    session: SessionCredentials,
+    versionId: string,
+    options: ReadOptions,
+  ): Promise<VersionOutcome>;
 };
 export type ResumeTimelineNamespace = {
   getByName(name: string): {
@@ -175,17 +198,49 @@ export function createTimelineOwner(
     { id }: SessionCredentials,
     secretHash: string,
     now: number,
+    slide = true,
   ) {
     const key = `${SESSION_PREFIX}${id}`;
     const session = kv.get(key) as Session | undefined;
     if (!session || !constantTimeEqual(session.secretHash, secretHash))
       return false;
+    if (!slide) return true;
     kv.put(key, {
       ...session,
       lastActiveAt: now,
       idleExpiresAt: now + SESSION_IDLE_MS,
     } satisfies Session);
     return true;
+  }
+
+  // Oldest first: keys sort as text, so the sequence in the key orders them.
+  function versions() {
+    return (
+      Array.from(kv.list({ prefix: VERSION_META_PREFIX })) as [
+        string,
+        ResumeVersion,
+      ][]
+    )
+      .map(([key, version]) => ({
+        sequence: Number(key.slice(VERSION_META_PREFIX.length)),
+        version,
+      }))
+      .sort((a, b) => a.sequence - b.sequence);
+  }
+
+  async function read<T extends { status: string }>(
+    session: SessionCredentials,
+    { foreground }: ReadOptions,
+    run: () => T,
+  ) {
+    const secretHash = await sha256Hex(session.secret);
+    return settle<T | { status: 'unauthorized' }>((now) => ({
+      wiped: false,
+      value:
+        owner() && authenticate(session, secretHash, now, foreground)
+          ? run()
+          : { status: 'unauthorized' },
+    }));
   }
 
   return {
@@ -315,6 +370,7 @@ export function createTimelineOwner(
           ...version,
           resume,
         } satisfies StoredVersion);
+        kv.put(`${VERSION_META_PREFIX}${sequence}`, version);
         kv.put(`${SAVE_PREFIX}${saveId}`, { version, savedAt: now });
         kv.put(OWNER_KEY, {
           ...kept,
@@ -323,6 +379,26 @@ export function createTimelineOwner(
           latest: { ...version, sequence },
         } satisfies Owner);
         return { wiped: false, value: { status: 'created', latest: version } };
+      });
+    },
+
+    readTimeline(session, options) {
+      return read<TimelineOutcome>(session, options, () => ({
+        status: 'found',
+        versions: versions().map(({ version }) => version),
+      }));
+    },
+
+    readVersion(session, versionId, options) {
+      return read<VersionOutcome>(session, options, () => {
+        const found = versions().find(
+          ({ version }) => version.id === versionId,
+        );
+        if (!found) return { status: 'missing' };
+        const { resume } = kv.get(
+          `${VERSION_PREFIX}${found.sequence}`,
+        ) as StoredVersion;
+        return { status: 'found', version: found.version, resume };
       });
     },
 

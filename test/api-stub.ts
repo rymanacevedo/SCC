@@ -1,0 +1,96 @@
+export type ApiCall = {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | undefined;
+};
+type Reply = () => Response | Promise<Response>;
+
+export const jsonReply =
+  (body: unknown, status = 200): Reply =>
+  () =>
+    Response.json(body, { status });
+
+// Replaces `fetch` with queued replies per path and records every request, so
+// a Component test fails on any request it did not expect.
+export function stubApi() {
+  const original = globalThis.fetch;
+  let calls: ApiCall[] = [];
+  const replies: Record<string, Reply[]> = {};
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    calls = [
+      ...calls,
+      {
+        method: init?.method ?? 'GET',
+        path,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      },
+    ];
+    const reply = replies[path]?.shift();
+    if (!reply) throw new Error(`Unexpected request to ${path}`);
+    return reply();
+  }) as unknown as typeof fetch;
+  return {
+    replies,
+    get calls() {
+      return calls;
+    },
+    paths: () => calls.map(({ path }) => path),
+    restore() {
+      globalThis.fetch = original;
+    },
+  };
+}
+
+type View = {
+  container: Element;
+  act(run: () => void | Promise<void>): Promise<void> | void;
+};
+
+// The clicks and submits a Component test makes, each settled before it returns.
+export function interactions(view: View) {
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  const button = (label: string) =>
+    [...view.container.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent?.trim() === label,
+    ) as HTMLButtonElement | undefined;
+  return {
+    settle: () =>
+      view.act(async () => {
+        await settle();
+      }),
+    button,
+    async click(label: string) {
+      const target = button(label);
+      if (!target) throw new Error(`No "${label}" button`);
+      await view.act(async () => {
+        target.click();
+        await settle();
+      });
+    },
+    async submit(form: string, field: string, value?: string) {
+      const element = view.container.querySelector(form) as HTMLFormElement;
+      if (value !== undefined)
+        (element.querySelector(`[name="${field}"]`) as HTMLInputElement).value =
+          value;
+      await view.act(async () => {
+        element.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+        await settle();
+      });
+    },
+    text: () => view.container.textContent ?? '',
+    alerts: () =>
+      [...view.container.querySelectorAll('[role="alert"]')].map(
+        (alert) => alert.textContent,
+      ),
+  };
+}
+
+// happy-dom has no modal dialogs; opening and closing is all a test observes.
+export function modal(dialog: HTMLDialogElement) {
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  return dialog;
+}

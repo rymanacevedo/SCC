@@ -302,3 +302,25 @@ test('an entry commit past the Section cap is refused and preserves the User', (
     storage.writeEntry('education', { educationId: 'c', schoolName: 'C' }).ok,
   ).toBe(true);
 });
+
+test('replacing the User swaps every Section, drops the Drafts, and refuses an invalid User', () => {
+  const { mock, storage } = setup();
+  storage.write('info', info);
+  storage.write('experience', experience);
+  storage.writeDraft('education', { schoolName: 'typed' });
+
+  const saved = {
+    summary: { summary: 'x'.repeat(60) },
+    skills: summaryUser.skills,
+  };
+  expect(storage.replace(saved)).toMatchObject({ ok: true });
+  expect(storage.read()).toMatchObject({ ok: true, value: { drafts: {} } });
+  expect(JSON.parse(mock.getItem(STORAGE_KEY)!).user).toEqual(saved);
+
+  const before = mock.getItem(STORAGE_KEY);
+  expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } })).toEqual({
+    ok: false,
+    error: 'validation',
+  });
+  expect(mock.getItem(STORAGE_KEY)).toBe(before);
+});

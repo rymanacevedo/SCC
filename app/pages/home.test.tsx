@@ -1,12 +1,295 @@
-import { expect, test } from 'bun:test';
-import { renderToString } from 'remix/component/server';
-import { buttonClass } from '../ui/button.tsx';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { render } from 'remix/component/test';
+import {
+  interactions,
+  jsonReply,
+  modal,
+  stubApi,
+} from '../../test/api-stub.ts';
+import { summaryUser } from '../../test/builder-fixtures.ts';
+import { SYNC_KEY } from '../timeline/sync-state.ts';
+import { STORAGE_KEY } from '../user.ts';
 import { HomePage } from './home.tsx';
 
-test('home offers the first Step', async () => {
-  const html = await renderToString(<HomePage />);
-  expect(html).toContain('href="/info"');
-  expect(html).toContain('Create Your Professional Resume');
-  expect(html).toContain('Create My Resume');
-  expect(html).toContain(buttonClass('primary', undefined, 'lg'));
+const VERSION = {
+  id: 'version-1',
+  createdAt: '2026-12-20T12:00:00.000Z',
+  description: 'First version',
+};
+const SAVED_RESUME = { summary: { summary: 'x'.repeat(60) } };
+
+let api: ReturnType<typeof stubApi>;
+const cleanups: (() => void)[] = [];
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  api = stubApi();
+});
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  api.restore();
+  window.sessionStorage.clear();
+});
+
+function storeLocal(envelope: { user?: object; drafts?: object }) {
+  window.sessionStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      version: 1,
+      timestamp: '2026-12-20T11:00:00.000Z',
+      user: {},
+      drafts: {},
+      ...envelope,
+    }),
+  );
+}
+const localUser = () =>
+  JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '{}').user;
+
+function mount() {
+  let navigations: string[] = [];
+  const view = render(
+    <HomePage
+      navigate={async (path) => {
+        navigations = [...navigations, path];
+      }}
+    />,
+  );
+  cleanups.splice(cleanups.length, 0, view.cleanup);
+  const dialog = modal(view.$('dialog') as HTMLDialogElement);
+  const page = interactions(view);
+  return {
+    ...page,
+    view,
+    dialog,
+    get navigations() {
+      return navigations;
+    },
+    sendEmail: (email: string) =>
+      page.submit('form[data-continue-email]', 'email', email),
+    enterCode: (code: string) => page.submit('dialog form', 'code', code),
+  };
+}
+
+async function verify(
+  home: ReturnType<typeof mount>,
+  latest: typeof VERSION | null,
+  email = 'ada@example.com',
+) {
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ challengeId: 'challenge-1' }),
+  ];
+  await home.sendEmail(email);
+  api.replies['/api/auth/verify-code'] = [jsonReply({ latest })];
+  await home.enterCode('123 456');
+}
+
+test('home is a split doorway: Start a new resume beside Continue my resume, with nothing sent', () => {
+  const home = mount();
+  const headings = [...home.view.container.querySelectorAll('h2')].map(
+    (heading) => heading.textContent,
+  );
+  expect(headings.slice(0, 2)).toEqual([
+    'Start a new resume',
+    'Continue my resume',
+  ]);
+  const start = home.view.$('a[href="/info"]');
+  expect(start?.textContent).toBe('Create My Resume');
+  const email = home.view.$(
+    'form[data-continue-email] input[name="email"]',
+  ) as HTMLInputElement;
+  expect(email.type).toBe('email');
+  expect(email.getAttribute('autocomplete')).toBe('email');
+  expect(email.value).toBe('');
+  expect(home.dialog.open).toBe(false);
+  expect(api.calls).toEqual([]);
+  expect(document.querySelector('script[src]')).toBeNull();
+});
+
+test('Continue my resume sends only the Sign-in email and opens the same code popup', async () => {
+  storeLocal({ user: summaryUser });
+  const home = mount();
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ challengeId: 'challenge-1' }),
+  ];
+  await home.sendEmail(' Ada@Example.com ');
+  expect(api.calls).toEqual([
+    {
+      method: 'POST',
+      path: '/api/auth/request-code',
+      body: { email: 'ada@example.com' },
+    },
+  ]);
+  expect(home.dialog.open).toBe(true);
+  const code = home.dialog.querySelector(
+    'input[name="code"]',
+  ) as HTMLInputElement;
+  expect(code.getAttribute('inputmode')).toBe('numeric');
+  expect(code.getAttribute('autocomplete')).toBe('one-time-code');
+  expect(home.dialog.textContent).toContain('ada@example.com');
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+});
+
+test('an address that is not an email, or a code that cannot be sent, stays on the card', async () => {
+  const home = mount();
+  await home.sendEmail('ada at example');
+  expect(api.calls).toEqual([]);
+  expect(home.alerts()).toEqual([
+    'Check that your email address is entered correctly.',
+  ]);
+
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ error: 'private provider detail' }, 502),
+  ];
+  await home.sendEmail('ada@example.com');
+  expect(home.alerts()).toEqual([
+    "We couldn't send the code right now. Please try again.",
+  ]);
+  expect(home.text()).not.toContain('private provider detail');
+  expect(home.dialog.open).toBe(false);
+});
+
+test('an unfamiliar Sign-in email goes through the same code popup before Start my resume is offered', async () => {
+  const familiar = mount();
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ challengeId: 'challenge-1' }),
+  ];
+  await familiar.sendEmail('ada@example.com');
+  const popup = familiar.dialog.textContent?.replace('ada@', 'grace@');
+
+  const home = mount();
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ challengeId: 'challenge-2' }),
+  ];
+  await home.sendEmail('grace@example.com');
+  expect(home.dialog.textContent).toBe(popup ?? '');
+  expect(home.text()).not.toContain('Start my resume');
+
+  api.replies['/api/auth/verify-code'] = [jsonReply({ latest: null })];
+  await home.enterCode('123456');
+  expect(home.dialog.open).toBe(false);
+  expect(home.text()).toContain('No saved resume for this email yet.');
+  const start = [...home.view.container.querySelectorAll('a')].find(
+    (link) => link.textContent === 'Start my resume',
+  );
+  expect(start?.getAttribute('href')).toBe('/info');
+  expect(home.view.$('form[data-continue-email]')).toBeNull();
+  expect(api.paths()).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+  ]);
+  expect(home.navigations).toEqual([]);
+});
+
+test('returning with no local work loads Latest and opens the Resume timeline', async () => {
+  const home = mount();
+  api.replies['/api/timeline/versions/version-1'] = [
+    jsonReply({ version: VERSION, resume: SAVED_RESUME }),
+  ];
+  await verify(home, VERSION);
+  expect(api.calls.at(-1)).toEqual({
+    method: 'GET',
+    path: '/api/timeline/versions/version-1',
+    body: undefined,
+  });
+  expect(localUser()).toEqual(SAVED_RESUME);
+  expect(JSON.parse(window.sessionStorage.getItem(SYNC_KEY)!)).toMatchObject({
+    baseVersionId: 'version-1',
+  });
+  expect(home.navigations).toEqual(['/timeline']);
+});
+
+test('returning over unsaved local work asks first, and keeping it changes nothing', async () => {
+  storeLocal({
+    user: summaryUser,
+    drafts: { experience: { jobTitle: 'Unfinished' } },
+  });
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  const home = mount();
+  await verify(home, VERSION);
+
+  expect(api.paths()).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+  ]);
+  expect(home.dialog.open).toBe(true);
+  for (const choice of [
+    'Save this resume as my latest version',
+    'Use my saved resume',
+    'Keep working here',
+  ])
+    expect(home.button(choice)).toBeDefined();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+
+  await home.click('Keep working here');
+  expect(home.dialog.open).toBe(false);
+  expect(api.calls).toHaveLength(2);
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(home.navigations).toEqual([]);
+});
+
+test('returning over unsaved local work can save it as the new Latest without uploading a Draft', async () => {
+  storeLocal({
+    user: summaryUser,
+    drafts: { experience: { jobTitle: 'Unfinished' } },
+  });
+  const home = mount();
+  await verify(home, VERSION);
+  api.replies['/api/timeline/versions'] = [
+    jsonReply({ latest: { ...VERSION, id: 'version-2' } }, 201),
+  ];
+  await home.click('Save this resume as my latest version');
+  expect(api.calls.at(-1)).toEqual({
+    method: 'POST',
+    path: '/api/timeline/versions',
+    body: {
+      saveId: expect.any(String),
+      baseVersionId: 'version-1',
+      resume: summaryUser,
+    },
+  });
+  expect(JSON.stringify(api.calls)).not.toContain('Unfinished');
+  expect(localUser()).toEqual(summaryUser);
+  expect(JSON.parse(window.sessionStorage.getItem(SYNC_KEY)!)).toMatchObject({
+    baseVersionId: 'version-2',
+  });
+  expect(home.navigations).toEqual(['/timeline']);
+});
+
+test('returning over unsaved local work can switch to Latest after confirming the loss', async () => {
+  storeLocal({ user: summaryUser });
+  const home = mount();
+  await verify(home, VERSION);
+  await home.click('Use my saved resume');
+  expect(localUser()).toEqual(summaryUser);
+  api.replies['/api/timeline/versions/version-1'] = [
+    jsonReply({ version: VERSION, resume: SAVED_RESUME }),
+  ];
+  await home.click('Replace the resume in this tab');
+  expect(localUser()).toEqual(SAVED_RESUME);
+  expect(home.navigations).toEqual(['/timeline']);
+});
+
+test('an open Draft alone is local work: only switching or keeping is offered', async () => {
+  storeLocal({ drafts: { experience: { jobTitle: 'Unfinished' } } });
+  const home = mount();
+  await verify(home, VERSION);
+  expect(home.dialog.open).toBe(true);
+  expect(home.button('Save this resume as my latest version')).toBeUndefined();
+  expect(home.button('Use my saved resume')).toBeDefined();
+  expect(home.button('Keep working here')).toBeDefined();
+  expect(api.calls).toHaveLength(2);
+});
+
+test('a tab that is already signed in is offered its Resume timeline instead of the email form', () => {
+  window.sessionStorage.setItem(SYNC_KEY, JSON.stringify({}));
+  const home = mount();
+  expect(home.view.$('form[data-continue-email]')).toBeNull();
+  const link = [...home.view.container.querySelectorAll('a')].find(
+    (candidate) => candidate.getAttribute('href') === '/timeline',
+  );
+  expect(link?.textContent).toBe('Open Resume timeline');
 });
