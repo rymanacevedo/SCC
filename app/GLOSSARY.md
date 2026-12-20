@@ -79,6 +79,10 @@ _Avoid_: download, generate
 
 ## Personal history
 
+**Sign-in email**:
+The email address an owner verifies to access their single Resume timeline. It can differ from the contact email on the Resume.
+_Avoid_: Resume email, contact email
+
 **Resume version**:
 The full Resume as it stood at a particular point in the owner's saved history, even if some Sections were incomplete.
 _Avoid_: Draft, Export, submission

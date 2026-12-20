@@ -69,9 +69,9 @@ Tests verify observable external behavior through public interfaces using indepe
 
 ## Comments
 
-Source: issue #275 and the ADRs in `docs/adr/`.
+Source: issues #275 and #276, and the ADRs in `docs/adr/` and `<context>/docs/adr/`.
 
-Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. Reasoning behind a decision lives in an existing ADR, not in the code. ADRs are kept sparse: extend an existing one rather than adding a new one for a single comment.
+Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. Architectural decisions—choices that are hard to reverse, surprising without context, and the result of a real trade-off—belong in an ADR (extending an existing ADR when it governs the same concern, or adding a concise one per architectural boundary). Platform or library workarounds are pinned by Tests, and operational or dev-tooling invariants that Tests cannot express belong in a runbook under `docs/runbooks/` or `SECURITY-REVIEW.md`.
 
 ## Review
 
