@@ -49,7 +49,7 @@ function keepsFullNumber(
   inputType: string | undefined,
   hadSelection: boolean | undefined,
 ) {
-  if (inputType === 'insertText') return true;
+  if (inputType === 'insertText') return hadSelection !== true;
   return Boolean(inputType?.startsWith('insert')) && hadSelection === false;
 }
 

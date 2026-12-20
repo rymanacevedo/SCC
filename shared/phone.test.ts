@@ -118,6 +118,30 @@ describe('editPhoneInput', () => {
     ).toEqual({ value: '720-775-5473', cursor: 3 });
   });
 
+  test('typing over a selection in a full number replaces it and keeps the first 10 digits', () => {
+    expect(
+      editPhoneInput({
+        previous: '720-775-5473',
+        next: '7209775-5473',
+        cursor: 4,
+        inputType: 'insertText',
+        hadSelection: true,
+      }),
+    ).toEqual({ value: '720-977-5547', cursor: 5 });
+  });
+
+  test('typing into a full number at a collapsed caret keeps the existing digits', () => {
+    expect(
+      editPhoneInput({
+        previous: '720-775-5473',
+        next: '720-9775-5473',
+        cursor: 5,
+        inputType: 'insertText',
+        hadSelection: false,
+      }),
+    ).toEqual({ value: '720-775-5473', cursor: 3 });
+  });
+
   test('any insertion into a full number without a selection is dropped', () => {
     for (const inputType of [
       'insertFromPaste',

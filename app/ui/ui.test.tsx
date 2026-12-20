@@ -198,6 +198,26 @@ test('a masked Field formats its value and each edit through the mask', async ()
   expect(input.value).toBe('172-077-5547');
 });
 
+test('a masked Field replaces a selected dash with the typed digit', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  input.setSelectionRange(3, 4);
+  input.dispatchEvent(
+    new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText' }),
+  );
+  input.value = '7209775-5473';
+  input.setSelectionRange(4, 4);
+  await view.act(() => {
+    input.dispatchEvent(
+      new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+    );
+  });
+  expect(input.value).toBe('720-977-5547');
+  expect(input.selectionStart).toBe(5);
+});
+
 test('a masked Field on an input without a text selection still formats edits', async () => {
   const view = mount(
     <Field name="contact" label="Contact" type="email" mask={phoneMask} />,
