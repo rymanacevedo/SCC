@@ -291,13 +291,20 @@ export function createPersonalHistory(env: object) {
       );
     },
 
-    async cancelCode({
-      email,
-      challengeId,
-    }: {
-      email: string;
-      challengeId: string;
-    }) {
+    async cancelCode(
+      {
+        email,
+        challengeId,
+      }: {
+        email: string;
+        challengeId: string;
+      },
+      request: Request,
+    ) {
+      const admission = await emailBudget().admitCancel(
+        await networkHash(request),
+      );
+      if (!admission.allowed) return limited(AUTH_PATHS.cancelCode, admission);
       const { owner } = await ownerFor(email);
       await owner.discardChallenge(challengeId);
       return ok({ ok: true });

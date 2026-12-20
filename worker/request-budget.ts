@@ -31,6 +31,12 @@ export class RequestBudget extends DurableObject {
     );
   }
 
+  admitCancel(network: string) {
+    return this.ctx.storage.transactionSync(() =>
+      this.email.admitCancel(network),
+    );
+  }
+
   reserve(policy: BudgetPolicy, route: string, visitor: Visitor) {
     const storage = this.ctx.storage;
     return storage.transactionSync(() =>

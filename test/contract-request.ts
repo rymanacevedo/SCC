@@ -47,6 +47,7 @@ export const unlimitedBudget = {
     reserveDailySend: async () => ({ allowed: true, day: 0 }) as const,
     refundSend: async () => {},
     admitVerifyAttempt: async () => ({ allowed: true }) as const,
+    admitCancel: async () => ({ allowed: true }) as const,
   }),
 };
 
@@ -84,6 +85,7 @@ export function createMemoryEmailBudget(
           budget.refundSend(address, at, day),
         admitVerifyAttempt: async (network) =>
           budget.admitVerifyAttempt(network),
+        admitCancel: async (network) => budget.admitCancel(network),
       };
     },
     names: () => [...stores.keys()],

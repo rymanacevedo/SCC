@@ -312,7 +312,8 @@ export function createTimelineOwner(
       });
     },
 
-    discardChallenge(challengeId) {
+    async discardChallenge(challengeId) {
+      if (host.transaction(challenge)?.id !== challengeId) return;
       return settle(() => ({
         wiped: challenge()?.id === challengeId ? endChallenge() : false,
         value: undefined,

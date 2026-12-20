@@ -185,6 +185,22 @@ test('a code request fails closed when Turnstile is not configured', async () =>
   expect(emails).toEqual([]);
 });
 
+test('a stubbed model does not skip Turnstile for codes sent through a real email provider', async () => {
+  const stubbedModel = {
+    OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
+    OPENAI_API_KEY: 'flow-stub',
+  };
+  for (const overrides of [
+    stubbedModel,
+    { ...stubbedModel, RESEND_BASE_URL: 'http://127.0.0.1:8788' },
+    { ...stubbedModel, RESEND_API_KEY: 'flow-stub' },
+  ]) {
+    const response = await requestCode({ token: '', router: api(overrides) });
+    expect(response.status).toBe(401);
+  }
+  expect(emails).toEqual([]);
+});
+
 test('checks run in order: email, then Turnstile, then limits, then the daily cap and the send', async () => {
   const invalid = await requestCode({ email: 'ada at example', token: '' });
   expect(invalid.status).toBe(400);
@@ -307,6 +323,32 @@ test('one network submits thirty Verification codes in 15 minutes', async () => 
   expect((await verifyCode('203.0.113.7')).status).toBe(410);
   now += 10 * MINUTE_MS;
   expect((await verifyCode()).status).toBe(410);
+});
+
+test('one network cancels thirty codes in 15 minutes, and a refused cancel never reaches a Resume timeline', async () => {
+  const cancel = (ip = IP, email = EMAIL) =>
+    api().fetch(
+      contractRequest(
+        AUTH_PATHS.cancelCode,
+        { email, challengeId: crypto.randomUUID() },
+        { headers: { 'CF-Connecting-IP': ip } },
+      ),
+    );
+  for (let attempts = 0; attempts < 30; attempts++) {
+    expect((await cancel(IP, address(attempts))).status).toBe(200);
+    now += 10 * SECOND_MS;
+  }
+  const named = timelines.names().length;
+  expect(await refusal(await cancel(IP, address(30)))).toMatchObject({
+    status: 429,
+    code: 'busy',
+    retryAfter: String(10 * 60),
+  });
+  expect(timelines.names()).toHaveLength(named);
+  expect((await cancel('203.0.113.7')).status).toBe(200);
+  expect((await verifyCode()).status).toBe(410);
+  now += 10 * MINUTE_MS;
+  expect((await cancel()).status).toBe(200);
 });
 
 test('a refused Verification code submission is not checked against the code', async () => {

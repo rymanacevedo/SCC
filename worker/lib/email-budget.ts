@@ -14,6 +14,7 @@ export const EMAIL_BUDGET_LIMITS = {
     { limit: 60, windowMs: HOUR_MS },
   ],
   networkVerifyAttempts: [{ limit: 30, windowMs: 15 * MINUTE_MS }],
+  networkCancels: [{ limit: 30, windowMs: 15 * MINUTE_MS }],
 } as const satisfies Record<string, readonly Window[]>;
 
 export const EMAIL_BUDGET_POOL = 'email-code';
@@ -43,6 +44,7 @@ export type DailyReservation =
   | { allowed: true; day: number }
   | Refused<'global'>;
 export type VerifyAdmission = { allowed: true } | Refused<'network'>;
+export type CancelAdmission = VerifyAdmission;
 
 export type EmailBudget = {
   admitSend(sender: EmailSender): SendAdmission;
@@ -53,6 +55,7 @@ export type EmailBudget = {
   ): DailyReservation;
   refundSend(address: string, at: number, day?: number): void;
   admitVerifyAttempt(network: string): VerifyAdmission;
+  admitCancel(network: string): CancelAdmission;
 };
 export type EmailBudgetNamespace = {
   getByName(name: string): {
@@ -103,6 +106,18 @@ export function createEmailBudget(
   store: Store,
   clock: () => number,
 ): EmailBudget {
+  function admitNetwork(
+    key: string,
+    windows: readonly Window[],
+  ): VerifyAdmission {
+    const now = clock();
+    sweep(store, now);
+    const attempts = log(store, key, now);
+    const attemptWait = wait(attempts, windows, now);
+    if (attemptWait) return refused('network', attemptWait);
+    store.put(key, [...attempts, now]);
+    return { allowed: true };
+  }
   return {
     admitSend({ network, address, cooldownMs }) {
       const now = clock();
@@ -151,19 +166,12 @@ export function createEmailBudget(
       if (sent > 0) store.put(`sent:${day}`, sent - 1);
     },
 
-    admitVerifyAttempt(network) {
-      const now = clock();
-      sweep(store, now);
-      const key = `verify:${network}`;
-      const attempts = log(store, key, now);
-      const attemptWait = wait(
-        attempts,
+    admitVerifyAttempt: (network) =>
+      admitNetwork(
+        `verify:${network}`,
         EMAIL_BUDGET_LIMITS.networkVerifyAttempts,
-        now,
-      );
-      if (attemptWait) return refused('network', attemptWait);
-      store.put(key, [...attempts, now]);
-      return { allowed: true };
-    },
+      ),
+    admitCancel: (network) =>
+      admitNetwork(`cancel:${network}`, EMAIL_BUDGET_LIMITS.networkCancels),
   };
 }

@@ -29,7 +29,7 @@ Every Verification code request needs a Turnstile token, so Save my progress and
 
 ## Limits
 
-Verification code limits are counted in the `REQUEST_BUDGET` pool `email-code` (Worker ADR-0006) and need no setup. In Workers Logs, group `budget_rejected` by `route` and `scope` (`cooldown`, `address`, `network`, `global`) to see which limit is firing; `turnstile_unavailable` marks a failed check.
+Verification code limits are counted in the `REQUEST_BUDGET` pool `email-code` (Worker ADR-0006) and need no setup. In Workers Logs, group `budget_rejected` by `route` (`/api/auth/request-code`, `/api/auth/verify-code`, `/api/auth/cancel-code`) and `scope` (`cooldown`, `address`, `network`, `global`) to see which limit is firing; `turnstile_unavailable` marks a failed check.
 
 ## Resend domain
 
@@ -58,6 +58,7 @@ Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-000
 
 ## Flow tests
 
+- Turnstile is skipped only when the model points at the loopback stub (`OPENAI_BASE_URL=http://127.0.0.1:8788/v1`, `OPENAI_API_KEY=flow-stub`); for Verification codes the email provider must point there too (`RESEND_BASE_URL=http://127.0.0.1:8788`, `RESEND_API_KEY=flow-stub`). An environment with a stubbed model and a real `RESEND_API_KEY` still needs a Turnstile token for every code.
 - Each run gets its own Durable Object directory, so runs never share Resume timelines, Email suppressions or spent limits.
 - The runner sets `RESEND_COOLDOWN_SECONDS=2` (see Optional vars), so `timeline.e2e.ts` waits about 2 seconds for a cooldown instead of 61.
 - Local workerd can hold a Durable Object's answer for a moment after a cooldown ends, so after the wait the journey asks for a code again every 250 ms while the answer is still a cooldown `429`, instead of adding a fixed margin.
