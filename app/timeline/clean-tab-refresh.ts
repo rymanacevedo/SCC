@@ -1,6 +1,7 @@
 import { readTimeline, readVersion } from '../api.ts';
 import { type UserStorage, userStorage } from '../user.ts';
 import { adoptVersion } from './adopt.ts';
+import { hasUnsavedWork, localWork } from './local-work.ts';
 import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
@@ -79,8 +80,8 @@ export function createCleanTabRefresh({
     const stored = storage.read();
     return (
       stored.ok &&
-      Object.keys(stored.value.drafts).length === 0 &&
       runner.status(stored.value.user) === 'saved' &&
+      !hasUnsavedWork(localWork(stored.value), true) &&
       !unsentEdits()
     );
   }
