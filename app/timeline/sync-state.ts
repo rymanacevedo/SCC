@@ -1,8 +1,5 @@
 import { resumeContent, submittedSections } from '../../shared/resumeDiff.ts';
-import {
-  SESSION_IDLE_MS,
-  SUPERSEDED_SAVE_ID_LIMIT,
-} from '../../shared/schemas/timeline.ts';
+import { SUPERSEDED_SAVE_ID_LIMIT } from '../../shared/schemas/timeline.ts';
 import type { User } from '../user.ts';
 import { createOwnerTag } from './owner-tag.ts';
 
@@ -23,7 +20,6 @@ interface SyncState {
   savedContent?: string;
   localRevision: number;
   save?: ActiveSave;
-  idleDeadline?: number;
 }
 
 const UNCONFIRMED_SAVE_ID_LIMIT = 1 + SUPERSEDED_SAVE_ID_LIMIT;
@@ -98,10 +94,6 @@ export function createSyncStorage(
         savedContent: text(state.savedContent),
         localRevision: count(state.localRevision),
         save: activeSave(state.save),
-        idleDeadline:
-          typeof state.idleDeadline === 'number'
-            ? state.idleDeadline
-            : undefined,
       };
     } catch {
       return undefined;
@@ -118,24 +110,17 @@ export function createSyncStorage(
   return {
     signedIn: () => read() !== undefined,
     baseVersionId: () => read()?.baseVersionId,
-    signIn: () =>
-      write(
-        read() ?? { localRevision: 0, idleDeadline: now() + SESSION_IDLE_MS },
-      ),
+    signIn: () => write(read() ?? { localRevision: 0 }),
     markSaved(versionId: string, user: User) {
       const state = read();
       return write({
         baseVersionId: versionId,
         savedContent: contentDigest(user),
         localRevision: state?.localRevision ?? 0,
-        idleDeadline: state ? state.idleDeadline : now() + SESSION_IDLE_MS,
       });
     },
-    idleDeadline: () => read()?.idleDeadline,
-    keepActive(idleDeadline: number) {
-      const state = read();
-      return state ? write({ ...state, idleDeadline }) : false;
-    },
+    idleDeadline: () => owner.held()?.idleDeadline,
+    keepActive: (idleDeadline: number) => owner.keepActive(idleDeadline),
     owner: () => owner.read(),
     held: () => owner.held(),
     holdOwner: (tag: string) => owner.hold(tag),
@@ -204,7 +189,6 @@ export function createSyncStorage(
         savedContent: plan.content,
         localRevision: state.localRevision,
         save: state.save?.id === plan.saveId ? undefined : state.save,
-        idleDeadline: state.idleDeadline,
       });
     },
   };

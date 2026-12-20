@@ -737,3 +737,131 @@ test('keeping local work after verifying leaves the session of another signed-in
   await alone.session.release();
   expect(alone.signedOutAs).toEqual([OWNER]);
 });
+
+function pendingTab(shared: ReturnType<typeof browser>, owner = OWNER) {
+  const tab = shared.tab();
+  tab.work();
+  tab.session.start();
+  expect(tab.session.verified(owner)).toBe(true);
+  expect(tab.sync.signedIn()).toBe(false);
+  return tab;
+}
+
+const LOCAL = [STORAGE_KEY, BACKUP_KEY];
+
+test('a verified tab still choosing what to keep warns at 78 minutes and is wiped at 80, counted from verification', async () => {
+  const shared = browser();
+  const tab = pendingTab(shared);
+
+  await shared.advance(78 * MINUTE_MS - 1);
+  expect(tab.session.warning()).toBe(false);
+  await shared.advance(1);
+  expect(tab.session.warning()).toBe(true);
+  expect(tab.session.unsaved()).toBe(true);
+
+  await shared.advance(2 * MINUTE_MS);
+  expect(tab.keys()).toEqual([]);
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+});
+
+test('activity while choosing what to keep counts, and the deadline carries into the signed-in tab', async () => {
+  const shared = browser();
+  const tab = pendingTab(shared);
+  await shared.advance(70 * MINUTE_MS);
+  tab.press();
+  await shared.advance(10 * MINUTE_MS);
+  expect(tab.session.warning()).toBe(false);
+
+  tab.session.signedIn();
+  await shared.advance(68 * MINUTE_MS);
+  expect(tab.session.warning()).toBe(true);
+  await shared.advance(2 * MINUTE_MS);
+  expect(tab.keys()).toEqual([]);
+});
+
+test('a 401 while choosing what to keep wipes the tab with the reason', async () => {
+  const tab = pendingTab(browser());
+  tab.unauthorized();
+  await settle();
+  expect(tab.keys()).toEqual([]);
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+});
+
+test('Sign out, a session end or another email verified in another tab wipes a tab still choosing what to keep', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  const choosing = pendingTab(shared);
+  await tab.session.signOut();
+  await settle();
+  expect(choosing.keys()).toEqual([]);
+  expect(choosing.sync.owner()).toBeUndefined();
+
+  const { tab: ending } = signedInTab(shared);
+  const stillChoosing = pendingTab(shared);
+  ending.unauthorized();
+  await settle();
+  expect(stillChoosing.keys()).toEqual([]);
+  expect(stillChoosing.session.takeNotice()).toBe(SESSION_ENDED);
+
+  const lastChoosing = pendingTab(shared);
+  pendingTab(shared, OTHER_OWNER);
+  await settle();
+  expect(lastChoosing.keys()).toEqual([]);
+  expect(lastChoosing.session.takeNotice()).toBe(OWNER_CHANGED);
+});
+
+test('a tab reloaded before choosing what to keep drops the verification, keeps its local work and revokes the session', async () => {
+  const shared = browser();
+  const tab = pendingTab(shared);
+  tab.session.stop();
+
+  expect(tab.session.start()).toEqual({ expired: false });
+  await shared.advance(UNSAVED_QUERY_MS);
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(tab.keys()).toEqual(LOCAL);
+  expect(tab.signedOutAs).toEqual([OWNER]);
+  expect(tab.navigations).toEqual([]);
+});
+
+test('a tab reloaded before choosing what to keep leaves the session of another signed-in tab of the owner in place', async () => {
+  const shared = browser();
+  const { tab: signedIn } = signedInTab(shared);
+  const tab = pendingTab(shared);
+  tab.session.stop();
+
+  tab.session.start();
+  await shared.advance(UNSAVED_QUERY_MS);
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(tab.requests.signOut).toBe(0);
+  expect(signedIn.keys()).toEqual(ALL);
+});
+
+test('a tab reloaded past the deadline of a verification it never finished is wiped', () => {
+  const shared = browser();
+  const tab = pendingTab(shared);
+  tab.session.stop();
+  shared.sleep(80 * MINUTE_MS);
+  expect(tab.session.start()).toEqual({ expired: true });
+  expect(tab.keys()).toEqual([]);
+  expect(tab.sync.owner()).toBeUndefined();
+});
+
+test('releasing a verification gives up on a Worker that never answers', async () => {
+  const shared = browser();
+  const tab = pendingTab(shared);
+  tab.stallWorker();
+  let released = false;
+  void tab.session.release().then(() => {
+    released = true;
+  });
+  await settle();
+  expect(tab.sync.owner()).toBeUndefined();
+  expect(released).toBe(false);
+  await shared.advance(WORKER_REQUEST_TIMEOUT_MS);
+  expect(released).toBe(true);
+  expect(tab.keys()).toEqual(LOCAL);
+});

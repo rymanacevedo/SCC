@@ -140,7 +140,17 @@ export function createSignIn(
     stopCountdown?.();
     stopCountdown = undefined;
   }
-  handle.signal.addEventListener('abort', endCountdown);
+  handle.signal.addEventListener('abort', () => {
+    endCountdown();
+    if (conflict) void ownerSession.release();
+  });
+  handle.signal.addEventListener(
+    'abort',
+    ownerSession.subscribe(() => {
+      if (conflict && !handle.signal.aborted && !syncStorage.owner())
+        void close();
+    }),
+  );
 
   function countDown(seconds: number) {
     endCountdown();

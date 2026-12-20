@@ -186,6 +186,18 @@ export function createOwnerSession({
     } catch {}
   }
 
+  async function release() {
+    const owner = sync.owner();
+    if (owner === undefined || sync.signedIn()) return;
+    const shared = peers.size > 0;
+    depart();
+    disarm();
+    warning = false;
+    sync.clear();
+    announce();
+    if (!shared) await revoke(owner);
+  }
+
   async function leave(message?: string, go: Navigate = navigate) {
     notice = message;
     wipe();
@@ -195,10 +207,12 @@ export function createOwnerSession({
   }
 
   const idleDeadline = () => sync.idleDeadline() ?? 0;
+  const generation = () => sync.held()?.generation;
+  const inSession = () => sync.owner() !== undefined || sync.signedIn();
 
   function arm() {
     disarm();
-    if (!sync.signedIn()) return;
+    if (!inSession()) return;
     const remaining = idleDeadline() - now();
     if (remaining <= 0) {
       void leave(SESSION_ENDED);
@@ -215,7 +229,7 @@ export function createOwnerSession({
   }
 
   function active(force = false) {
-    if (!sync.signedIn()) return;
+    if (!inSession()) return;
     const at = now();
     if (at >= idleDeadline()) {
       arm();
@@ -234,7 +248,7 @@ export function createOwnerSession({
   }
 
   function end(code?: string, sentAt = now()) {
-    if (!sync.signedIn()) return;
+    if (!inSession()) return;
     if (code === AUTH_REFUSALS.ownerChanged) {
       void leave(OWNER_CHANGED);
       return;
@@ -243,10 +257,8 @@ export function createOwnerSession({
     void leave(SESSION_ENDED);
   }
 
-  const generation = () => sync.held()?.generation;
-
   const unsaved = () =>
-    sync.signedIn() &&
+    inSession() &&
     hasUnsavedWork(readLocalWork(user, edits), runner.status() === 'saved');
 
   function meet(message: {
@@ -296,16 +308,11 @@ export function createOwnerSession({
     const owner = sync.owner();
     if (owner === undefined) return;
     if (message.owner !== owner) {
-      if (
-        sync.signedIn() &&
-        message.type === 'signed-in' &&
-        typeof message.owner === 'string'
-      )
+      if (message.type === 'signed-in' && typeof message.owner === 'string')
         void leave(OWNER_CHANGED);
       return;
     }
     meet(message);
-    if (!sync.signedIn()) return;
     if (message.type === 'signed-out') void leave();
     else if (message.type === 'ended') {
       const since = sync.held()?.since ?? Number.NEGATIVE_INFINITY;
@@ -340,7 +347,7 @@ export function createOwnerSession({
       if (link) link.onmessage = ({ data }) => receive(data);
       const stopEnded = sessionEnded(end);
       const stopRunner = runner.subscribe(() => {
-        if (sync.signedIn() && !cancelTimer) arm();
+        if (inSession() && !cancelTimer) arm();
       });
       stopListening = () => {
         events.removeEventListener('pointerdown', onActivity, options);
@@ -355,13 +362,18 @@ export function createOwnerSession({
         stopEnded();
         stopRunner();
       };
-      if (sync.signedIn() && now() >= idleDeadline()) {
+      if (inSession() && now() >= idleDeadline()) {
         wipe();
         notice = SESSION_ENDED;
         return { expired: true };
       }
       tell({ type: 'hello' });
       arm();
+      const unfinished = sync.signedIn() ? undefined : generation();
+      if (unfinished !== undefined)
+        schedule(() => {
+          if (generation() === unfinished) void release();
+        }, UNSAVED_QUERY_MS);
       return { expired: false };
     },
     stop() {
@@ -380,15 +392,10 @@ export function createOwnerSession({
       depart();
       if (!sync.holdOwner(owner)) return false;
       tell({ type: 'signed-in' }, owner);
+      arm();
       return true;
     },
-    async release() {
-      const owner = sync.owner();
-      const shared = peers.size > 0;
-      depart();
-      sync.clear();
-      if (!shared) await revoke(owner);
-    },
+    release,
     unsavedInBrowser(): Promise<UnsavedInBrowser> {
       const here = unsaved();
       if (!link || !peers.size || sync.owner() === undefined)

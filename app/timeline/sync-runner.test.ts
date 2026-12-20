@@ -247,7 +247,6 @@ test('one User snapshot and compact sync metadata are all that session storage h
       content: expect.any(String),
       revision: 1,
     },
-    idleDeadline: expect.any(Number),
   });
   expect(app.mock.getItem(SYNC_KEY)!.length).toBeLessThan(300);
   expect(app.mock.getItem(SYNC_KEY)).not.toContain('Lovelace');

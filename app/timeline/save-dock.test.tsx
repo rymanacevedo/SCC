@@ -631,6 +631,31 @@ test('dismissing the conflict prompt with Escape keeps the local Resume and ends
   expect(dock.status()).toBe('Not saved');
 });
 
+test('leaving the page while the conflict prompt is open drops the verification and ends the session', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
+  dock.view.cleanup();
+  await new Promise((done) => setTimeout(done, 0));
+  expect(calls().at(-1)?.path).toBe('/api/auth/sign-out');
+  expect(api.headers.at(-1)?.get('X-SCC-Owner')).toBe(OWNER_TAG);
+  expect(window.sessionStorage.getItem('scc:owner')).toBeNull();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).not.toBeNull();
+});
+
+test('a session that ends while the conflict prompt is open closes the prompt and clears the tab', async () => {
+  ownerSession.start();
+  cleanups.push(() => ownerSession.stop());
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 401)];
+  await dock.click('Save this resume as my latest version');
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.text()).not.toContain('First version');
+  expect(window.sessionStorage.getItem('scc:owner')).toBeNull();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+});
+
 test('a signed-in owner reaches the Resume timeline from the dock', async () => {
   const dock = mount();
   expect(dock.view.$('a[href="/timeline"]')).toBeNull();

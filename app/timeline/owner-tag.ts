@@ -1,9 +1,12 @@
+import { SESSION_IDLE_MS } from '../../shared/schemas/timeline.ts';
+
 export const OWNER_KEY = 'scc:owner';
 
 export interface OwnerHold {
   owner: string;
   generation: string;
   since: number;
+  idleDeadline: number;
 }
 
 function parse(raw: string | null): OwnerHold | undefined {
@@ -11,11 +14,15 @@ function parse(raw: string | null): OwnerHold | undefined {
   try {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== 'object') return undefined;
-    const { owner, generation, since } = value as Record<string, unknown>;
+    const { owner, generation, since, idleDeadline } = value as Record<
+      string,
+      unknown
+    >;
     return typeof owner === 'string' &&
       typeof generation === 'string' &&
-      typeof since === 'number'
-      ? { owner, generation, since }
+      typeof since === 'number' &&
+      typeof idleDeadline === 'number'
+      ? { owner, generation, since, idleDeadline }
       : undefined;
   } catch {
     return undefined;
@@ -34,19 +41,29 @@ export function createOwnerTag(
       return undefined;
     }
   }
+  function write(hold: OwnerHold) {
+    try {
+      storage().setItem(OWNER_KEY, JSON.stringify(hold));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   return {
     held,
     read: () => held()?.owner,
     hold(owner: string) {
-      try {
-        storage().setItem(
-          OWNER_KEY,
-          JSON.stringify({ owner, generation: newGeneration(), since: now() }),
-        );
-        return true;
-      } catch {
-        return false;
-      }
+      const since = now();
+      return write({
+        owner,
+        generation: newGeneration(),
+        since,
+        idleDeadline: since + SESSION_IDLE_MS,
+      });
+    },
+    keepActive(idleDeadline: number) {
+      const current = held();
+      return current ? write({ ...current, idleDeadline }) : false;
     },
     clear() {
       try {

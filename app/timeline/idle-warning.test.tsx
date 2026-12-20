@@ -66,6 +66,7 @@ function signedIn() {
   });
   storage.write('info', summaryUser.info!);
   const stored = storage.read();
+  sync.holdOwner('a'.repeat(64));
   sync.markSaved('version-1', stored.ok ? stored.value.user : {});
   session.start();
   cleanups.splice(cleanups.length, 0, session.stop, runner.stop);
