@@ -14,7 +14,6 @@ import {
   readVersion,
   requestCode,
   saveVersion,
-  signOut,
   verifyCode,
 } from '../api.ts';
 import { resumeLimitErrors } from '../builder/entry-cap.ts';
@@ -22,7 +21,7 @@ import { retryAfterMs } from '../retry-after.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
-import { hasUnsavedWork, type LocalWork } from './local-work.ts';
+import { hasUnsavedWork, type LocalWork, readLocalWork } from './local-work.ts';
 import { ownerSession } from './owner-session.ts';
 import { SavedAt } from './saved-at.tsx';
 import { syncRunner } from './sync-runner.ts';
@@ -96,14 +95,17 @@ function sendFailure(
   };
 }
 
+export type SignInPurpose = 'save' | 'continue';
+
 interface Challenge {
   id: string;
   email: string;
   local: LocalWork;
+  purpose: SignInPurpose;
 }
 
 interface Conflict {
-  latest: ResumeVersion;
+  latest: ResumeVersion | null;
   local: LocalWork;
   saveId: string;
   confirming: boolean;
@@ -152,6 +154,7 @@ export function createSignIn(
   async function send(
     email: string,
     local: LocalWork,
+    purpose: SignInPurpose,
   ): Promise<SendFailure | undefined> {
     const attempt = new AbortController();
     sending = attempt;
@@ -161,7 +164,7 @@ export function createSignIn(
     );
     if (signal.aborted) return undefined;
     if (!result.ok) return sendFailure(result, time().now());
-    challenge = { id: result.value.challengeId, email, local };
+    challenge = { id: result.value.challengeId, email, local, purpose };
     error = '';
     codeSpent = false;
     if (codeInput) codeInput.value = '';
@@ -209,7 +212,7 @@ export function createSignIn(
     const current = challenge;
     if (pending || !current || resendWait()) return;
     await begin();
-    const failure = await send(current.email, current.local);
+    const failure = await send(current.email, current.local, current.purpose);
     if (handle.signal.aborted || !challenge) return;
     if (failure?.cooldown) countDown(failure.cooldown);
     await fail(failure?.message ?? '');
@@ -223,29 +226,27 @@ export function createSignIn(
     await close();
     if (abandoned)
       await cancelCode({ email: abandoned.email, challengeId: abandoned.id });
-    if (declined) {
-      await signOut();
-      syncStorage.clear();
-    }
+    if (declined) await ownerSession.release();
   }
 
   async function useSaved() {
     const current = conflict;
-    if (pending || !current) return;
+    if (pending || !current?.latest) return;
+    const { latest } = current;
     await begin();
-    const snapshot = await readVersion(current.latest.id, handle.signal);
+    const snapshot = await readVersion(latest.id, handle.signal);
     if (handle.signal.aborted) return;
     if (!snapshot.ok || !userStorage.replace(snapshot.value.resume).ok) {
       await fail(LOAD_FAILED);
       return;
     }
-    adopt(current.latest.id, snapshot.value.resume);
+    adopt(latest.id, snapshot.value.resume);
     await finish({ kind: 'switched' });
   }
 
   async function saveLocal() {
     const current = conflict;
-    if (pending || !current || !canSave(current.local)) return;
+    if (pending || !current?.latest || !canSave(current.local)) return;
     await begin();
     const saved = await saveVersion(
       {
@@ -305,18 +306,23 @@ export function createSignIn(
       );
       return;
     }
-    const { local } = current;
+    const live = readLocalWork();
+    const local: LocalWork = {
+      ...current.local,
+      hasDrafts: current.local.hasDrafts || live.hasDrafts,
+      unsentEdits: current.local.unsentEdits || live.unsentEdits,
+    };
     const { latest, owner } = verified.value;
     if (!ownerSession.verified(owner)) {
       await fail(VERIFY_FAILED);
       return;
     }
-    if (!latest) {
+    const hasWork = hasUnsavedWork(local, false);
+    if (!latest && (current.purpose === 'save' || !hasWork)) {
       await finish({ kind: 'new', resume: local.resume });
       return;
     }
     challenge = undefined;
-    const hasWork = hasUnsavedWork(local, false);
     conflict = {
       latest,
       local,
@@ -326,6 +332,49 @@ export function createSignIn(
     pending = false;
     if (hasWork) await render();
     else await useSaved();
+  }
+
+  async function keepAsNew() {
+    const current = conflict;
+    if (pending || !current || current.latest) return;
+    await begin();
+    await finish({ kind: 'new', resume: current.local.resume });
+  }
+
+  function newOwnerView(current: Conflict, titleId: string) {
+    return (
+      <div data-sign-in-new className="space-y-4" aria-busy={pending}>
+        <h2 id={titleId} className="text-xl font-semibold">
+          No saved resume for this email yet
+        </h2>
+        <p className="text-sm text-slate-600">
+          This tab has a resume that is not saved. Nothing has been saved yet.
+          Choose whether to save it under this email.
+        </p>
+        {error ? <Alert tone="error">{error}</Alert> : null}
+        {resumeLimitErrors(current.local.resume).map((limit) => (
+          <Alert key={limit} tone="error">
+            {limit}
+          </Alert>
+        ))}
+        <div className="flex flex-col gap-3">
+          <Button
+            variant="dark"
+            disabled={pending}
+            mix={on('click', keepAsNew)}
+          >
+            Save this resume under this email
+          </Button>
+          <Button
+            variant="outline"
+            disabled={pending}
+            mix={on('click', () => cancel())}
+          >
+            Keep working here without saving
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   const canSave = (local: LocalWork) =>
@@ -340,14 +389,15 @@ export function createSignIn(
   }
 
   function conflictView(current: Conflict, titleId: string) {
+    const { latest } = current;
+    if (!latest) return newOwnerView(current, titleId);
     return (
       <div data-sign-in-conflict className="space-y-4" aria-busy={pending}>
         <h2 id={titleId} className="text-xl font-semibold">
           You already have a saved resume
         </h2>
         <p className="text-sm text-slate-600">
-          Saved <SavedAt createdAt={current.latest.createdAt} /> ·{' '}
-          {current.latest.description}
+          Saved <SavedAt createdAt={latest.createdAt} /> · {latest.description}
         </p>
         <p className="text-sm text-slate-600">
           {current.confirming
@@ -479,8 +529,12 @@ export function createSignIn(
   }
 
   return {
-    async request(email: string, local: LocalWork) {
-      requestFailure = await send(email, local);
+    async request(
+      email: string,
+      local: LocalWork,
+      purpose: SignInPurpose = 'save',
+    ) {
+      requestFailure = await send(email, local, purpose);
       if (requestFailure?.cooldown) countDown(requestFailure.cooldown);
       const sent = Boolean(challenge) && !requestFailure;
       if (sent) dialog.showModal();

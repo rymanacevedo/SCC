@@ -3,7 +3,7 @@ import { readVersion } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
-import { adoptVersion, reloadPage } from './adopt.ts';
+import { adoptVersion, reloadPage, sessionGeneration } from './adopt.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { SavedAt } from './saved-at.tsx';
 import { syncRunner } from './sync-runner.ts';
@@ -37,10 +37,14 @@ export function SaveConflict(handle: Handle<SaveConflictProps>) {
     pending = true;
     error = '';
     await render();
+    const generation = sessionGeneration();
     const snapshot = await readVersion(versionId, handle.signal);
     if (handle.signal.aborted) return;
     pending = false;
-    if (!snapshot.ok || !adoptVersion(versionId, snapshot.value.resume)) {
+    if (
+      !snapshot.ok ||
+      !adoptVersion(versionId, snapshot.value.resume, generation)
+    ) {
       error = LOAD_FAILED;
       await render();
       return;

@@ -14,6 +14,7 @@ import {
   createCleanTabRefresh,
   NOTICE_MS,
 } from './clean-tab-refresh.ts';
+import { createFormEdits } from './local-work.ts';
 import { SaveDock } from './save-dock.tsx';
 import { createSyncRunner, syncRunner, withSync } from './sync-runner.ts';
 import { createSyncStorage, syncStorage } from './sync-state.ts';
@@ -84,9 +85,16 @@ async function setup() {
   });
   let timers: { run: () => void; delayMs: number }[] = [];
   let reloads = 0;
+  const edits = createFormEdits({
+    page: () => document,
+    navigation: () => navigation,
+  });
+  edits.start();
+  cleanups.push(edits.stop);
   const refresh = createCleanTabRefresh({
     sync,
     storage,
+    edits,
     runner,
     target: () => target,
     navigation: () => navigation,
@@ -109,6 +117,7 @@ async function setup() {
   sync.markSaved('version-1', summaryUser);
 
   const form = document.createElement('form');
+  form.setAttribute('data-builder-form', '');
   const input = document.createElement('input');
   input.name = 'summary';
   input.value = 'As rendered';

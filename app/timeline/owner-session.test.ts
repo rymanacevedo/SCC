@@ -2,11 +2,13 @@ import { expect, test } from 'bun:test';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
 import { BACKUP_KEY, createUserStorage, STORAGE_KEY } from '../user.ts';
+import { createFormEdits } from './local-work.ts';
 import {
   createOwnerSession,
   OWNER_CHANGED,
   SESSION_ENDED,
   type SessionChannel,
+  UNSAVED_QUERY_MS,
 } from './owner-session.ts';
 import { createSyncRunner } from './sync-runner.ts';
 import { createSyncStorage, SYNC_KEY } from './sync-state.ts';
@@ -21,6 +23,7 @@ function browser() {
   const clock = { now: START };
   let timers: { run: () => void; at: number }[] = [];
   let links: SessionChannel[] = [];
+  const frozen = new Set<SessionChannel>();
 
   function tab() {
     const mock = createSessionStorageMock();
@@ -33,12 +36,13 @@ function browser() {
       () => clock.now,
     );
     const target = new EventTarget();
+    let ownLink: SessionChannel | undefined;
     const requests = { signOut: 0, deleteTimeline: 0, keepAlive: 0 };
     let signedOutAs: (string | undefined)[] = [];
     const replies = { deleteTimeline: true };
     let saves: ((result: unknown) => void)[] = [];
     let navigations: string[] = [];
-    let ended: ((code?: string) => void)[] = [];
+    let ended: ((code?: string, sentAt?: number) => void)[] = [];
     const runner = createSyncRunner({
       sync,
       user: () => {
@@ -53,10 +57,17 @@ function browser() {
       now: () => clock.now,
       target: () => target,
     });
+    const navigation = new EventTarget();
+    const edits = createFormEdits({
+      page: () => document,
+      navigation: () => navigation,
+    });
+    edits.start();
     const session = createOwnerSession({
       sync,
       runner,
       user: storage,
+      edits,
       api: {
         signOut: async (owner) => {
           requests.signOut += 1;
@@ -64,7 +75,7 @@ function browser() {
         },
         deleteTimeline: async () => {
           requests.deleteTimeline += 1;
-          return { ok: replies.deleteTimeline };
+          return { ok: await replies.deleteTimeline };
         },
         keepAlive: async () => {
           requests.keepAlive += 1;
@@ -90,7 +101,7 @@ function browser() {
           onmessage: null,
           postMessage(message) {
             for (const other of links)
-              if (other !== link)
+              if (other !== link && !frozen.has(other))
                 other.onmessage?.({ data: structuredClone(message) });
           },
           close() {
@@ -98,6 +109,7 @@ function browser() {
           },
         };
         links = [...links, link];
+        ownLink = link;
         return link;
       },
       navigate: async (path) => {
@@ -110,6 +122,8 @@ function browser() {
       sync,
       runner,
       session,
+      edits,
+      navigation,
       target,
       requests,
       replies,
@@ -134,8 +148,14 @@ function browser() {
         sync.markSaved('version-1', stored.ok ? stored.value.user : {});
         runner.trigger();
       },
-      unauthorized(code?: string) {
-        for (const listener of ended) listener(code);
+      unauthorized(code?: string, sentAt?: number) {
+        for (const listener of ended) listener(code, sentAt);
+      },
+      deleteReply(answer: Promise<boolean>) {
+        replies.deleteTimeline = answer as unknown as boolean;
+      },
+      freeze() {
+        if (ownLink) frozen.add(ownLink);
       },
       press: () => target.dispatchEvent(new Event('keydown')),
       wake: () => target.dispatchEvent(new Event('visibilitychange')),
@@ -494,4 +514,172 @@ test('an unfinished Draft is unsaved work even when the submitted Resume is save
   await shared.advance(78 * MINUTE_MS);
   expect(tab.session.warning()).toBe(true);
   expect(tab.session.unsaved()).toBe(true);
+});
+
+test('a session end another tab saw for a request sent before this tab signed in leaves this tab alone', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  const sentAt = shared.clock.now;
+  shared.sleep(1_000);
+  const fresh = shared.tab();
+  fresh.work();
+  fresh.session.start();
+  fresh.signIn();
+
+  tab.unauthorized(undefined, sentAt);
+  await settle();
+
+  expect(tab.keys()).toEqual([]);
+  expect(fresh.keys()).toEqual(ALL);
+  expect(fresh.navigations).toEqual([]);
+});
+
+test('Delete all saved data confirmed after the tab changed session leaves the new session alone', async () => {
+  const { tab } = signedInTab();
+  let confirm: (ok: boolean) => void = () => {};
+  tab.deleteReply(new Promise((resolve) => (confirm = resolve)));
+  const deleting = tab.session.deleteAll();
+  await tab.session.signOut();
+  tab.work();
+  tab.signIn(OTHER_OWNER);
+  const navigations = tab.navigations.length;
+
+  confirm(true);
+  await deleting;
+  await settle();
+  expect(tab.keys()).toEqual(ALL);
+  expect(tab.sync.owner()).toBe(OTHER_OWNER);
+  expect(tab.navigations).toHaveLength(navigations);
+});
+
+test('a Builder page field changed but not submitted is unsaved work until the page is left', async () => {
+  const { tab } = signedInTab();
+  tab.storage.clearDrafts();
+  const form = document.createElement('form');
+  form.setAttribute('data-builder-form', '');
+  const input = document.createElement('input');
+  input.name = 'firstName';
+  input.value = 'Ada';
+  form.append(input);
+  document.body.append(form);
+  try {
+    expect(tab.session.unsaved()).toBe(false);
+    input.dispatchEvent(new Event('focusin', { bubbles: true }));
+    expect(tab.session.unsaved()).toBe(false);
+    input.value = 'Grace';
+    expect(tab.session.unsaved()).toBe(true);
+
+    tab.navigation.dispatchEvent(new Event('navigatesuccess'));
+    expect(tab.session.unsaved()).toBe(false);
+
+    input.setAttribute('aria-invalid', 'true');
+    expect(tab.session.unsaved()).toBe(true);
+  } finally {
+    tab.edits.stop();
+    form.remove();
+  }
+});
+
+test('a field outside the Builder form, such as the Sign-in email, is not unsaved work', () => {
+  const { tab } = signedInTab();
+  tab.storage.clearDrafts();
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.name = 'email';
+  form.append(input);
+  document.body.append(form);
+  try {
+    input.dispatchEvent(new Event('focusin', { bubbles: true }));
+    input.value = 'ada@example.com';
+    expect(tab.session.unsaved()).toBe(false);
+  } finally {
+    tab.edits.stop();
+    form.remove();
+  }
+});
+
+test('a clean tab hears about another tab of the same owner with a failed save or an unfinished Draft before signing out', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  tab.storage.clearDrafts();
+  const { tab: other } = signedInTab(shared);
+  const stranger = staleTab(shared, OTHER_OWNER);
+  const anonymous = shared.tab();
+  anonymous.work();
+  anonymous.session.start();
+  expect(stranger.session.unsaved()).toBe(true);
+
+  expect(tab.session.unsaved()).toBe(false);
+  expect(await tab.session.unsavedInBrowser()).toEqual({
+    here: false,
+    elsewhere: 'unsaved',
+  });
+  expect(other.keys()).toEqual(ALL);
+
+  other.storage.clearDrafts();
+  expect(await tab.session.unsavedInBrowser()).toEqual({
+    here: false,
+    elsewhere: 'none',
+  });
+
+  other.storage.write('summary', { summary });
+  other.runner.trigger();
+  expect(other.runner.status()).not.toBe('saved');
+  expect(await tab.session.unsavedInBrowser()).toEqual({
+    here: false,
+    elsewhere: 'unsaved',
+  });
+});
+
+test('a tab of the same owner that cannot answer is counted as unsaved work it may have', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  tab.storage.clearDrafts();
+  const { tab: other } = signedInTab(shared);
+  other.storage.clearDrafts();
+  other.freeze();
+
+  let answer: unknown;
+  void tab.session.unsavedInBrowser().then((found) => {
+    answer = found;
+  });
+  await settle();
+  expect(answer).toBeUndefined();
+  await shared.advance(UNSAVED_QUERY_MS);
+  expect(answer).toEqual({ here: false, elsewhere: 'unknown' });
+  expect(other.keys()).toEqual(ALL);
+});
+
+test('a tab that closed or signed out is no longer asked', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  tab.storage.clearDrafts();
+  const { tab: closed } = signedInTab(shared);
+  closed.target.dispatchEvent(new Event('pagehide'));
+  closed.freeze();
+  const { tab: left } = signedInTab(shared);
+  await left.session.signOut();
+  expect(await tab.session.unsavedInBrowser()).toEqual({
+    here: false,
+    elsewhere: 'none',
+  });
+});
+
+test('keeping local work after verifying leaves the session of another signed-in tab of the owner in place', async () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  const verifying = shared.tab();
+  verifying.session.start();
+  verifying.session.verified(OWNER);
+
+  await verifying.session.release();
+  expect(verifying.requests.signOut).toBe(0);
+  expect(verifying.sync.owner()).toBeUndefined();
+  expect(tab.keys()).toEqual(ALL);
+
+  const alone = browser().tab();
+  alone.session.start();
+  alone.session.verified(OWNER);
+  await alone.session.release();
+  expect(alone.signedOutAs).toEqual([OWNER]);
 });

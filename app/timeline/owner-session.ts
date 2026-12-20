@@ -8,11 +8,17 @@ import {
   deleteTimeline,
   onSessionEnded,
   readTimeline,
+  type SessionEndedListener,
   signOut,
 } from '../api.ts';
 import { type UserStorage, userStorage } from '../user.ts';
 import { cleanTabRefresh } from './clean-tab-refresh.ts';
-import { hasUnsavedWork, readLocalWork } from './local-work.ts';
+import {
+  type FormEdits,
+  formEdits,
+  hasUnsavedWork,
+  readLocalWork,
+} from './local-work.ts';
 import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
@@ -23,13 +29,36 @@ export const HOME_PAGE = '/';
 export const SESSION_CHANNEL = 'scc:session';
 export const ACTIVITY_RECORD_MS = 15_000;
 export const KEEP_ALIVE_MS = 60_000;
+export const UNSAVED_QUERY_MS = 500;
+
+export type UnsavedElsewhere = 'none' | 'unsaved' | 'unknown';
+export const UNSAVED_ELSEWHERE: Record<
+  Exclude<UnsavedElsewhere, 'none'>,
+  string
+> = {
+  unsaved: 'Another tab in this browser has work that is not saved yet.',
+  unknown:
+    'Another tab in this browser did not answer, so it may have work that is not saved yet.',
+};
+export interface UnsavedInBrowser {
+  here: boolean;
+  elsewhere: UnsavedElsewhere;
+}
 
 type Cancel = () => void;
 type Navigate = (path: string) => Promise<unknown> | unknown;
 type Announcement =
-  | { type: 'signed-in' | 'signed-out' | 'ended' }
-  | { type: 'active'; idleDeadline: number };
-type Message = Announcement & { owner: string };
+  | { type: 'signed-in' | 'signed-out' | 'hello' | 'here' | 'bye' }
+  | { type: 'ended'; sentAt: number }
+  | { type: 'active'; idleDeadline: number }
+  | { type: 'ask'; query: string }
+  | { type: 'answer'; query: string; to: string; unsaved: boolean };
+type Message = Announcement & { owner: string; tab: string };
+interface Query {
+  waiting: Set<string>;
+  unsaved: boolean;
+  finish(): void;
+}
 export interface SessionChannel {
   postMessage(message: Message): void;
   onmessage: ((event: { data: unknown }) => void) | null;
@@ -44,17 +73,19 @@ export interface OwnerSessionOptions {
   >;
   refresh?: { start(): void; stop(): void };
   user?: Pick<UserStorage, 'read' | 'clear'>;
+  edits?: Pick<FormEdits, 'unsent' | 'forget'>;
   api?: {
     signOut: (owner: string | undefined) => Promise<unknown>;
     deleteTimeline: () => Promise<{ ok: boolean }>;
     keepAlive: () => Promise<unknown>;
   };
-  sessionEnded?: (listener: (code?: string) => void) => Cancel;
+  sessionEnded?: (listener: SessionEndedListener) => Cancel;
   schedule?: (run: () => void, delayMs: number) => Cancel;
   now?: () => number;
   target?: () => EventTarget;
   channel?: () => SessionChannel | undefined;
   navigate?: Navigate;
+  newId?: () => string;
 }
 
 export function createOwnerSession({
@@ -62,6 +93,7 @@ export function createOwnerSession({
   runner = syncRunner,
   refresh = cleanTabRefresh,
   user = userStorage,
+  edits = formEdits,
   api = { signOut, deleteTimeline, keepAlive: () => readTimeline() },
   sessionEnded = onSessionEnded,
   schedule = (run, delayMs) => {
@@ -75,7 +107,11 @@ export function createOwnerSession({
       ? undefined
       : (new BroadcastChannel(SESSION_CHANNEL) as SessionChannel),
   navigate = (path) => navigateTo(path),
+  newId = () => crypto.randomUUID(),
 }: OwnerSessionOptions = {}) {
+  const self = newId();
+  const peers = new Set<string>();
+  const queries = new Map<string, Query>();
   const listeners = new Set<() => void>();
   let cancelTimer: Cancel | undefined;
   let warning = false;
@@ -92,7 +128,7 @@ export function createOwnerSession({
   function tell(message: Announcement, owner = sync.owner()) {
     if (owner === undefined) return;
     try {
-      link?.postMessage({ ...message, owner });
+      link?.postMessage({ ...message, owner, tab: self });
     } catch {}
   }
 
@@ -101,13 +137,28 @@ export function createOwnerSession({
     cancelTimer = undefined;
   }
 
+  function forgetPeer(tab: string) {
+    peers.delete(tab);
+    for (const query of queries.values()) {
+      query.waiting.delete(tab);
+      if (!query.waiting.size) query.finish();
+    }
+  }
+
+  function depart() {
+    tell({ type: 'bye' });
+    peers.clear();
+  }
+
   function wipe() {
     disarm();
     warning = false;
+    depart();
     runner.stop();
     refresh.stop();
     user.clear();
     sync.clear();
+    edits.forget();
     if (stopListening) {
       runner.start();
       refresh.start();
@@ -162,31 +213,85 @@ export function createOwnerSession({
     }
   }
 
-  function end(code?: string) {
+  function end(code?: string, sentAt = now()) {
     if (!sync.signedIn()) return;
     if (code === AUTH_REFUSALS.ownerChanged) {
       void leave(OWNER_CHANGED);
       return;
     }
-    tell({ type: 'ended' });
+    tell({ type: 'ended', sentAt });
     void leave(SESSION_ENDED);
   }
 
+  const generation = () => sync.held()?.generation;
+
+  const unsaved = () =>
+    sync.signedIn() &&
+    hasUnsavedWork(readLocalWork(user, edits), runner.status() === 'saved');
+
+  function meet(message: {
+    type?: unknown;
+    tab?: unknown;
+    query?: unknown;
+    to?: unknown;
+    unsaved?: unknown;
+  }) {
+    const { tab } = message;
+    if (typeof tab !== 'string' || tab === self) return;
+    if (message.type === 'bye') {
+      forgetPeer(tab);
+      return;
+    }
+    peers.add(tab);
+    if (message.type === 'signed-in' || message.type === 'hello')
+      tell({ type: 'here' });
+    else if (message.type === 'ask' && typeof message.query === 'string')
+      tell({
+        type: 'answer',
+        query: message.query,
+        to: tab,
+        unsaved: unsaved(),
+      });
+    else if (message.type === 'answer' && message.to === self) {
+      const query =
+        typeof message.query === 'string'
+          ? queries.get(message.query)
+          : undefined;
+      if (!query) return;
+      query.waiting.delete(tab);
+      if (message.unsaved !== false) query.unsaved = true;
+      if (!query.waiting.size) query.finish();
+    }
+  }
+
   function receive(data: unknown) {
-    if (!sync.signedIn() || !data || typeof data !== 'object') return;
+    if (!data || typeof data !== 'object') return;
     const message = data as {
       type?: unknown;
       owner?: unknown;
+      tab?: unknown;
       idleDeadline?: unknown;
+      sentAt?: unknown;
     };
-    if (message.owner !== sync.owner()) {
-      if (message.type === 'signed-in' && typeof message.owner === 'string')
+    const owner = sync.owner();
+    if (owner === undefined) return;
+    if (message.owner !== owner) {
+      if (
+        sync.signedIn() &&
+        message.type === 'signed-in' &&
+        typeof message.owner === 'string'
+      )
         void leave(OWNER_CHANGED);
       return;
     }
+    meet(message);
+    if (!sync.signedIn()) return;
     if (message.type === 'signed-out') void leave();
-    else if (message.type === 'ended') void leave(SESSION_ENDED);
-    else if (
+    else if (message.type === 'ended') {
+      const since = sync.held()?.since ?? Number.NEGATIVE_INFINITY;
+      if (typeof message.sentAt !== 'number' || message.sentAt >= since)
+        void leave(SESSION_ENDED);
+    } else if (
       message.type === 'active' &&
       typeof message.idleDeadline === 'number' &&
       message.idleDeadline > idleDeadline() &&
@@ -207,6 +312,10 @@ export function createOwnerSession({
       events.addEventListener('keydown', onActivity, options);
       for (const wake of ['pageshow', 'focus', 'visibilitychange'])
         events.addEventListener(wake, arm);
+      const onHide = () => depart();
+      const onShow = () => tell({ type: 'hello' });
+      events.addEventListener('pagehide', onHide);
+      events.addEventListener('pageshow', onShow);
       link = channel();
       if (link) link.onmessage = ({ data }) => receive(data);
       const stopEnded = sessionEnded(end);
@@ -218,6 +327,9 @@ export function createOwnerSession({
         events.removeEventListener('keydown', onActivity, options);
         for (const wake of ['pageshow', 'focus', 'visibilitychange'])
           events.removeEventListener(wake, arm);
+        events.removeEventListener('pagehide', onHide);
+        events.removeEventListener('pageshow', onShow);
+        depart();
         link?.close();
         link = undefined;
         stopEnded();
@@ -228,6 +340,7 @@ export function createOwnerSession({
         notice = SESSION_ENDED;
         return { expired: true };
       }
+      tell({ type: 'hello' });
       arm();
       return { expired: false };
     },
@@ -244,11 +357,50 @@ export function createOwnerSession({
       return stored;
     },
     verified(owner: string) {
+      depart();
       if (!sync.holdOwner(owner)) return false;
       tell({ type: 'signed-in' }, owner);
       return true;
     },
-    async signOut(go?: Navigate) {
+    async release() {
+      const owner = sync.owner();
+      const shared = peers.size > 0;
+      depart();
+      sync.clear();
+      if (shared) return;
+      try {
+        await api.signOut(owner);
+      } catch {}
+    },
+    unsavedInBrowser(): Promise<UnsavedInBrowser> {
+      const here = unsaved();
+      if (!link || !peers.size || sync.owner() === undefined)
+        return Promise.resolve({ here, elsewhere: 'none' });
+      const id = newId();
+      return new Promise((resolve) => {
+        let cancel: Cancel | undefined;
+        const query: Query = {
+          waiting: new Set(peers),
+          unsaved: false,
+          finish() {
+            if (!queries.delete(id)) return;
+            cancel?.();
+            resolve({
+              here,
+              elsewhere: query.unsaved
+                ? 'unsaved'
+                : query.waiting.size
+                  ? 'unknown'
+                  : 'none',
+            });
+          },
+        };
+        queries.set(id, query);
+        cancel = schedule(query.finish, UNSAVED_QUERY_MS);
+        tell({ type: 'ask', query: id });
+      });
+    },
+    async signOut(go: Navigate = navigate) {
       if (sync.signedIn()) tell({ type: 'signed-out' });
       notice = undefined;
       const owner = sync.owner();
@@ -256,20 +408,22 @@ export function createOwnerSession({
       try {
         await api.signOut(owner);
       } catch {}
-      await leave(undefined, go);
+      try {
+        await go(HOME_PAGE);
+      } catch {}
     },
     async deleteAll(go?: Navigate) {
+      const sentUnder = generation();
       const result = await api.deleteTimeline();
       if (!result.ok) return false;
+      if (generation() !== sentUnder) return true;
       tell({ type: 'signed-out' });
       await leave(undefined, go);
       return true;
     },
     staySignedIn: () => active(true),
     warning: () => warning,
-    unsaved: () =>
-      sync.signedIn() &&
-      hasUnsavedWork(readLocalWork(user), runner.status() === 'saved'),
+    unsaved,
     takeNotice() {
       const message = notice;
       notice = undefined;

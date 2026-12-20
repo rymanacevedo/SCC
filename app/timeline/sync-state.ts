@@ -85,7 +85,7 @@ export function createSyncStorage(
   storage: () => Storage = () => window.sessionStorage,
   now: () => number = Date.now,
 ) {
-  const owner = createOwnerTag(storage);
+  const owner = createOwnerTag(storage, now);
   function read(): SyncState | undefined {
     try {
       const raw = storage().getItem(SYNC_KEY);
@@ -137,6 +137,7 @@ export function createSyncStorage(
       return state ? write({ ...state, idleDeadline }) : false;
     },
     owner: () => owner.read(),
+    held: () => owner.held(),
     holdOwner: (tag: string) => owner.hold(tag),
     clear() {
       try {

@@ -19,8 +19,10 @@ import {
   readVersion,
   reportError,
   reportIssue,
+  onSessionEnded,
   requestCode,
 } from './api.ts';
+import { ownerTag } from './timeline/owner-tag.ts';
 
 const original = globalThis.fetch;
 afterEach(() => {
@@ -350,4 +352,44 @@ test('a refusal carries the code and Retry-After the Worker named', async () => 
     retryAfter: '42',
     code: 'cooldown',
   });
+});
+
+test('a 401 ends the session only when the tab still holds the session the request was sent under', async () => {
+  let ended: (string | undefined)[] = [];
+  const stop = onSessionEnded((code) => {
+    ended = [...ended, code];
+  });
+  let answer: (response: Response) => void = () => {};
+  let owners: (string | null)[] = [];
+  mockFetch(async (_path, init) => {
+    owners = [...owners, new Headers(init?.headers).get('X-SCC-Owner')];
+    return new Promise<Response>((resolve) => (answer = resolve));
+  });
+  const unauthorized = () =>
+    Response.json({ error: 'private', code: 'session-ended' }, { status: 401 });
+  try {
+    for (const next of ['b'.repeat(64), 'a'.repeat(64)]) {
+      ownerTag.hold('a'.repeat(64));
+      const stale = readTimeline();
+      ownerTag.clear();
+      ownerTag.hold(next);
+      answer(unauthorized());
+      expect(await stale).toMatchObject({ ok: false, status: 401 });
+    }
+    const signedOut = readTimeline();
+    ownerTag.clear();
+    answer(unauthorized());
+    await signedOut;
+    expect(ended).toEqual([]);
+
+    ownerTag.hold('a'.repeat(64));
+    const current = readTimeline();
+    answer(unauthorized());
+    await current;
+    expect(ended).toEqual(['session-ended']);
+    expect(owners).toEqual(Array(4).fill('a'.repeat(64)));
+  } finally {
+    stop();
+    ownerTag.clear();
+  }
 });

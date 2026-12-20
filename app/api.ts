@@ -107,9 +107,12 @@ function asOwnerOf(owner: string | undefined): Send {
     return fetch(path, { ...init, headers });
   };
 }
-const ownerFetch: Send = (path, init) => asOwnerOf(ownerTag.read())(path, init);
-const get = <T>(path: string, schema: z.ZodMiniType<T>, signal?: AbortSignal) =>
-  call(path, { method: 'GET' }, schema, signal, ownerFetch);
+const get = <T>(
+  path: string,
+  schema: z.ZodMiniType<T>,
+  signal: AbortSignal | undefined,
+  send: Send,
+) => call(path, { method: 'GET' }, schema, signal, send);
 export const createSummaries = (input: SummaryRequest, signal?: AbortSignal) =>
   post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
 export const createSkills = (input: GenerationRequest, signal?: AbortSignal) =>
@@ -146,17 +149,26 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
-const sessionEndListeners = new Set<(code?: string) => void>();
-export function onSessionEnded(listener: (code?: string) => void) {
+export type SessionEndedListener = (code?: string, sentAt?: number) => void;
+const sessionEndListeners = new Set<SessionEndedListener>();
+export function onSessionEnded(listener: SessionEndedListener) {
   sessionEndListeners.add(listener);
   return () => {
     sessionEndListeners.delete(listener);
   };
 }
-async function asOwner<R extends Result<unknown>>(request: Promise<R>) {
-  const result = await request;
-  if (!result.ok && result.status === 401)
-    for (const listener of sessionEndListeners) listener(result.code);
+async function asOwner<R extends Result<unknown>>(
+  request: (send: Send) => Promise<R>,
+) {
+  const sentUnder = ownerTag.held();
+  const sentAt = Date.now();
+  const result = await request(asOwnerOf(sentUnder?.owner));
+  if (
+    !result.ok &&
+    result.status === 401 &&
+    ownerTag.held()?.generation === sentUnder?.generation
+  )
+    for (const listener of sessionEndListeners) listener(result.code, sentAt);
   return result;
 }
 type Activity = { background?: boolean };
@@ -170,6 +182,7 @@ async function sendSave(
   input: SaveVersionRequest,
   signal: AbortSignal | undefined,
   activity: Activity,
+  send: Send,
 ): Promise<SaveVersionResult> {
   const refused: { latest: ResumeVersion | null } = { latest: null };
   const result = await post(
@@ -178,7 +191,7 @@ async function sendSave(
     saveVersionResponseSchema,
     signal,
     async (path, init) => {
-      const response = await ownerFetch(path, init);
+      const response = await send(path, init);
       if (response.status !== 412) return response;
       const body: unknown = await response
         .clone()
@@ -197,21 +210,27 @@ export const saveVersion = (
   input: SaveVersionRequest,
   signal?: AbortSignal,
   activity: Activity = {},
-) => asOwner(sendSave(input, signal, activity));
+) => asOwner((send) => sendSave(input, signal, activity, send));
 export const readTimeline = (activity: Activity = {}, signal?: AbortSignal) =>
-  asOwner(
-    get(withActivity(TIMELINE_PATH, activity), timelineResponseSchema, signal),
+  asOwner((send) =>
+    get(
+      withActivity(TIMELINE_PATH, activity),
+      timelineResponseSchema,
+      signal,
+      send,
+    ),
   );
 export const readVersion = (
   versionId: string,
   signal?: AbortSignal,
   activity: Activity = {},
 ) =>
-  asOwner(
+  asOwner((send) =>
     get(
       withActivity(timelineVersionPath(versionId), activity),
       resumeSnapshotResponseSchema,
       signal,
+      send,
     ),
   );
 export const deleteVersion = (
@@ -219,23 +238,23 @@ export const deleteVersion = (
   baseVersionId: string,
   signal?: AbortSignal,
 ) =>
-  asOwner(
+  asOwner((send) =>
     call(
       `${timelineVersionPath(versionId)}?baseVersionId=${encodeURIComponent(baseVersionId)}`,
       { method: 'DELETE' },
       deleteVersionResponseSchema,
       signal,
-      ownerFetch,
+      send,
     ),
   );
 export const deleteTimeline = (signal?: AbortSignal) =>
-  asOwner(
+  asOwner((send) =>
     call(
       TIMELINE_PATH,
       { method: 'DELETE' },
       deleteTimelineResponseSchema,
       signal,
-      ownerFetch,
+      send,
     ),
   );
 export const signOut = (

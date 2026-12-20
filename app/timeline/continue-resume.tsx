@@ -1,4 +1,5 @@
 import { type Handle, navigate as navigateTo, on } from 'remix/component';
+import { submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
 import { stepPath } from '../steps.ts';
 import { Alert } from '../ui/alert.tsx';
@@ -6,6 +7,7 @@ import { Button, ButtonLink } from '../ui/button.tsx';
 import { readLocalWork } from './local-work.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
+import { syncRunner } from './sync-runner.ts';
 import { syncStorage } from './sync-state.ts';
 
 export interface ContinueResumeProps {
@@ -23,8 +25,12 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
   const signIn = createSignIn(
     handle,
     async (result) => {
-      if (result.kind === 'new') noHistory = true;
-      else await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
+      const go = handle.props.navigate ?? navigateTo;
+      if (result.kind !== 'new') await go(TIMELINE_PAGE);
+      else if (submittedSections(result.resume).length) {
+        syncRunner.trigger();
+        await go(stepPath('resume'));
+      } else noHistory = true;
     },
     () => handle.props.clock,
   );
@@ -43,7 +49,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
     pending = true;
     emailError = '';
     await render();
-    await signIn.request(parsed.data, readLocalWork());
+    await signIn.request(parsed.data, readLocalWork(), 'continue');
     pending = false;
     await render();
   }

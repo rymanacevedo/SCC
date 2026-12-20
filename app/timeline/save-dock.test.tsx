@@ -11,6 +11,7 @@ import {
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
+import { ownerSession, SESSION_CHANNEL } from './owner-session.ts';
 import { SaveDock } from './save-dock.tsx';
 import { syncRunner } from './sync-runner.ts';
 import { SYNC_KEY, syncStorage } from './sync-state.ts';
@@ -1034,4 +1035,54 @@ test('Sign out with a saved Resume and an unfinished Draft warns before the Draf
   api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Sign out and discard unsaved changes');
   expect(storedKeys()).toEqual([]);
+});
+
+function otherTab(unsaved: boolean) {
+  const link = new BroadcastChannel(SESSION_CHANNEL);
+  let heard: string[] = [];
+  link.onmessage = ({ data }) => {
+    heard = [...heard, data.type];
+    if (data.type === 'ask')
+      link.postMessage({
+        type: 'answer',
+        owner: OWNER_TAG,
+        tab: 'other-tab',
+        query: data.query,
+        to: data.tab,
+        unsaved,
+      });
+  };
+  link.postMessage({ type: 'hello', owner: OWNER_TAG, tab: 'other-tab' });
+  cleanups.push(() => link.close());
+  return { heard: () => heard };
+}
+const delivered = () => new Promise((done) => setTimeout(done, 20));
+
+test('Sign out from a saved tab warns about work not saved in another tab before any tab is cleared', async () => {
+  store(summaryUser);
+  syncStorage.holdOwner(OWNER_TAG);
+  syncStorage.markSaved('version-1', summaryUser);
+  ownerSession.start();
+  cleanups.push(ownerSession.stop);
+  const other = otherTab(true);
+  await delivered();
+  const dock = mount();
+  expect(dock.status()).toBe('Saved');
+
+  await dock.click('Sign out');
+  await dock.view.act(delivered);
+  const prompt = dock.view.$('[data-sign-out-prompt]');
+  expect(prompt?.textContent).toContain(
+    'Another tab in this browser has work that is not saved yet.',
+  );
+  expect(dock.button('Retry save')).toBeUndefined();
+  expect(calls()).toEqual([]);
+  expect(storedKeys()).toEqual([STORAGE_KEY, SYNC_KEY]);
+  expect(other.heard()).not.toContain('signed-out');
+
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
+  await dock.click('Sign out and discard unsaved changes');
+  await delivered();
+  expect(storedKeys()).toEqual([]);
+  expect(other.heard()).toContain('signed-out');
 });

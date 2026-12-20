@@ -6,9 +6,13 @@ import { deleteVersion, readTimeline, readVersion } from '../api.ts';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
-import { adoptVersion } from '../timeline/adopt.ts';
+import { adoptVersion, sessionGeneration } from '../timeline/adopt.ts';
 import { hasUnsavedWork, readLocalWork } from '../timeline/local-work.ts';
-import { ownerSession } from '../timeline/owner-session.ts';
+import {
+  ownerSession,
+  UNSAVED_ELSEWHERE,
+  type UnsavedInBrowser,
+} from '../timeline/owner-session.ts';
 import { SaveConflict } from '../timeline/save-conflict.tsx';
 import { SavedAt } from '../timeline/saved-at.tsx';
 import { SignOut } from '../timeline/sign-out.tsx';
@@ -18,7 +22,7 @@ import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { PageHeading } from '../ui/heading.tsx';
-import { type User, userStorage } from '../user.ts';
+import type { User } from '../user.ts';
 
 const TIMELINE_FAILED =
   "We couldn't load your Resume timeline. Please try again.";
@@ -33,9 +37,12 @@ const LATEST_ATTEMPTS = 3;
 const DELETE_ALL_WARNING =
   'This permanently deletes your Resume timeline, every saved version and your sign-in email, signs you out on every device, and clears your resume from this browser. It cannot be undone.';
 
+const UNSAVED_HERE =
+  'This tab has work that is not saved yet, such as an unfinished entry or a field you have not submitted, and it is lost too.';
+
 type Deletion =
   | { kind: 'version'; version: ResumeVersion }
-  | { kind: 'all'; only: boolean };
+  | { kind: 'all'; only: boolean; unsaved?: UnsavedInBrowser };
 
 export interface TimelinePageProps {
   navigate?: (path: string) => Promise<void>;
@@ -99,6 +106,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
 
   const localState = () =>
     JSON.stringify([
+      sessionGeneration() ?? null,
       syncStorage.baseVersionId() ?? null,
       syncRunner.status(),
       readLocalWork(),
@@ -136,12 +144,10 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
         confirmed = false;
         continue;
       }
-      if (!resume || !userStorage.replace(resume).ok) {
+      if (!resume || !adoptVersion(latest.id, resume, sessionGeneration())) {
         selectedFailed = true;
         return 'stay';
       }
-      syncStorage.markSaved(latest.id, resume);
-      syncRunner.trigger();
       return 'go';
     }
     deleteError = TIMELINE_CHANGED;
@@ -172,6 +178,29 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     void render();
   }
 
+  async function askDeleteAll(only: boolean) {
+    if (pending) return;
+    pending = true;
+    deleteError = '';
+    await render();
+    const unsaved = await ownerSession.unsavedInBrowser();
+    pending = false;
+    if (handle.signal.aborted) return;
+    deletion = { kind: 'all', only, unsaved };
+    await render();
+  }
+
+  function unsavedWarning(found: UnsavedInBrowser | undefined) {
+    if (!found) return '';
+    return [
+      found.here ? UNSAVED_HERE : '',
+      found.elsewhere === 'none' ? '' : UNSAVED_ELSEWHERE[found.elsewhere],
+    ]
+      .filter(Boolean)
+      .map((line) => `${line} `)
+      .join('');
+  }
+
   async function deleteAll() {
     if (pending) return;
     pending = true;
@@ -183,11 +212,14 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     await render();
   }
 
-  async function followPromoted(promoted: ResumeVersion) {
+  async function followPromoted(
+    promoted: ResumeVersion,
+    generation: string | undefined,
+  ) {
     if (!syncStorage.signedIn()) return;
     const resume = await resumeOf(promoted.id);
     if (handle.signal.aborted || !resume) return;
-    adoptVersion(promoted.id, resume);
+    adoptVersion(promoted.id, resume, generation);
   }
 
   async function deleteOne(version: ResumeVersion) {
@@ -196,6 +228,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     pending = true;
     deleteError = '';
     await render();
+    const generation = sessionGeneration();
     const deleted = await deleteVersion(version.id, latest.id, handle.signal);
     if (handle.signal.aborted) return;
     pending = false;
@@ -211,7 +244,8 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     deletion = undefined;
     versions = versions.filter(({ id }) => id !== version.id);
     resumes.delete(version.id);
-    if (version.id === latest.id) await followPromoted(deleted.value.latest);
+    if (version.id === latest.id)
+      await followPromoted(deleted.value.latest, generation);
     if (handle.signal.aborted) return;
     if (selectedId === version.id) await select(deleted.value.latest.id);
     else await render();
@@ -250,6 +284,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
           {deletion.kind === 'all' && deletion.only
             ? 'This is your only saved version, so it cannot be deleted on its own. You can delete all saved data instead. '
             : ''}
+          {deletion.kind === 'all' ? unsavedWarning(deletion.unsaved) : ''}
           {all
             ? DELETE_ALL_WARNING
             : version?.id === versions.at(0)?.id
@@ -335,7 +370,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
               variant="outline"
               data-delete-all
               disabled={pending}
-              mix={on('click', () => askDelete({ kind: 'all', only: false }))}
+              mix={on('click', () => void askDeleteAll(false))}
             >
               Delete all saved data…
             </Button>
@@ -420,11 +455,9 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
                     disabled={pending}
                     className="absolute right-3 bottom-3 cursor-pointer rounded text-xs font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:outline-none"
                     mix={on('click', () =>
-                      askDelete(
-                        versions.length === 1
-                          ? { kind: 'all', only: true }
-                          : { kind: 'version', version },
-                      ),
+                      versions.length === 1
+                        ? void askDeleteAll(true)
+                        : askDelete({ kind: 'version', version }),
                     )}
                   >
                     Delete

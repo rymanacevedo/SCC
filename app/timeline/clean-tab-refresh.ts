@@ -1,7 +1,12 @@
 import { readTimeline, readVersion } from '../api.ts';
 import { type UserStorage, userStorage } from '../user.ts';
-import { adoptVersion } from './adopt.ts';
-import { hasUnsavedWork, localWork } from './local-work.ts';
+import { adoptVersion, sessionGeneration } from './adopt.ts';
+import {
+  type FormEdits,
+  formEdits,
+  hasUnsavedWork,
+  readLocalWork,
+} from './local-work.ts';
 import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
@@ -10,14 +15,12 @@ export const UPDATED_NOTICE = 'Updated from another device';
 
 export type RefreshEvent = 'updated' | 'notice-ended';
 type Cancel = () => void;
-type Page = Pick<
-  Document,
-  'querySelector' | 'querySelectorAll' | 'addEventListener' | 'visibilityState'
->;
+type Page = Pick<Document, 'addEventListener' | 'visibilityState'>;
 
 export interface CleanTabRefreshOptions {
-  sync?: Pick<SyncStorage, 'signedIn' | 'baseVersionId' | 'markSaved'>;
+  sync?: Pick<SyncStorage, 'signedIn' | 'baseVersionId' | 'markSaved' | 'held'>;
   storage?: Pick<UserStorage, 'read' | 'replace'>;
+  edits?: Pick<FormEdits, 'unsent' | 'forget'>;
   runner?: Pick<SyncRunner, 'status' | 'trigger'>;
   timeline?: typeof readTimeline;
   version?: typeof readVersion;
@@ -27,11 +30,10 @@ export interface CleanTabRefreshOptions {
   page?: () => Page;
 }
 
-const TOUCHES = ['pointerdown', 'keydown', 'focusin'] as const;
-
 export function createCleanTabRefresh({
   sync = syncStorage,
   storage = userStorage,
+  edits = formEdits,
   runner = syncRunner,
   timeline = readTimeline,
   version = readVersion,
@@ -47,42 +49,16 @@ export function createCleanTabRefresh({
   let stopListening: Cancel | undefined;
   let cancelNotice: Cancel | undefined;
   let flight: object | undefined;
-  let untouched: string | undefined;
 
   function announce(event: RefreshEvent) {
     for (const listener of listeners) listener(event);
   }
 
-  function forms() {
-    return JSON.stringify(
-      [...page().querySelectorAll('form')].map((form) =>
-        [...new FormData(form)].map(([name, value]) => [
-          name,
-          typeof value === 'string' ? value : value.name,
-        ]),
-      ),
-    );
-  }
-
-  function touch() {
-    untouched ??= forms();
-  }
-
-  function unsentEdits() {
-    return (
-      page().querySelector('form [aria-invalid="true"]') !== null ||
-      (untouched !== undefined && untouched !== forms())
-    );
-  }
-
   function clean() {
     if (!sync.signedIn()) return false;
-    const stored = storage.read();
+    const work = readLocalWork(storage, edits);
     return (
-      stored.ok &&
-      runner.status(stored.value.user) === 'saved' &&
-      !hasUnsavedWork(localWork(stored.value), true) &&
-      !unsentEdits()
+      runner.status(work.resume) === 'saved' && !hasUnsavedWork(work, true)
     );
   }
 
@@ -92,6 +68,7 @@ export function createCleanTabRefresh({
     flight = current;
     try {
       const base = sync.baseVersionId();
+      const generation = sessionGeneration(sync);
       const answer = await timeline({ background: true });
       const latest = answer.ok ? answer.value.versions.at(-1) : undefined;
       if (flight !== current || !latest || latest.id === base) return;
@@ -100,13 +77,18 @@ export function createCleanTabRefresh({
       });
       if (flight !== current || !snapshot.ok) return;
       if (!clean() || sync.baseVersionId() !== base) return;
-      const adopted = adoptVersion(latest.id, snapshot.value.resume, {
-        storage,
-        sync,
-        runner,
-      });
+      const adopted = adoptVersion(
+        latest.id,
+        snapshot.value.resume,
+        generation,
+        {
+          storage,
+          sync,
+          runner,
+        },
+      );
       if (!adopted) return;
-      untouched = undefined;
+      edits.forget();
       cancelNotice?.();
       cancelNotice = schedule(() => {
         cancelNotice = undefined;
@@ -123,7 +105,7 @@ export function createCleanTabRefresh({
     if (page().visibilityState === 'visible') void check();
   };
   const onNavigated = () => {
-    untouched = undefined;
+    edits.forget();
     void check();
   };
 
@@ -143,8 +125,6 @@ export function createCleanTabRefresh({
         target().addEventListener('focus', onFocus, options);
         navigation()?.addEventListener('navigatesuccess', onNavigated, options);
         page().addEventListener('visibilitychange', onVisible, options);
-        for (const type of TOUCHES)
-          page().addEventListener(type, touch, { ...options, capture: true });
         stopListening = () => controller.abort();
       }
       void check();
@@ -155,7 +135,6 @@ export function createCleanTabRefresh({
       cancelNotice?.();
       cancelNotice = undefined;
       flight = undefined;
-      untouched = undefined;
     },
   };
 }

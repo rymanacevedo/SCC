@@ -99,6 +99,14 @@ _Avoid_: current version, head, live copy
 A single-use 6-digit code sent to a Sign-in email and entered in the requesting tab to verify ownership before saving or opening a Resume timeline.
 _Avoid_: OTP, magic link, token, PIN
 
+**Unsaved work**:
+What a tab would lose if it were wiped now: an open Draft, an unsent form edit on the Builder form, or submitted Sections not yet saved to Latest.
+_Avoid_: dirty state, pending changes
+
+**Session generation**:
+A random value taken each time a tab holds an Owner tag; a response ends a session only when the tab still holds the generation its request was sent under.
+_Avoid_: session id, epoch
+
 ## API
 
 **API client**:

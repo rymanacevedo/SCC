@@ -434,3 +434,50 @@ test('returning with a local Resume over a cap from before the caps shows the ca
   expect(home.button('Keep working here')).toBeDefined();
   expect(api.calls).toHaveLength(2);
 });
+
+test('an unfamiliar Sign-in email over unsaved local work asks before that work is tied to the email', async () => {
+  storeLocal({ user: summaryUser });
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  const home = mount();
+  await verify(home, null);
+
+  expect(home.dialog.open).toBe(true);
+  expect(home.dialog.textContent).toContain(
+    'No saved resume for this email yet',
+  );
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(api.paths()).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+  ]);
+
+  api.replies['/api/auth/sign-out'] = [jsonReply({ ok: true })];
+  await home.click('Keep working here without saving');
+  expect(home.dialog.open).toBe(false);
+  expect(api.paths().slice(2)).toEqual(['/api/auth/sign-out']);
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(syncStorage.owner()).toBeUndefined();
+
+  syncRunner.start();
+  await new Promise((done) => setTimeout(done, 0));
+  expect(api.paths().slice(3)).toEqual([]);
+});
+
+test('an unfamiliar Sign-in email can take the local work once the owner says so', async () => {
+  storeLocal({ user: summaryUser });
+  const home = mount();
+  await verify(home, null);
+  api.replies['/api/timeline/versions'] = [
+    jsonReply({ latest: { ...VERSION } }, 201),
+  ];
+  await home.click('Save this resume under this email');
+  await new Promise((done) => setTimeout(done, 0));
+  expect(home.dialog.open).toBe(false);
+  expect(api.calls.at(-1)).toEqual({
+    method: 'POST',
+    path: '/api/timeline/versions',
+    body: { saveId: expect.any(String), resume: summaryUser },
+  });
+  expect(home.navigations).toEqual(['/resume']);
+});

@@ -72,6 +72,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
             data-rmx-history="push"
             data-rmx-reset-scroll="false"
             noValidate
+            data-builder-form
             className="space-y-6"
             aria-busy={pending.pending}
             mix={[

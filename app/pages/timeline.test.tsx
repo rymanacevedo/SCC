@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { render } from 'remix/component/test';
-import { interactions, jsonReply, stubApi } from '../../test/api-stub.ts';
+import {
+  interactions,
+  jsonReply,
+  OWNER_TAG,
+  stubApi,
+} from '../../test/api-stub.ts';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { cleanTabRefresh } from '../timeline/clean-tab-refresh.ts';
-import { ownerSession } from '../timeline/owner-session.ts';
+import { ownerSession, SESSION_CHANNEL } from '../timeline/owner-session.ts';
 import { syncRunner } from '../timeline/sync-runner.ts';
 import { SYNC_KEY, syncStorage } from '../timeline/sync-state.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
@@ -662,4 +667,65 @@ test('a 401 while a signed-in tab loads its Resume timeline wipes the tab and sa
   expect(ownerSession.takeNotice()).toBe(
     'Your session ended. Sign in again to continue.',
   );
+});
+
+test('a promoted Latest that arrives after the tab signed out is not written back into it', async () => {
+  serve();
+  signedInAt('version-2', LATEST_RESUME);
+  syncStorage.holdOwner(OWNER_TAG);
+  const page = await mount();
+  await askToDelete(page, 'version-2');
+  api.replies['/api/timeline/versions/version-2?baseVersionId=version-2'] = [
+    jsonReply({ latest: FIRST }),
+  ];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  api.replies['/api/timeline/versions/version-1'] = [
+    async () => {
+      await held;
+      return Response.json({ version: FIRST, resume: FIRST_RESUME });
+    },
+  ];
+  await page.click('Delete version');
+  api.replies['/api/auth/sign-out'] = [jsonReply({ ok: true })];
+  await ownerSession.signOut(async () => {});
+  release();
+  await page.settle();
+  expect(stored()).toEqual([]);
+  expect(syncStorage.signedIn()).toBe(false);
+});
+
+test('Delete all saved data names work not saved in this tab or another tab of the browser before asking', async () => {
+  serve();
+  storeLocal(LATEST_RESUME, { experience: { jobTitle: 'Unfinished' } });
+  syncStorage.holdOwner(OWNER_TAG);
+  syncStorage.markSaved('version-2', LATEST_RESUME);
+  ownerSession.start();
+  const link = new BroadcastChannel(SESSION_CHANNEL);
+  link.onmessage = ({ data }) => {
+    if (data.type === 'ask')
+      link.postMessage({
+        type: 'answer',
+        owner: OWNER_TAG,
+        tab: 'other-tab',
+        query: data.query,
+        to: data.tab,
+        unsaved: true,
+      });
+  };
+  cleanups.splice(cleanups.length, 0, () => link.close());
+  link.postMessage({ type: 'hello', owner: OWNER_TAG, tab: 'other-tab' });
+  const delivered = () => new Promise((done) => setTimeout(done, 20));
+  await delivered();
+  const page = await mount();
+
+  await page.click('Delete all saved data…');
+  await page.view.act(delivered);
+  const prompt = page.view.$('[data-confirm-delete="all"]')?.textContent;
+  expect(prompt).toContain('This tab has work that is not saved yet');
+  expect(prompt).toContain(
+    'Another tab in this browser has work that is not saved yet.',
+  );
+  expect(prompt).toContain('It cannot be undone.');
+  expect(stored()).toEqual([STORAGE_KEY, SYNC_KEY]);
 });
