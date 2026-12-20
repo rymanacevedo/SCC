@@ -15,9 +15,11 @@ The seeded administrator is the SHA-256 digest of the trimmed lowercase address 
 
 ## Reading the numbers
 
-- A submission means the Worker created a Resume version. Confirmed retries and unchanged saves count zero. Earlier versions have no global index, so collection starts when the deployed flag is on. The dashboard cannot open a person's resume.
-- AI requests count Section generator calls after validation and budget checks. HTTP failures include cancellations. Input and output counts come from the provider. Missing counts remain unknown. Tokens per submission divides all reported usage, including anonymous generation, by the number of new versions for the period.
-- The time picker uses UTC calendar days including today. Filters apply only to the log. Events use hourly timestamps, fixed section labels, HTTP status and token counts. They contain no owner, resume or request identifiers. The daily cleanup removes records older than 30 days.
-- The Worker sends events in the background. If recording fails, the original save or generation still succeeds. Check Worker logs for `admin_event_unavailable` if counts look low.
+- A submission is the first click on Export PDF or Export DOCX for a distinct Preview Outline per user during retention. A click measures intent, even if rendering fails or the file is never saved. Opening `/resume`, online saves and autosaves contribute zero. Legacy save events are excluded.
+- The browser derives a pseudonym and keyed fingerprints of the rendered blocks in each section. Repeating the same version, switching formats, or reverting to previously exported content contributes zero. Editing visible content and exporting again adds one. Local IDs and fields absent from the Outline do not affect the count.
+- Select a user code to filter the activity log to their exported versions. The first row for a new user lists included sections. Further versions describe changes since the previous distinct export in recording order. Signed-in exports group by verified account across sessions. Guests use a random key in session storage. A new guest tab or switching between guest and signed-in use can count separately.
+- Reports carry no files, resume text, email or sign-in credentials. The Worker stores only the pseudonym, keyed fingerprints and event metadata. Section fingerprints stay out of dashboard responses. Daily cleanup removes events and associated deduplication records older than 30 days. An expired version can count again.
+- AI requests count Section generator calls after validation and budget checks. Tokens per submission divides all reported tokens by distinct exported versions in the same UTC calendar period. The log filters do not change overall totals.
+- Export reporting is best effort. A network or server error gets one retry. A blocked or offline request can leave a click uncounted. A separate request budget limits the public reporting endpoint. Report failures do not block exports.
 
 Deploy with the v5 SQLite Durable Object migration and the `ADMIN` binding in `wrangler.jsonc`. If reverting the UI, retain the migration and class until the data can be retired deliberately.

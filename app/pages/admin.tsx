@@ -15,14 +15,20 @@ const hour = (value: number) =>
   new Date(value).toISOString().slice(0, 13).replace('T', ' ') + ':00';
 
 function overview({ totals }: Dashboard) {
-  const submissions =
-    totals.find((row) => row.activity === 'Submission')?.events ?? 0;
-  const sections = totals.filter((row) => row.activity !== 'Submission');
+  const exports = totals.find((row) => row.activity === 'Export');
+  const submissions = exports?.events ?? 0;
+  const sections = totals.filter((row) => row.activity !== 'Export');
   const sum = (key: 'input' | 'output' | 'events' | 'failures' | 'missing') =>
     sections.reduce((n, row) => n + row[key], 0);
   const tokens = sum('input') + sum('output');
   const cards = [
-    ['Submissions', count(submissions), 'New online versions'],
+    [
+      'Submissions',
+      count(submissions),
+      exports?.visitors === 1
+        ? '1 distinct user'
+        : count(exports?.visitors ?? 0) + ' distinct users',
+    ],
     ['AI requests', count(sum('events')), count(sum('failures')) + ' failed'],
     [
       'Reported tokens',
@@ -229,7 +235,7 @@ export function AdminPage(handle: Handle) {
           {notice}
         </form>
       );
-    const { days, filter } = query;
+    const { days, filter, visitor } = query;
     const before = data.next;
     return (
       <div className="space-y-6" aria-busy={pending}>
@@ -246,7 +252,7 @@ export function AdminPage(handle: Handle) {
             <Button
               variant="outline"
               disabled={pending}
-              mix={change({ days, filter })}
+              mix={change({ days, filter, visitor })}
             >
               {pending ? 'Loading…' : 'Refresh'}
             </Button>
@@ -267,7 +273,7 @@ export function AdminPage(handle: Handle) {
               disabled={pending}
               aria-pressed={days === d}
               variant={days === d ? 'dark' : 'outline'}
-              mix={change({ days: d, filter })}
+              mix={change({ days: d, filter, visitor })}
             >
               {d === 1 ? 'Today' : d + ' days'}
             </Button>
@@ -292,6 +298,23 @@ export function AdminPage(handle: Handle) {
               ))}
             </div>
           </div>
+          {visitor ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 p-3 text-sm">
+              <strong>Export history · {visitor}</strong>
+              <Button
+                variant="outline"
+                disabled={pending}
+                mix={change({ days, filter })}
+              >
+                Show all users
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-600">
+              Select a user to see their exported versions and section changes.
+              Guests are grouped by browser tab.
+            </p>
+          )}
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full text-left text-sm tabular-nums">
               <thead className="bg-slate-50 text-slate-600">
@@ -302,7 +325,8 @@ export function AdminPage(handle: Handle) {
                     'HTTP',
                     'Input',
                     'Output',
-                    'Saved sections',
+                    'User',
+                    'Version and changes',
                   ].map((label) => (
                     <th className="p-3" key={label}>
                       {label}
@@ -314,7 +338,11 @@ export function AdminPage(handle: Handle) {
                 {data.events.map((row) => (
                   <tr className="border-t" key={row.id}>
                     <td className="p-3 whitespace-nowrap">{hour(row.hour)}</td>
-                    <td className="p-3 font-medium">{row.activity}</td>
+                    <td className="p-3 font-medium">
+                      {row.format
+                        ? row.format.toUpperCase() + ' export'
+                        : row.activity}
+                    </td>
                     <td
                       className={
                         row.status >= 400
@@ -326,7 +354,33 @@ export function AdminPage(handle: Handle) {
                     </td>
                     <td className="p-3">{count(row.input)}</td>
                     <td className="p-3">{count(row.output)}</td>
-                    <td className="p-3">{row.sections || '—'}</td>
+                    <td className="p-3">
+                      {row.visitor ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer font-mono text-blue-700 underline underline-offset-2"
+                          disabled={pending}
+                          mix={change({
+                            days,
+                            filter: 'Submissions',
+                            visitor: row.visitor,
+                          })}
+                        >
+                          {row.visitor}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="p-3">
+                      {row.revision ? (
+                        <>
+                          <strong>v{row.revision}</strong> · {row.changes}
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -342,7 +396,7 @@ export function AdminPage(handle: Handle) {
               <Button
                 variant="outline"
                 disabled={pending}
-                mix={change({ days, filter })}
+                mix={change({ days, filter, visitor })}
               >
                 Newest
               </Button>
@@ -351,16 +405,16 @@ export function AdminPage(handle: Handle) {
               <Button
                 variant="outline"
                 disabled={pending}
-                mix={change({ days, filter, before })}
+                mix={change({ days, filter, visitor, before })}
               >
                 Older entries
               </Button>
             ) : null}
           </div>
           <p className="text-xs text-slate-600">
-            New online versions and AI generation attempts since monitoring
-            began. Hours are rounded down. Local drafts and downloads stay
-            private.
+            Each user’s first click on Export PDF or Export DOCX for a distinct
+            version counts once during retention. The first format is shown.
+            Hours are rounded down. Log filters leave overall totals unchanged.
           </p>
         </section>
       </div>

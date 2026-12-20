@@ -3,6 +3,7 @@ import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import {
   builderRequest,
+  info,
   summary,
   summaryUser,
 } from '../../test/builder-fixtures.ts';
@@ -15,6 +16,7 @@ import { renderDocx } from './docx.ts';
 import { createOutline } from './outline.ts';
 import { renderPdf } from './pdf.ts';
 import { Preview } from './preview.tsx';
+import { exportReport } from './submission.ts';
 
 const user = { ...summaryUser, summary: { summary } };
 const outline = createOutline(user);
@@ -232,4 +234,29 @@ test('Preview is GET-only; POST /resume returns 405 and preserves User and Draft
       drafts: { experience: { jobTitle: 'Draft' } },
     },
   });
+});
+
+test('export reports ignore file format and hidden resume fields and isolate visible edits by user and section', async () => {
+  const secret = crypto.randomUUID();
+  const first = await exportReport(outline, 'pdf', secret);
+  const other = await exportReport(outline, 'pdf', crypto.randomUUID());
+  expect(other.visitor).not.toBe(first.visitor);
+  expect(other.sections.info).not.toBe(first.sections.info);
+  const unchanged = await exportReport(
+    createOutline({ ...user, info: { ...info, zipCode: '90001' } }),
+    'docx',
+    secret,
+  );
+  expect(unchanged.sections).toEqual(first.sections);
+  expect(unchanged.visitor).toBe(first.visitor);
+  const edited = await exportReport(
+    createOutline({ ...user, summary: { summary: 'Changed' } }),
+    'pdf',
+    secret,
+  );
+  expect(edited.visitor).toBe(first.visitor);
+  expect(edited.sections.summary).not.toBe(first.sections.summary);
+  expect(edited.sections.info).toBe(first.sections.info);
+  expect(JSON.stringify(first)).not.toContain(secret);
+  expect(JSON.stringify(first)).not.toMatch(/Ada|Lovelace|@|Boston/);
 });

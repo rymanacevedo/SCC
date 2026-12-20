@@ -53,6 +53,7 @@ export const webhookEnvironmentSchema = z.object({
 });
 
 export const environmentSchema = geoEnvironmentSchema
+  .extend({ ADMIN_ORIGIN: z.url().optional() })
   .extend(turnstileEnvironmentSchema.shape)
   .extend(timelineEnvironmentSchema.partial().shape)
   .extend(webhookEnvironmentSchema.partial().shape)

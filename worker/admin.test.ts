@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { ADMIN_PATHS } from '../shared/routes.ts';
+import { ADMIN_PATHS, EXPORT_PATH } from '../shared/routes.ts';
 import { contractRequest, unlimitedBudget } from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { AdminStore } from './lib/admin-store.ts';
@@ -11,6 +11,7 @@ function setup(
   getBooleanValue = async (key: string) => key === 'adminDashboard',
 ) {
   const db = new Database(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
   let now = Date.UTC(2026, 0, 1, 12);
   let alarm: number | null = null;
   const store = new AdminStore(
@@ -19,7 +20,7 @@ function setup(
         exec(sql: string, ...params: (string | number | null)[]) {
           if (sql.includes('CREATE TABLE')) return db.exec(sql);
           const statement = db.query(sql);
-          if (sql.trim().startsWith('SELECT'))
+          if (sql.trim().startsWith('SELECT') || sql.includes('RETURNING id'))
             return { toArray: () => statement.all(...params) };
           return { rowsWritten: statement.run(...params).changes };
         },
@@ -74,6 +75,15 @@ test('turning off the dashboard blocks access and writes while preserving logout
     const cookie = response.headers.get('set-cookie')?.split(';')[0];
     expect((await post(ADMIN_PATHS.dashboard, query, cookie)).status).toBe(200);
     enabled = false;
+    expect(
+      (
+        await post(EXPORT_PATH, {
+          visitor: 'a'.repeat(64),
+          format: 'pdf',
+          sections: { info: 'b'.repeat(64) },
+        })
+      ).status,
+    ).toBe(404);
     expect(
       (await post(ADMIN_PATHS.link, { email: 'user@example.org' })).status,
     ).toBe(404);
@@ -140,7 +150,10 @@ test('admin activity contains only section and usage metadata and pages without 
         status: 200,
         input: 10,
         output: 20,
-        sections: null,
+        format: null,
+        changes: null,
+        visitor: null,
+        revision: null,
       },
     ]);
     for (let i = 0; i < 25; i++)
@@ -149,13 +162,13 @@ test('admin activity contains only section and usage metadata and pages without 
         status: 502,
         input: null,
         output: null,
-        sections: null,
       });
     const page = store.read('session', query);
     expect(page?.events).toHaveLength(25);
     expect(page?.totals).toContainEqual({
       activity: 'Summary',
       events: 25,
+      visitors: 0,
       failures: 25,
       input: 0,
       output: 0,
@@ -176,6 +189,74 @@ test('admin activity contains only section and usage metadata and pages without 
     advance(31 * 86400000);
     await store.alarm();
     expect(db.query('SELECT * FROM events').all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+test('exports count distinct versions per user across both formats and concurrent retries', async () => {
+  const { store, post, db, advance } = setup();
+  try {
+    await store.issue('link');
+    store.redeem('link', 'session');
+    db.run(
+      "INSERT INTO events (hour,activity,status) VALUES (?, 'Submission',201)",
+      [Date.UTC(2026, 0, 1, 12)],
+    );
+    const report = {
+      visitor: 'a'.repeat(64),
+      format: 'pdf',
+      sections: { info: '1'.repeat(64), summary: '2'.repeat(64) },
+    };
+    const reordered = {
+      summary: report.sections.summary,
+      info: report.sections.info,
+    };
+    const read = () => store.read('session', query);
+    expect(read()?.events).toEqual([]);
+    expect(read()?.totals).toEqual([]);
+    for (const invalid of [
+      { ...report, format: 'txt' },
+      { ...report, email: 'private@example.com' },
+      { ...report, sections: {} },
+      { ...report, sections: { summary: 'private' } },
+    ]) {
+      expect((await post(EXPORT_PATH, invalid)).status).toBe(400);
+    }
+    const results = await Promise.all(
+      [report, report, { ...report, format: 'docx', sections: reordered }].map(
+        (body) => post(EXPORT_PATH, body),
+      ),
+    );
+    expect(results.map((result) => result.status)).toEqual([200, 200, 200]);
+    expect(read()?.events).toHaveLength(1);
+    const visitor = read()?.events[0].visitor;
+    if (!visitor) throw new Error('Missing export history');
+    advance(60000);
+    await post(EXPORT_PATH, {
+      ...report,
+      format: 'docx',
+      sections: { info: '1'.repeat(64), summary: '3'.repeat(64) },
+    });
+    await post(EXPORT_PATH, report);
+    await post(EXPORT_PATH, { ...report, visitor: 'b'.repeat(64) });
+    expect(read()?.totals).toMatchObject([
+      { activity: 'Export', events: 3, visitors: 2 },
+    ]);
+    const history = store.read('session', {
+      ...query,
+      visitor,
+      filter: 'Submissions',
+    });
+    expect(history?.events).toMatchObject([
+      { visitor, revision: 2, changes: 'Updated Summary', format: 'docx' },
+      { visitor, revision: 1, changes: 'Info, Summary' },
+    ]);
+    expect(JSON.stringify(history)).not.toContain(report.visitor);
+    expect(JSON.stringify(history)).not.toContain(report.sections.info);
+    advance(31 * 86400000);
+    await store.alarm();
+    expect(db.query('SELECT * FROM export_receipts').all()).toEqual([]);
   } finally {
     db.close();
   }

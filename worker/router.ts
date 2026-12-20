@@ -5,16 +5,17 @@ import {
   type RequestContext,
 } from 'remix/router';
 import type { z } from 'zod';
-import type { Activity, AdminEvent } from '../shared/admin.ts';
+import type { Generation, GenerationEvent } from '../shared/admin.ts';
 import {
   ERROR_TELEMETRY_MAX_LENGTH,
   USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
+import { exportSchema } from '../shared/exports.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
-import { SECTION_LABELS, submittedSections } from '../shared/resumeDiff.ts';
 import {
   ADMIN_PATHS,
   AUTH_PATHS,
+  EXPORT_PATH,
   RESEND_WEBHOOK_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSION_PATTERN,
@@ -207,7 +208,7 @@ export function createApiRouter(
       },
     });
   }
-  function record(event: AdminEvent) {
+  function record(event: GenerationEvent) {
     if (!waitUntil) return;
     waitUntil(
       adminDashboardEnabled(env)
@@ -222,7 +223,7 @@ export function createApiRouter(
     );
   }
   function generationRoute(
-    activity: Exclude<Activity, 'Submission'>,
+    activity: Generation,
     path: string,
     visitorRequests: number,
     generate: (
@@ -239,12 +240,11 @@ export function createApiRouter(
       summaries ? summaryRequestSchema : generationRequestSchema,
       summaries ? summaryBodyLimit : generationBodyLimit,
       async ({ prompt, previous }, request) => {
-        const event: AdminEvent = {
+        const event: GenerationEvent = {
           activity,
           status: 200,
           input: null,
           output: null,
-          sections: null,
         };
         try {
           const output = await generate(
@@ -351,6 +351,24 @@ export function createApiRouter(
     (await adminDashboardEnabled(env)) ? next() : apiError(404, 'Not found');
   const admin = createAdmin(env, personalHistory);
   register(
+    EXPORT_PATH,
+    exportSchema,
+    jsonBodyLimit(6 * 64 + 4),
+    admin.recordExport,
+    serverErrors('Failed to record export'),
+    () => [
+      requireAdminDashboard,
+      createBudgetGuard(env, EXPORT_PATH, {
+        pool: 'exports',
+        dailyUnits: 10000,
+        unitsPerRequest: 1,
+        visitorRequests: 500,
+        networkRequestsPerMinute: 60,
+        requireVerification: false,
+      }),
+    ],
+  );
+  register(
     ADMIN_PATHS.link,
     requestCodeRequestSchema,
     authBodyLimit,
@@ -415,20 +433,7 @@ export function createApiRouter(
     TIMELINE_VERSIONS_PATH,
     saveVersionRequestSchema,
     saveRequestBodyLimit,
-    async (payload, request) => {
-      const response = await personalHistory.saveVersion(payload, request);
-      if (response.status === 201)
-        record({
-          activity: 'Submission',
-          status: 201,
-          input: null,
-          output: null,
-          sections: submittedSections(payload.resume)
-            .map((section) => SECTION_LABELS[section])
-            .join(', '),
-        });
-      return response;
-    },
+    personalHistory.saveVersion,
     serverErrors('Failed to save Resume version'),
   );
   const versionId = ({ params }: RequestContext) =>

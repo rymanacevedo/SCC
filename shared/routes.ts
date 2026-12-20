@@ -19,6 +19,8 @@ export const APP_ROUTE_PATTERNS = [
   '/timeline',
 ] as const;
 
+export const EXPORT_PATH = '/api/exports';
+
 export const ADMIN_PATHS = {
   link: '/api/admin/link',
   redeem: '/api/admin/redeem',
@@ -40,6 +42,7 @@ export const timelineVersionPath = (versionId: string) =>
   `${TIMELINE_VERSIONS_PATH}/${encodeURIComponent(versionId)}`;
 
 export const API_ROUTE_PATTERNS = [
+  EXPORT_PATH,
   ...Object.values(ADMIN_PATHS),
   AUTH_PATHS.cancelCode,
   AUTH_PATHS.requestCode,

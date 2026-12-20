@@ -2,6 +2,7 @@ import { type Handle, on } from 'remix/component';
 import { downloadDocument } from '../resume/download.ts';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
+import { reportExport } from '../resume/submission.ts';
 import { editingPath } from '../steps.ts';
 import { SaveDock } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
@@ -26,6 +27,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
     void handle.update();
     try {
       const outline = handle.props.outline;
+      void reportExport(outline, format);
       let blob: Blob;
       if (format === 'pdf') {
         const { renderPdf } = await import('../resume/pdf.ts');
