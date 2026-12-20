@@ -947,6 +947,24 @@ test('timeline reads fail closed when the Resume timeline cannot be reached', as
     expect(output).not.toContain(value);
 });
 
+test('deletions fail closed with their own message when the Resume timeline cannot be reached', async () => {
+  spyOn(console, 'error').mockImplementation(() => {});
+  const { cookie } = await signIn();
+  const version = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const failing = api({ RESUME_TIMELINE: undefined });
+  for (const [path, error] of [
+    [TIMELINE_PATH, 'Failed to delete Resume timeline'],
+    [
+      deleteVersionPath(version.id, version.id),
+      'Failed to delete Resume version',
+    ],
+  ]) {
+    const response = await remove(cookie, path, failing);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error });
+  }
+});
+
 test('an unfamiliar Sign-in email gets the same answers as a familiar one until its code is verified', async () => {
   const owner = await signIn();
   const version = await saved(owner.cookie, {

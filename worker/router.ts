@@ -84,11 +84,12 @@ const summaryBodyLimit =
 const errorTelemetryBodyLimit = jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH);
 const userIssueReportBodyLimit = jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH);
 const authBodyLimit = jsonBodyLimit(AUTH_REQUEST_STRING_LENGTH);
-const AUTH_ERROR_POLICY: RouteErrorPolicy = {
+const serverErrors = (errorMessage: string): RouteErrorPolicy => ({
   unknownErrorStatus: 500,
   logReportMetadata: false,
-  errorMessage: 'Failed to verify Sign-in email',
-};
+  errorMessage,
+});
+const AUTH_ERROR_POLICY = serverErrors('Failed to verify Sign-in email');
 const ERROR_TELEMETRY_BUDGET: BudgetPolicy = {
   pool: 'errors',
   dailyUnits: 50,
@@ -156,9 +157,14 @@ export function createApiRouter(
   function registerBodiless(
     path: string,
     handlers: Partial<
-      Record<'GET' | 'DELETE', (context: RequestContext) => Promise<Response>>
+      Record<
+        'GET' | 'DELETE',
+        {
+          handle: (context: RequestContext) => Promise<Response>;
+          errorMessage: string;
+        }
+      >
     >,
-    errorPolicy: RouteErrorPolicy,
   ) {
     const handlerFor = (method: string) =>
       Object.hasOwn(handlers, method)
@@ -170,17 +176,23 @@ export function createApiRouter(
         : apiError(405, 'Method not allowed', undefined, {
             Allow: Object.keys(handlers).join(', '),
           });
+    const errorMiddleware = new Map(
+      Object.entries(handlers).map(([method, { errorMessage }]) => [
+        method,
+        createRouteErrorMiddleware(path, undefined, serverErrors(errorMessage)),
+      ]),
+    );
+    const routeErrors: Middleware = (context, next) => {
+      const middleware = errorMiddleware.get(context.request.method);
+      if (!middleware) throw new Error('Missing method handler');
+      return middleware(context, next);
+    };
     router.route('ANY', path, {
-      middleware: [
-        methodGuard,
-        createRouteErrorMiddleware(path, undefined, errorPolicy),
-        crossSiteGuard,
-        geoGuard,
-      ],
+      middleware: [methodGuard, routeErrors, crossSiteGuard, geoGuard],
       handler: (context: RequestContext) => {
         const handler = handlerFor(context.request.method);
         if (!handler) throw new Error('Missing method handler');
-        return handler(context);
+        return handler.handle(context);
       },
     });
   }
@@ -203,11 +215,7 @@ export function createApiRouter(
         Response.json(
           await generate(prompt, model(), request.signal, previous),
         ),
-      {
-        unknownErrorStatus: 500,
-        logReportMetadata: false,
-        errorMessage: 'Failed to generate content',
-      },
+      serverErrors('Failed to generate content'),
       (key) => [
         createProfanityFilter(key),
         createBudgetGuard(env, path, {
@@ -303,48 +311,39 @@ export function createApiRouter(
     signOutRequestSchema,
     authBodyLimit,
     personalHistory.signOut,
-    {
-      unknownErrorStatus: 500,
-      logReportMetadata: false,
-      errorMessage: 'Failed to sign out',
-    },
+    serverErrors('Failed to sign out'),
   );
   register(
     TIMELINE_VERSIONS_PATH,
     saveVersionRequestSchema,
     saveRequestBodyLimit,
     personalHistory.saveVersion,
-    {
-      unknownErrorStatus: 500,
-      logReportMetadata: false,
-      errorMessage: 'Failed to save Resume version',
-    },
+    serverErrors('Failed to save Resume version'),
   );
-  const timelineReadErrors: RouteErrorPolicy = {
-    unknownErrorStatus: 500,
-    logReportMetadata: false,
-    errorMessage: 'Failed to read Resume timeline',
-  };
   const versionId = ({ params }: RequestContext) =>
     (params as { versionId?: string }).versionId ?? '';
-  registerBodiless(
-    TIMELINE_PATH,
-    {
-      GET: ({ request }) => personalHistory.readTimeline(request),
-      DELETE: ({ request }) => personalHistory.deleteTimeline(request),
+  registerBodiless(TIMELINE_PATH, {
+    GET: {
+      handle: ({ request }) => personalHistory.readTimeline(request),
+      errorMessage: 'Failed to read Resume timeline',
     },
-    timelineReadErrors,
-  );
-  registerBodiless(
-    TIMELINE_VERSION_PATTERN,
-    {
-      GET: (context) =>
+    DELETE: {
+      handle: ({ request }) => personalHistory.deleteTimeline(request),
+      errorMessage: 'Failed to delete Resume timeline',
+    },
+  });
+  registerBodiless(TIMELINE_VERSION_PATTERN, {
+    GET: {
+      handle: (context) =>
         personalHistory.readVersion(context.request, versionId(context)),
-      DELETE: (context) =>
-        personalHistory.deleteVersion(context.request, versionId(context)),
+      errorMessage: 'Failed to read Resume timeline',
     },
-    timelineReadErrors,
-  );
+    DELETE: {
+      handle: (context) =>
+        personalHistory.deleteVersion(context.request, versionId(context)),
+      errorMessage: 'Failed to delete Resume version',
+    },
+  });
   const resendWebhook = createResendWebhook(env);
   router.route('ANY', RESEND_WEBHOOK_PATH, {
     middleware: [
@@ -352,11 +351,11 @@ export function createApiRouter(
         request.method === 'POST'
           ? next()
           : apiError(405, 'Method not allowed', undefined, { Allow: 'POST' }),
-      createRouteErrorMiddleware(RESEND_WEBHOOK_PATH, undefined, {
-        unknownErrorStatus: 500,
-        logReportMetadata: false,
-        errorMessage: 'Failed to record webhook event',
-      }),
+      createRouteErrorMiddleware(
+        RESEND_WEBHOOK_PATH,
+        undefined,
+        serverErrors('Failed to record webhook event'),
+      ),
     ],
     handler: ({ request }) => resendWebhook(request),
   });
