@@ -277,7 +277,7 @@ test('an idle tab warns at 78 minutes and signs out at 80', async () => {
   expect(tab.session.warning()).toBe(false);
   await shared.advance(1);
   expect(tab.session.warning()).toBe(true);
-  expect(tab.session.unsaved()).toBe(false);
+  expect(tab.session.unsaved()).toBe(true);
   expect(announced).toBe(1);
   expect(tab.keys()).toEqual(ALL);
 
@@ -466,4 +466,32 @@ test("Sign out and session ends in one owner's tab leave another owner's tabs al
   expect(ended.keys()).toEqual([]);
   expect(current.keys()).toEqual(ALL);
   expect(current.navigations).toEqual([]);
+});
+
+test('a sign-in with nothing to save still warns at 78 minutes and signs out at 80', async () => {
+  const shared = browser();
+  const tab = shared.tab();
+  tab.session.start();
+  tab.session.verified(OWNER);
+  expect(tab.session.signedIn()).toBe(true);
+  expect(tab.sync.signedIn()).toBe(true);
+
+  await shared.advance(78 * MINUTE_MS);
+  expect(tab.session.warning()).toBe(true);
+  await shared.advance(2 * MINUTE_MS);
+  expect(tab.sync.signedIn()).toBe(false);
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+});
+
+test('an unfinished Draft is unsaved work even when the submitted Resume is saved', async () => {
+  const { shared, tab } = signedInTab();
+  tab.storage.clearDrafts();
+  expect(tab.session.unsaved()).toBe(false);
+  tab.storage.writeDraft('education', { schoolName: 'Draft School' });
+  expect(tab.runner.status()).toBe('saved');
+  expect(tab.session.unsaved()).toBe(true);
+  await shared.advance(78 * MINUTE_MS);
+  expect(tab.session.warning()).toBe(true);
+  expect(tab.session.unsaved()).toBe(true);
 });

@@ -743,3 +743,33 @@ test('a save whose plan cannot be stored is not sent, and Retry sends it once st
   expect(calls).toHaveLength(1);
   expect(app.runner.status()).toBe('saved');
 });
+
+test('a Resume over a cap from before the caps is held locally, not sent, until it is corrected', async () => {
+  const app = setup();
+  app.signedIn();
+  const schools = ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId }));
+  const raw = JSON.parse(app.mock.getItem(STORAGE_KEY)!);
+  app.mock.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ ...raw, user: { ...raw.user, education: schools } }),
+  );
+  app.runner.retry();
+  await settle();
+  expect(calls).toEqual([]);
+  expect(app.runner.status()).toBe('over-limit');
+  expect(app.leaveWarning()).toBe(true);
+
+  replies = [saved('version-2')];
+  const response = await app.router.fetch(
+    builderRequest('/education-summary', {
+      intent: 'delete',
+      educationId: 'd',
+    }),
+  );
+  expect(response.status).toBe(303);
+  await settle();
+  expect(calls.map(({ body }) => body.resume)).toEqual([
+    { ...summaryUser, education: schools.slice(0, 3) },
+  ]);
+  expect(app.runner.status()).toBe('saved');
+});

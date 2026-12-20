@@ -1,12 +1,14 @@
 import { type Handle, navigate as navigateTo, on } from 'remix/component';
 import { SECTION_LABELS, submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
+import { resumeLimitErrors } from '../builder/entry-cap.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
 import type { User } from '../user.ts';
 import { reloadPage } from './adopt.ts';
 import { cleanTabRefresh, UPDATED_NOTICE } from './clean-tab-refresh.ts';
+import { readLocalWork } from './local-work.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { SaveConflict } from './save-conflict.tsx';
 import {
@@ -25,7 +27,23 @@ const STATUS_LABELS: Record<SyncStatus, string> = {
   unsaved: 'Unsaved changes',
   full: 'Unsaved changes',
   conflict: 'Unsaved changes',
+  'over-limit': 'Unsaved changes',
 };
+
+export function limitErrors(errors: string[]) {
+  return (
+    <div data-save-limit className="mt-3 space-y-1">
+      {errors.map((error) => (
+        <Alert key={error} tone="error">
+          {error}
+        </Alert>
+      ))}
+      <p className="text-xs text-slate-700">
+        Your changes are still on this device and save once this is fixed.
+      </p>
+    </div>
+  );
+}
 
 export interface SaveDockProps {
   user: User;
@@ -82,7 +100,10 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     pending = true;
     emailError = '';
     await render();
-    const sent = await signIn.request(parsed.data, { resume });
+    const sent = await signIn.request(parsed.data, {
+      ...readLocalWork(),
+      resume,
+    });
     pending = false;
     if (sent) drawerOpen = false;
     await render();
@@ -93,6 +114,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     const formError = emailError || signIn.requestError();
     const status = syncRunner.status(user);
     const sections = submittedSections(user);
+    const errors = resumeLimitErrors(user);
     return (
       <div
         role="region"
@@ -134,6 +156,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
             </Button>
           ) : null}
         </div>
+        {status === 'over-limit' ? limitErrors(errors) : null}
         {status === 'full' ? (
           <p data-save-full className="mt-3 text-sm text-slate-800">
             {TIMELINE_FULL}
@@ -153,7 +176,9 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
         ) : null}
         {drawerOpen && status === 'not-saved' ? (
           <div className="mt-3 border-t border-slate-200 pt-3">
-            {sections.length ? (
+            {errors.length ? (
+              limitErrors(errors)
+            ) : sections.length ? (
               <form
                 noValidate
                 data-save-email

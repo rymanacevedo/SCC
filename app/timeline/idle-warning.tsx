@@ -31,7 +31,7 @@ export function IdleWarning(handle: Handle<IdleWarningProps>) {
           You have not done anything for a while, so you will be signed out in 2
           minutes and your resume cleared from this browser.
           {session().unsaved()
-            ? ' Changes that are not saved yet will be lost.'
+            ? ' Work that is not saved yet, including unfinished entries, will be lost.'
             : ''}
         </p>
         <Button variant="dark" mix={on('click', session().staySignedIn)}>

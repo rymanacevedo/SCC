@@ -467,7 +467,8 @@ async function verifyIntoHistory(dock: ReturnType<typeof mount>) {
 }
 
 test('an email that already owns a Resume timeline asks before either copy changes', async () => {
-  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ kept: true }));
+  store(summaryUser);
+  const kept = window.sessionStorage.getItem(STORAGE_KEY);
   const dock = mount();
   await verifyIntoHistory(dock);
 
@@ -489,7 +490,7 @@ test('an email that already owns a Resume timeline asks before either copy chang
     expect(dock.button(choice)).toBeDefined();
   expect(dock.status()).toBe('Not saved');
   expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
-  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe('{"kept":true}');
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(kept);
 });
 
 test('keeping the local Resume closes the prompt with nothing uploaded or replaced', async () => {
@@ -572,10 +573,7 @@ test('a saved Resume that changed while choosing is shown again before anything 
 });
 
 test('switching to the saved Latest replaces the local Resume only after confirming the loss', async () => {
-  window.sessionStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ drafts: { experience: { jobTitle: 'Unfinished' } } }),
-  );
+  store(summaryUser, { experience: { jobTitle: 'Unfinished' } });
   const stored = window.sessionStorage.getItem(STORAGE_KEY);
   const dock = mount();
   await verifyIntoHistory(dock);
@@ -995,4 +993,45 @@ test('too many code submissions from one network read as busy, and the code can 
   expect(dock.dialog.open).toBe(true);
   await dock.enterCode('123456');
   expect(dock.status()).toBe('Saved');
+});
+
+const OVER_CAP: User = {
+  ...summaryUser,
+  education: ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId })),
+};
+const SCHOOL_CAP = 'You can add up to three schools.';
+
+test('a signed-in Resume over a cap from before the caps shows the cap error and is not sent', async () => {
+  const dock = signedInDock(summaryUser, OVER_CAP);
+  syncRunner.retry();
+  await dock.edit(OVER_CAP);
+  expect(dock.status()).toBe('Unsaved changes');
+  expect(dock.view.$('[data-save-limit]')?.textContent).toContain(SCHOOL_CAP);
+  expect(dock.button('Retry')).toBeUndefined();
+  expect(calls()).toEqual([]);
+});
+
+test('an anonymous Resume over a cap is asked to be corrected before any code is sent', async () => {
+  const dock = mount(OVER_CAP);
+  await dock.click('Save my progress');
+  expect(dock.view.$('form[data-save-email]')).toBeNull();
+  expect(dock.view.$('[data-save-limit]')?.textContent).toContain(SCHOOL_CAP);
+  expect(calls()).toEqual([]);
+});
+
+test('Sign out with a saved Resume and an unfinished Draft warns before the Draft is discarded', async () => {
+  store(summaryUser, { experience: { jobTitle: 'Unfinished' } });
+  syncStorage.markSaved('version-1', summaryUser);
+  const dock = mount();
+  expect(dock.status()).toBe('Saved');
+  await dock.click('Sign out');
+  expect(dock.view.$('[data-sign-out-prompt]')?.textContent).toContain(
+    'not saved yet',
+  );
+  expect(dock.button('Retry save')).toBeUndefined();
+  expect(calls()).toEqual([]);
+  expect(storedKeys()).toEqual([STORAGE_KEY, SYNC_KEY]);
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
+  await dock.click('Sign out and discard unsaved changes');
+  expect(storedKeys()).toEqual([]);
 });

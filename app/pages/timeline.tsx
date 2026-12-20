@@ -7,6 +7,7 @@ import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
 import { adoptVersion } from '../timeline/adopt.ts';
+import { hasUnsavedWork, readLocalWork } from '../timeline/local-work.ts';
 import { ownerSession } from '../timeline/owner-session.ts';
 import { SaveConflict } from '../timeline/save-conflict.tsx';
 import { SavedAt } from '../timeline/saved-at.tsx';
@@ -28,6 +29,7 @@ const DELETE_ALL_FAILED =
   "We couldn't delete your saved data. Please try again.";
 const TIMELINE_CHANGED =
   'Your Resume timeline changed on another device. Check it and try again.';
+const LATEST_ATTEMPTS = 3;
 const DELETE_ALL_WARNING =
   'This permanently deletes your Resume timeline, every saved version and your sign-in email, signs you out on every device, and clears your resume from this browser. It cannot be undone.';
 
@@ -72,54 +74,95 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     return resume;
   }
 
-  async function load() {
-    state = 'loading';
-    await render();
+  async function load(quiet = false) {
+    if (!quiet) {
+      state = 'loading';
+      await render();
+    }
     const timeline = await readTimeline({}, handle.signal);
     if (handle.signal.aborted) return;
     if (!timeline.ok) {
+      if (quiet && timeline.status !== 401) return;
       state = timeline.status === 401 ? 'signed-out' : 'failed';
       await render();
       return;
     }
     versions = timeline.value.versions.toReversed();
     state = 'ready';
-    if (versions.length) await select(versions[0].id);
+    const kept =
+      quiet && versions.some(({ id }) => id === selectedId)
+        ? selectedId
+        : versions.at(0)?.id;
+    if (kept) await select(kept);
     else await render();
   }
 
+  const localState = () =>
+    JSON.stringify([
+      syncStorage.baseVersionId() ?? null,
+      syncRunner.status(),
+      readLocalWork(),
+    ]);
+
+  async function chooseLatest(
+    confirmed: boolean,
+  ): Promise<'go' | 'ask' | 'stay'> {
+    for (let attempt = 0; attempt < LATEST_ATTEMPTS; attempt += 1) {
+      await syncRunner.settled(handle.signal);
+      const before = localState();
+      const timeline = await readTimeline({}, handle.signal);
+      if (handle.signal.aborted) return 'stay';
+      if (!timeline.ok) {
+        if (timeline.status === 401) state = 'signed-out';
+        else deleteError = TIMELINE_FAILED;
+        return 'stay';
+      }
+      versions = timeline.value.versions.toReversed();
+      const latest = versions.at(0);
+      if (!latest) return 'stay';
+      if (localState() !== before) continue;
+      const work = readLocalWork();
+      const saved = syncStorage.status(work.resume) === 'saved';
+      if (
+        saved &&
+        syncStorage.baseVersionId() === latest.id &&
+        (work.hasDrafts || submittedSections(work.resume).length > 0)
+      )
+        return 'go';
+      if (!confirmed && hasUnsavedWork(work, saved)) return 'ask';
+      const resume = await select(latest.id);
+      if (handle.signal.aborted) return 'stay';
+      if (localState() !== before) {
+        confirmed = false;
+        continue;
+      }
+      if (!resume || !userStorage.replace(resume).ok) {
+        selectedFailed = true;
+        return 'stay';
+      }
+      syncStorage.markSaved(latest.id, resume);
+      syncRunner.trigger();
+      return 'go';
+    }
+    deleteError = TIMELINE_CHANGED;
+    return 'stay';
+  }
+
   async function continueLatest(confirmed: boolean) {
-    const latest = versions.at(0);
-    if (pending || !latest) return;
-    const stored = userStorage.read();
-    const user = stored.ok ? stored.value.user : {};
-    const hasDrafts = stored.ok && Object.keys(stored.value.drafts).length > 0;
-    const hasWork =
-      stored.ok && (submittedSections(user).length > 0 || hasDrafts);
-    const saved = syncStorage.status(user) === 'saved';
-    const go = () => (handle.props.navigate ?? navigateTo)(stepPath('resume'));
-    if (hasWork && saved && syncStorage.baseVersionId() === latest.id) {
-      await go();
-      return;
-    }
-    if (hasWork && (!saved || hasDrafts) && !confirmed) {
-      confirming = true;
-      await render();
-      return;
-    }
+    if (pending || !versions.length) return;
     pending = true;
     confirming = false;
-    const resume = await select(latest.id);
+    deleteError = '';
+    await render();
+    const outcome = await chooseLatest(confirmed);
     pending = false;
     if (handle.signal.aborted) return;
-    if (!resume || !userStorage.replace(resume).ok) {
-      selectedFailed = true;
-      await render();
+    if (outcome === 'go') {
+      await (handle.props.navigate ?? navigateTo)(stepPath('resume'));
       return;
     }
-    syncStorage.markSaved(latest.id, resume);
-    syncRunner.trigger();
-    await go();
+    confirming = outcome === 'ask';
+    await render();
   }
 
   function askDelete(next: Deletion | undefined) {
@@ -175,18 +218,19 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
   }
 
   handle.queueTask(() => {
-    let choosing = syncRunner.status() === 'conflict';
+    let previous = syncRunner.status();
     void load();
     handle.signal.addEventListener(
       'abort',
       syncRunner.subscribe(() => {
         if (handle.signal.aborted) return;
         const status = syncRunner.status();
-        if (status === 'conflict') choosing = true;
-        if (choosing && status === 'saved') {
-          choosing = false;
-          void load();
-        } else void render();
+        const landed =
+          status === 'saved' &&
+          (previous === 'saving' || previous === 'conflict');
+        previous = status;
+        if (landed && state === 'ready') void load(true);
+        else void render();
       }),
     );
   });

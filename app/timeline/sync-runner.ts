@@ -1,5 +1,6 @@
 import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
 import { type SaveVersionResult, saveVersion } from '../api.ts';
+import { resumeLimitErrors } from '../builder/entry-cap.ts';
 import { retryAfterMs } from '../retry-after.ts';
 import {
   type Section,
@@ -25,7 +26,8 @@ export type SyncStatus =
   | 'saved'
   | 'unsaved'
   | 'full'
-  | 'conflict';
+  | 'conflict'
+  | 'over-limit';
 
 export interface SaveConflict {
   latest: ResumeVersion | null;
@@ -83,6 +85,7 @@ export function createSyncRunner({
   timeoutMs = SAVE_TIMEOUT_MS,
 }: SyncRunnerOptions = {}) {
   const listeners = new Set<() => void>();
+  const waiters = new Set<() => void>();
   let flight: object | undefined;
   let abortFlight: Cancel | undefined;
   let cancelRetry: Cancel | undefined;
@@ -100,6 +103,7 @@ export function createSyncRunner({
     if (!sync.signedIn()) return 'not-saved';
     if (flight) return 'saving';
     if (user && sync.status(user) === 'saved') return 'saved';
+    if (user && resumeLimitErrors(user).length) return 'over-limit';
     return paused === 'full' || paused === 'conflict' ? paused : 'unsaved';
   }
 
@@ -118,6 +122,7 @@ export function createSyncRunner({
   function announce() {
     const current = status();
     guard(current !== 'not-saved' && current !== 'saved');
+    for (const waiter of waiters) waiter();
     for (const listener of listeners) listener();
   }
 
@@ -172,6 +177,10 @@ export function createSyncRunner({
     if (flight) return;
     clearRetry();
     const user = readUser();
+    if (user && resumeLimitErrors(user).length) {
+      announce();
+      return;
+    }
     const plan = user && sync.planSave(user, newId);
     if (plan === UNSTORED) {
       pause(UNSTORED);
@@ -246,6 +255,19 @@ export function createSyncRunner({
       overriding = true;
       trigger();
     },
+    settled(signal?: AbortSignal) {
+      return new Promise<void>((resolve) => {
+        const done = () => {
+          if (flight && !signal?.aborted) return;
+          waiters.delete(done);
+          signal?.removeEventListener('abort', done);
+          resolve();
+        };
+        waiters.add(done);
+        signal?.addEventListener('abort', done);
+        done();
+      });
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -262,6 +284,7 @@ export function createSyncRunner({
       started = false;
       clearRetry();
       flight = undefined;
+      for (const waiter of waiters) waiter();
       abortFlight?.();
       abortFlight = undefined;
       failures = 0;

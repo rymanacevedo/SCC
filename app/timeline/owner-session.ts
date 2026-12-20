@@ -12,6 +12,7 @@ import {
 } from '../api.ts';
 import { type UserStorage, userStorage } from '../user.ts';
 import { cleanTabRefresh } from './clean-tab-refresh.ts';
+import { hasUnsavedWork, readLocalWork } from './local-work.ts';
 import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
@@ -42,7 +43,7 @@ export interface OwnerSessionOptions {
     'start' | 'stop' | 'status' | 'subscribe' | 'refresh'
   >;
   refresh?: { start(): void; stop(): void };
-  user?: Pick<UserStorage, 'clear'>;
+  user?: Pick<UserStorage, 'read' | 'clear'>;
   api?: {
     signOut: (owner: string | undefined) => Promise<unknown>;
     deleteTimeline: () => Promise<{ ok: boolean }>;
@@ -237,6 +238,11 @@ export function createOwnerSession({
       warning = false;
       notice = undefined;
     },
+    signedIn() {
+      const stored = sync.signIn();
+      arm();
+      return stored;
+    },
     verified(owner: string) {
       if (!sync.holdOwner(owner)) return false;
       tell({ type: 'signed-in' }, owner);
@@ -261,10 +267,9 @@ export function createOwnerSession({
     },
     staySignedIn: () => active(true),
     warning: () => warning,
-    unsaved() {
-      const status = runner.status();
-      return status !== 'saved' && status !== 'not-saved';
-    },
+    unsaved: () =>
+      sync.signedIn() &&
+      hasUnsavedWork(readLocalWork(user), runner.status() === 'saved'),
     takeNotice() {
       const message = notice;
       notice = undefined;

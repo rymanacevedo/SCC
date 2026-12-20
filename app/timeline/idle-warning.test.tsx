@@ -103,7 +103,7 @@ test('the idle warning mentions unsaved changes, and Stay signed in dismisses it
   page.storage.write('summary', { summary });
   await page.idleFor(78 * MINUTE_MS);
   expect(page.warning()?.textContent).toContain(
-    'Changes that are not saved yet will be lost.',
+    'Work that is not saved yet, including unfinished entries, will be lost.',
   );
   await page.click('Stay signed in');
   expect(page.warning()).toBeNull();

@@ -73,6 +73,24 @@ export const UserSchema = z.object({
 export type User = z.infer<typeof UserSchema>;
 export type Section = keyof User;
 const draftEntrySchemas = storedEntrySchemas(false);
+export const uncappedSectionSchemas = {
+  info: z.object({
+    firstName: z.string(),
+    lastName: z.string(),
+    city: z.string(),
+    state: z.string(),
+    zipCode: z.string(),
+    phone: z.optional(z.string()),
+    email: z.string(),
+  }),
+  experience: z.array(draftEntrySchemas.experience),
+  education: z.array(draftEntrySchemas.education),
+  skills: z.object({
+    expertRecommended: z.array(z.string()),
+    other: z.array(z.string()),
+  }),
+  summary: z.object({ summary: z.string() }),
+} satisfies { [K in Section]: z.ZodMiniType<NonNullable<User[K]>> };
 export const draftSchemas = {
   experience: z.partial(draftEntrySchemas.experience),
   education: z.partial(draftEntrySchemas.education),

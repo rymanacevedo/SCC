@@ -55,7 +55,9 @@ const local = () =>
   JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '{}');
 
 function serve() {
-  api.replies['/api/timeline'] = [jsonReply({ versions: [FIRST, LATEST] })];
+  api.replies['/api/timeline'] = Array.from({ length: 6 }, () =>
+    jsonReply({ versions: [FIRST, LATEST] }),
+  );
   api.replies['/api/timeline/versions/version-2'] = [
     jsonReply({ version: LATEST, resume: LATEST_RESUME }),
   ];
@@ -200,7 +202,7 @@ test('Continue editing latest asks before replacing unsaved local work', async (
   expect(page.navigations).toEqual(['/resume']);
 });
 
-test('Continue editing latest during a save keeps the tab on Latest when the old save is refused afterwards', async () => {
+test('Continue editing latest during a save waits for it, then asks before replacing the refused edits', async () => {
   serve();
   storeLocal(LOCAL);
   syncStorage.markSaved('version-1', FIRST_RESUME);
@@ -213,12 +215,18 @@ test('Continue editing latest during a save keeps the tab on Latest when the old
   expect(syncRunner.status()).toBe('saving');
 
   await page.click('Continue editing latest');
-  await page.click('Replace and continue');
+  expect(page.button('Replace and continue')).toBeUndefined();
+  expect(local().user).toEqual(LOCAL);
   await page.view.act(async () => {
     land(Response.json({ error: 'stale', latest: LATEST }, { status: 412 }));
     await new Promise((done) => setTimeout(done, 0));
   });
+  await page.settle();
+  expect(syncRunner.status()).toBe('conflict');
+  expect(local().user).toEqual(LOCAL);
 
+  await page.click('Replace and continue');
+  await page.settle();
   expect(local().user).toEqual(LATEST_RESUME);
   expect(syncStorage.baseVersionId()).toBe('version-2');
   expect(syncRunner.status()).toBe('saved');
@@ -226,6 +234,75 @@ test('Continue editing latest during a save keeps the tab on Latest when the old
   expect(
     api.calls.filter(({ method }) => method === 'POST').map(({ body }) => body),
   ).toEqual([expect.objectContaining({ baseVersionId: 'version-1' })]);
+  expect(page.navigations).toEqual(['/resume']);
+});
+
+test('a save that lands after the list loaded is the Latest Continue editing latest keeps, with no replacing', async () => {
+  serve();
+  storeLocal(LOCAL);
+  syncStorage.markSaved('version-1', FIRST_RESUME);
+  let land: (response: Response) => void = () => {};
+  api.replies['/api/timeline/versions'] = [
+    () => new Promise<Response>((resolve) => (land = resolve)),
+  ];
+  syncRunner.trigger();
+  const page = await mount();
+  const NEWEST = { ...LATEST, id: 'version-3', description: 'Updated Info' };
+  api.replies['/api/timeline'] = [
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+  ];
+  await page.view.act(async () => {
+    land(Response.json({ latest: NEWEST }, { status: 201 }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(syncRunner.status()).toBe('saved');
+  await page.settle();
+  expect(page.versions()[0]?.dataset.version).toBe('version-3');
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+
+  await page.click('Continue editing latest');
+  await page.settle();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(local().user).toEqual(LOCAL);
+  expect(syncStorage.baseVersionId()).toBe('version-3');
+  expect(page.navigations).toEqual(['/resume']);
+});
+
+test('Continue editing latest refreshes Latest first and rechecks the tab before replacing it', async () => {
+  serve();
+  storeLocal(FIRST_RESUME);
+  syncStorage.markSaved('version-1', FIRST_RESUME);
+  const page = await mount();
+  const NEWEST = { ...LATEST, id: 'version-3', description: 'Updated Info' };
+  const NEWEST_RESUME: User = { ...LATEST_RESUME, info: LOCAL.info };
+  api.replies['/api/timeline'] = [
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+  ];
+  let read: (response: Response) => void = () => {};
+  api.replies['/api/timeline/versions/version-3'] = [
+    () => new Promise<Response>((resolve) => (read = resolve)),
+  ];
+
+  await page.click('Continue editing latest');
+  storeLocal(LOCAL);
+  await page.view.act(async () => {
+    read(Response.json({ version: NEWEST, resume: NEWEST_RESUME }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  await page.settle();
+  expect(local().user).toEqual(LOCAL);
+  expect(page.button('Replace and continue')).toBeDefined();
+  expect(page.navigations).toEqual([]);
+
+  api.replies['/api/timeline'] = [
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+  ];
+  await page.click('Replace and continue');
+  await page.settle();
+  expect(local().user).toEqual(NEWEST_RESUME);
+  expect(syncStorage.baseVersionId()).toBe('version-3');
   expect(page.navigations).toEqual(['/resume']);
 });
 

@@ -3,7 +3,7 @@ import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
 import { stepPath } from '../steps.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
-import { userStorage } from '../user.ts';
+import { readLocalWork } from './local-work.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
 import { syncStorage } from './sync-state.ts';
@@ -43,11 +43,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
     pending = true;
     emailError = '';
     await render();
-    const stored = userStorage.read();
-    await signIn.request(parsed.data, {
-      resume: stored.ok ? stored.value.user : {},
-      hasDrafts: stored.ok && Object.keys(stored.value.drafts).length > 0,
-    });
+    await signIn.request(parsed.data, readLocalWork());
     pending = false;
     await render();
   }

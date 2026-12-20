@@ -417,3 +417,20 @@ test('a tab returned home because its session ended says so, once, with nothing 
 test('home shows no session notice on an ordinary visit', () => {
   expect(mount().view.$('[data-session-notice]')).toBeNull();
 });
+
+test('returning with a local Resume over a cap from before the caps shows the cap error and offers no save over Latest', async () => {
+  storeLocal({
+    user: {
+      ...summaryUser,
+      education: ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId })),
+    },
+  });
+  const home = mount();
+  await verify(home, VERSION);
+  expect(home.dialog.open).toBe(true);
+  expect(home.dialog.textContent).toContain('You can add up to three schools.');
+  expect(home.button('Save this resume as my latest version')).toBeUndefined();
+  expect(home.button('Use my saved resume')).toBeDefined();
+  expect(home.button('Keep working here')).toBeDefined();
+  expect(api.calls).toHaveLength(2);
+});

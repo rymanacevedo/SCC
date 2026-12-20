@@ -324,3 +324,41 @@ test('replacing the User swaps every Section, drops the Drafts, and refuses an i
   });
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
 });
+
+test('a User stored before the caps keeps its over-cap Sections on read, and its entries stay editable and deletable', () => {
+  const { mock, storage, events } = setup();
+  const jobs = Array.from({ length: 16 }, (_, index) => ({
+    ...experience[0],
+    jobId: `job-${index}`,
+  }));
+  const schools = ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId }));
+  const summaryText = { summary: 'x'.repeat(2_001) };
+  const raw = JSON.stringify({
+    version: 1,
+    timestamp: '2026-10-14T05:44:41.000Z',
+    user: { experience: jobs, education: schools, summary: summaryText },
+    drafts: {},
+  });
+  mock.setItem(STORAGE_KEY, raw);
+  expect(storage.read()).toMatchObject({
+    ok: true,
+    value: {
+      user: { experience: jobs, education: schools, summary: summaryText },
+    },
+  });
+  expect(mock.getItem(STORAGE_KEY)).toBe(raw);
+  expect(events).toHaveLength(0);
+  expect(storage.writeEntry('education', { educationId: 'e' }).ok).toBe(false);
+  expect(
+    storage.writeEntry('education', { educationId: 'a', schoolName: 'A' }).ok,
+  ).toBe(true);
+  expect(storage.deleteEntry('experience', 'job-0').ok).toBe(true);
+  expect(storage.read()).toMatchObject({
+    value: {
+      user: {
+        experience: jobs.slice(1),
+        education: [{ educationId: 'a', schoolName: 'A' }, ...schools.slice(1)],
+      },
+    },
+  });
+});

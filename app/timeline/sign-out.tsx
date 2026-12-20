@@ -39,6 +39,7 @@ export function SignOut(handle: Handle<SignOutProps>) {
 
   return () => {
     const unsaved = asking && ownerSession.unsaved();
+    const retryable = unsaved && syncRunner.status() !== 'saved';
     return (
       <>
         <Button
@@ -59,11 +60,11 @@ export function SignOut(handle: Handle<SignOutProps>) {
           >
             <p className="text-sm text-slate-800">
               {unsaved
-                ? 'Some of your changes are not saved yet. Signing out now discards them.'
+                ? 'Some of your work is not saved yet, such as changes still saving or an unfinished entry. Signing out now discards it.'
                 : 'Your changes are saved.'}
             </p>
             <div className="flex flex-wrap gap-3">
-              {unsaved ? (
+              {retryable ? (
                 <Button variant="dark" mix={on('click', syncRunner.retry)}>
                   Retry save
                 </Button>

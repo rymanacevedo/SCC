@@ -17,10 +17,12 @@ import {
   signOut,
   verifyCode,
 } from '../api.ts';
+import { resumeLimitErrors } from '../builder/entry-cap.ts';
 import { retryAfterMs } from '../retry-after.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
+import { hasUnsavedWork, type LocalWork } from './local-work.ts';
 import { ownerSession } from './owner-session.ts';
 import { SavedAt } from './saved-at.tsx';
 import { syncRunner } from './sync-runner.ts';
@@ -46,10 +48,7 @@ const LOAD_FAILED =
 const LATEST_CHANGED =
   'Your saved resume just changed on another device. Choose again.';
 
-export interface LocalWork {
-  resume: User;
-  hasDrafts?: boolean;
-}
+export type { LocalWork } from './local-work.ts';
 
 export type SignInResult =
   | { kind: 'new'; resume: User }
@@ -189,6 +188,7 @@ export function createSignIn(
   }
 
   async function finish(result: SignInResult) {
+    ownerSession.signedIn();
     await settled(result);
     if (!handle.signal.aborted) await close();
   }
@@ -245,7 +245,7 @@ export function createSignIn(
 
   async function saveLocal() {
     const current = conflict;
-    if (pending || !current) return;
+    if (pending || !current || !canSave(current.local)) return;
     await begin();
     const saved = await saveVersion(
       {
@@ -312,12 +312,11 @@ export function createSignIn(
       return;
     }
     if (!latest) {
-      syncStorage.signIn();
       await finish({ kind: 'new', resume: local.resume });
       return;
     }
     challenge = undefined;
-    const hasWork = canSave(local) || Boolean(local.hasDrafts);
+    const hasWork = hasUnsavedWork(local, false);
     conflict = {
       latest,
       local,
@@ -330,7 +329,8 @@ export function createSignIn(
   }
 
   const canSave = (local: LocalWork) =>
-    submittedSections(local.resume).length > 0;
+    submittedSections(local.resume).length > 0 &&
+    resumeLimitErrors(local.resume).length === 0;
 
   function confirm(confirming: boolean) {
     if (pending || !conflict) return;
@@ -355,6 +355,13 @@ export function createSignIn(
             : 'Nothing has changed yet. Choose which resume to keep working on.'}
         </p>
         {error ? <Alert tone="error">{error}</Alert> : null}
+        {current.confirming
+          ? null
+          : resumeLimitErrors(current.local.resume).map((limit) => (
+              <Alert key={limit} tone="error">
+                {limit}
+              </Alert>
+            ))}
         {current.confirming ? (
           <div className="flex flex-wrap justify-end gap-3">
             <Button

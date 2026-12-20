@@ -6,6 +6,7 @@ import {
   type Drafts,
   draftSchemas,
   entrySchemas,
+  uncappedSectionSchemas,
   type Section,
   sectionSchemas,
   type User,
@@ -96,7 +97,9 @@ export function createUserStorage(
       let changed = parsed.version !== STORAGE_VERSION;
       for (const section of Object.keys(sectionSchemas) as Section[]) {
         if (parsed.user[section] === undefined) continue;
-        const result = sectionSchemas[section].safeParse(parsed.user[section]);
+        const result = uncappedSectionSchemas[section].safeParse(
+          parsed.user[section],
+        );
         if (result.success)
           Object.assign(value.user, { [section]: result.data });
         else changed = true;
@@ -160,10 +163,10 @@ export function createUserStorage(
     const index = entries.findIndex(
       (value) => entryId(value) === entryId(parsed.data),
     );
-    if (index < 0) entries.push(parsed.data);
-    else entries[index] = parsed.data;
-    if (entries.length > USER_LIMITS[section].entries)
-      return { ok: false, error: 'validation' };
+    if (index >= 0) entries[index] = parsed.data;
+    else if (entries.length < USER_LIMITS[section].entries)
+      entries.push(parsed.data);
+    else return { ok: false, error: 'validation' };
     Object.assign(envelope.user, { [section]: entries });
     delete envelope.drafts[section];
     return save(envelope);
