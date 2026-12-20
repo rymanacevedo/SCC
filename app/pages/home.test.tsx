@@ -5,6 +5,7 @@ import {
   jsonReply,
   manualClock,
   modal,
+  OWNER_TAG,
   stubApi,
   stubTurnstile,
 } from '../../test/api-stub.ts';
@@ -89,7 +90,9 @@ async function verify(
     jsonReply({ challengeId: 'challenge-1' }),
   ];
   await home.sendEmail(email);
-  api.replies['/api/auth/verify-code'] = [jsonReply({ latest })];
+  api.replies['/api/auth/verify-code'] = [
+    jsonReply({ latest, owner: OWNER_TAG }),
+  ];
   await home.enterCode('123 456');
 }
 
@@ -210,7 +213,9 @@ test('an unfamiliar Sign-in email goes through the same code popup before Start 
   expect(home.dialog.textContent).toBe(popup ?? '');
   expect(home.text()).not.toContain('Start my resume');
 
-  api.replies['/api/auth/verify-code'] = [jsonReply({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    jsonReply({ latest: null, owner: OWNER_TAG }),
+  ];
   await home.enterCode('123456');
   expect(home.dialog.open).toBe(false);
   expect(home.text()).toContain('No saved resume for this email yet.');

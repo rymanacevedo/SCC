@@ -20,6 +20,7 @@ import {
 import {
   cancelCodeResponseSchema,
   deleteTimelineResponseSchema,
+  OWNER_HEADER,
   deleteVersionResponseSchema,
   requestCodeResponseSchema,
   type ResumeVersion,
@@ -32,6 +33,7 @@ import {
   verifyCodeResponseSchema,
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
+import { ownerTag } from './timeline/owner-tag.ts';
 import { emailCodeFetch, fetchSuggestions } from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
@@ -97,8 +99,17 @@ const post = <T>(
     signal,
     send,
   );
+type Send = typeof fetchSuggestions;
+function asOwnerOf(owner: string | undefined): Send {
+  return (path, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set(OWNER_HEADER, owner ?? '');
+    return fetch(path, { ...init, headers });
+  };
+}
+const ownerFetch: Send = (path, init) => asOwnerOf(ownerTag.read())(path, init);
 const get = <T>(path: string, schema: z.ZodMiniType<T>, signal?: AbortSignal) =>
-  call(path, { method: 'GET' }, schema, signal);
+  call(path, { method: 'GET' }, schema, signal, ownerFetch);
 export const createSummaries = (input: SummaryRequest, signal?: AbortSignal) =>
   post('/api/summaries', input, SummarySchema, signal, fetchSuggestions);
 export const createSkills = (input: GenerationRequest, signal?: AbortSignal) =>
@@ -135,8 +146,8 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
-const sessionEndListeners = new Set<() => void>();
-export function onSessionEnded(listener: () => void) {
+const sessionEndListeners = new Set<(code?: string) => void>();
+export function onSessionEnded(listener: (code?: string) => void) {
   sessionEndListeners.add(listener);
   return () => {
     sessionEndListeners.delete(listener);
@@ -145,7 +156,7 @@ export function onSessionEnded(listener: () => void) {
 async function asOwner<R extends Result<unknown>>(request: Promise<R>) {
   const result = await request;
   if (!result.ok && result.status === 401)
-    for (const listener of sessionEndListeners) listener();
+    for (const listener of sessionEndListeners) listener(result.code);
   return result;
 }
 type Activity = { background?: boolean };
@@ -167,7 +178,7 @@ async function sendSave(
     saveVersionResponseSchema,
     signal,
     async (path, init) => {
-      const response = await fetch(path, init);
+      const response = await ownerFetch(path, init);
       if (response.status !== 412) return response;
       const body: unknown = await response
         .clone()
@@ -214,6 +225,7 @@ export const deleteVersion = (
       { method: 'DELETE' },
       deleteVersionResponseSchema,
       signal,
+      ownerFetch,
     ),
   );
 export const deleteTimeline = (signal?: AbortSignal) =>
@@ -223,7 +235,11 @@ export const deleteTimeline = (signal?: AbortSignal) =>
       { method: 'DELETE' },
       deleteTimelineResponseSchema,
       signal,
+      ownerFetch,
     ),
   );
-export const signOut = (signal?: AbortSignal) =>
-  post(AUTH_PATHS.signOut, {}, signOutResponseSchema, signal);
+export const signOut = (
+  owner: string | undefined = ownerTag.read(),
+  signal?: AbortSignal,
+) =>
+  post(AUTH_PATHS.signOut, {}, signOutResponseSchema, signal, asOwnerOf(owner));

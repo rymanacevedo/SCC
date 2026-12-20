@@ -82,6 +82,10 @@ _Avoid_: login attempt, pending code
 A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes. Only a foreground request counts as activity: a read marked `?background=1` (a clean tab checking for a newer Latest) is authenticated without sliding the idle expiry.
 _Avoid_: login, token
 
+### Owner tag
+An opaque per-owner value, `HMAC-SHA256(EMAIL_HASH_PEPPER, "owner-tag:<Owner key>")`, that verify returns and a tab keeps in `sessionStorage` (`scc:owner`). Every owner request sends it as `X-SCC-Owner`, and the Worker refuses one that does not match the cookie's Owner key with `401` `owner-changed`, so a tab still bound to an earlier Sign-in email never reaches the owner the browser-wide cookie now names. It reveals neither the Sign-in email nor the Owner key.
+_Avoid_: user id, account id
+
 ## Quality measurement
 
 Test, Component test, Controller test, Contract test, Flow test, Eval, and Bake-off are system-wide terms; they live in the root [`GLOSSARY.md`](../GLOSSARY.md). The generation seam is the surface Tests and Evals drive.

@@ -5,6 +5,8 @@ export type ApiCall = {
 };
 export type Reply = () => Response | Promise<Response>;
 
+export const OWNER_TAG = 'a'.repeat(64);
+
 export const jsonReply =
   (body: unknown, status = 200): Reply =>
   () =>

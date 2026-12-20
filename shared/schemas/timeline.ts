@@ -65,7 +65,11 @@ export const cancelCodeRequestSchema = z.object({
 
 export const RESEND_COOLDOWN_SECONDS = 60;
 
+export const OWNER_HEADER = 'X-SCC-Owner';
+export const ownerTagSchema = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+
 export const AUTH_REFUSALS = {
+  ownerChanged: 'owner-changed',
   cooldown: 'cooldown',
   addressLimit: 'address-limit',
   busy: 'busy',
@@ -90,6 +94,7 @@ export const requestCodeResponseSchema = z.object({
 });
 export const verifyCodeResponseSchema = z.object({
   latest: z.nullable(resumeVersionSchema),
+  owner: ownerTagSchema,
 });
 export const signOutRequestSchema = z.object({});
 const acknowledgedSchema = z.object({ ok: z.literal(true) });

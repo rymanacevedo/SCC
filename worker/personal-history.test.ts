@@ -13,6 +13,7 @@ import {
   TIMELINE_VERSIONS_PATH,
   timelineVersionPath,
 } from '../shared/routes.ts';
+import { OWNER_HEADER } from '../shared/schemas/timeline.ts';
 import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import {
@@ -138,6 +139,21 @@ function verify(challengeId: string, code: string, email = EMAIL) {
   );
 }
 
+const ownerTags = new Map<string, string>();
+
+async function remember(response: Response) {
+  const cookie = (response.headers.get('Set-Cookie') ?? '').split(';')[0];
+  const { owner } = (await response.clone().json()) as { owner: string };
+  ownerTags.set(cookie, owner);
+  return cookie;
+}
+
+function ownerHeaders(cookie: string | undefined): Record<string, string> {
+  return cookie
+    ? { Cookie: cookie, [OWNER_HEADER]: ownerTags.get(cookie) ?? '' }
+    : {};
+}
+
 async function signIn(email = EMAIL) {
   const { challengeId, code } = await requestCode(email);
   const response = await verify(challengeId, code, email);
@@ -146,7 +162,7 @@ async function signIn(email = EMAIL) {
   return {
     response,
     setCookie,
-    cookie: setCookie.split(';')[0],
+    cookie: await remember(response),
     body: (await response.json()) as { latest: unknown },
   };
 }
@@ -154,7 +170,7 @@ async function signIn(email = EMAIL) {
 function save(cookie: string | undefined, body: Record<string, unknown>) {
   return api().fetch(
     contractRequest(TIMELINE_VERSIONS_PATH, body, {
-      headers: cookie ? { Cookie: cookie } : {},
+      headers: ownerHeaders(cookie),
     }),
   );
 }
@@ -310,7 +326,10 @@ test('the right code signs in once with a self-routing browser-session cookie', 
     ` ${code.slice(0, 3)}-${code.slice(3)} `,
   );
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ latest: null });
+  expect(await response.json()).toEqual({
+    latest: null,
+    owner: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
   expect(response.headers.get('Cache-Control')).toBe('no-store');
 
   const setCookie = response.headers.get('Set-Cookie') ?? '';
@@ -578,7 +597,7 @@ test('the first save after signing in becomes First version, and a repeat of its
   expect(await retry.json()).toEqual({ latest });
 
   const returning = await signIn();
-  expect(returning.body).toEqual({ latest });
+  expect(returning.body.latest).toEqual(latest);
 });
 
 test('a save needs the session cookie the Worker issued', async () => {
@@ -730,7 +749,7 @@ test('the save Body limit admits the largest Resume and refuses a larger body un
 
   const oversized = await api().fetch(
     contractRequest(TIMELINE_VERSIONS_PATH, undefined, {
-      headers: { Cookie: cookie },
+      headers: ownerHeaders(cookie),
       body: `{"saveId":"save-2","resume":{"summary":{"summary":"${'x'.repeat(saveRequestBodyLimit)}"}}}`,
     }),
   );
@@ -778,7 +797,7 @@ function read(cookie: string | undefined, path: string, router = api()) {
   return router.fetch(
     contractRequest(path, undefined, {
       method: 'GET',
-      headers: cookie ? { Cookie: cookie } : {},
+      headers: ownerHeaders(cookie),
     }),
   );
 }
@@ -866,11 +885,15 @@ test('reading a Resume timeline needs the session cookie, and one owner never re
   const grace = await signIn('grace@example.com');
   const [ownerKey, sessionId, secret] = ada.cookie.split('=')[1].split('.');
   const graceKey = grace.cookie.split('=')[1].split('.')[0];
+  const forgedSession = `__Host-scc-session=${ownerKey}.${crypto.randomUUID()}.${secret}`;
+  const borrowedSession = `__Host-scc-session=${graceKey}.${sessionId}.${secret}`;
+  ownerTags.set(forgedSession, ownerTags.get(ada.cookie)!);
+  ownerTags.set(borrowedSession, ownerTags.get(grace.cookie)!);
   for (const candidate of [
     undefined,
     '__Host-scc-session=not-a-session',
-    `__Host-scc-session=${ownerKey}.${crypto.randomUUID()}.${secret}`,
-    `__Host-scc-session=${graceKey}.${sessionId}.${secret}`,
+    forgedSession,
+    borrowedSession,
   ])
     for (const path of [TIMELINE_PATH, timelineVersionPath(version.id)]) {
       const response = await read(candidate, path);
@@ -892,7 +915,7 @@ test('timeline reads sit behind the cross-site check, geo-restriction and GET', 
         contractRequest(path, undefined, {
           method: 'GET',
           ...init,
-          headers: { Cookie: cookie, ...init?.headers },
+          headers: { ...ownerHeaders(cookie), ...init?.headers },
         }),
       );
     expect(
@@ -996,14 +1019,14 @@ test('an unfamiliar Sign-in email gets the same answers as a familiar one until 
   expect(await wrongUnfamiliar.json()).toEqual(await wrongFamiliar.json());
 
   const returning = await verify(familiar.challengeId, familiar.code);
-  expect(await returning.json()).toEqual({ latest: version });
+  expect(await returning.json()).toMatchObject({ latest: version });
   const fresh = await verify(
     unfamiliar.challengeId,
     unfamiliar.code,
     'grace@example.com',
   );
   expect(fresh.status).toBe(200);
-  expect(await fresh.json()).toEqual({ latest: null });
+  expect(await fresh.json()).toMatchObject({ latest: null });
 });
 
 test('changing the contact email on the Resume leaves the Sign-in email as it was', async () => {
@@ -1018,9 +1041,9 @@ test('changing the contact email on the Resume leaves the Sign-in email as it wa
     },
   });
 
-  expect((await signIn('countess@example.com')).body).toEqual({ latest: null });
+  expect((await signIn('countess@example.com')).body.latest).toBeNull();
   const returning = await signIn();
-  expect(returning.body).toEqual({ latest: moved });
+  expect(returning.body.latest).toEqual(moved);
   const { versions } = (await (
     await read(returning.cookie, TIMELINE_PATH)
   ).json()) as { versions: unknown[] };
@@ -1048,7 +1071,7 @@ test('an expired Resume timeline is refused even if its alarm never ran', async 
   await save(cookie, { saveId: 'save-1', resume: RESUME });
   now = START + 180 * DAY_MS;
   const returning = await signIn();
-  expect(returning.body).toEqual({ latest: null });
+  expect(returning.body.latest).toBeNull();
 });
 
 test('a configured retention applies, and lowering it never shortens a promised period', async () => {
@@ -1108,7 +1131,7 @@ test('no Sign-in email, Verification code, session token or Resume content reach
   const { challengeId, code } = await requestCode();
   await verify(challengeId, wrongCode(code));
   const response = await verify(challengeId, code);
-  const cookie = (response.headers.get('Set-Cookie') ?? '').split(';')[0];
+  const cookie = await remember(response);
   await save(cookie, { saveId: 'save-1', resume: RESUME });
   await save(cookie, { saveId: 'save-2', resume: RESUME });
   await save(`${cookie}x`, { saveId: 'save-3', resume: RESUME });
@@ -1129,7 +1152,7 @@ test('no Sign-in email, Verification code, session token or Resume content reach
     contractRequest(
       TIMELINE_VERSIONS_PATH,
       { saveId: 'save-4', resume: RESUME },
-      { headers: { Cookie: cookie } },
+      { headers: ownerHeaders(cookie) },
     ),
   );
   expect(failedSave.status).toBe(500);
@@ -1377,7 +1400,7 @@ function remove(cookie: string | undefined, path: string, router = api()) {
   return router.fetch(
     contractRequest(path, undefined, {
       method: 'DELETE',
-      headers: cookie ? { Cookie: cookie } : {},
+      headers: ownerHeaders(cookie),
     }),
   );
 }
@@ -1456,7 +1479,7 @@ test('deleting Latest needs its id as the base and promotes the version before i
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ latest: second });
   expect(await listed(cookie)).toEqual([first.id, second.id]);
-  expect((await signIn()).body).toEqual({ latest: second });
+  expect((await signIn()).body.latest).toEqual(second);
 
   const lateCopy = await save(cookie, {
     saveId: 'save-3',
@@ -1505,7 +1528,7 @@ test('deletions sit behind the cross-site check and geo-restriction', async () =
         contractRequest(path, undefined, {
           method: 'DELETE',
           ...init,
-          headers: { Cookie: cookie, ...init?.headers },
+          headers: { ...ownerHeaders(cookie), ...init?.headers },
         }),
       );
     expect(
@@ -1552,16 +1575,12 @@ test('Delete all saved data empties the owner at once and ends every session', a
   ).toBe(401);
   expect((await remove(here.cookie, TIMELINE_PATH)).status).toBe(401);
   expect(timelines.names()).toEqual([]);
-  expect((await signIn()).body).toEqual({ latest: null });
+  expect((await signIn()).body.latest).toBeNull();
 });
 
 function signOut(cookie: string | undefined, router = api()) {
   return router.fetch(
-    contractRequest(
-      AUTH_PATHS.signOut,
-      {},
-      { headers: cookie ? { Cookie: cookie } : {} },
-    ),
+    contractRequest(AUTH_PATHS.signOut, {}, { headers: ownerHeaders(cookie) }),
   );
 }
 
@@ -1596,7 +1615,7 @@ test('Sign out sits behind the Same-origin guard, geo-restriction and POST', asy
       contractRequest(
         AUTH_PATHS.signOut,
         {},
-        { ...init, headers: { Cookie: cookie, ...init?.headers } },
+        { ...init, headers: { ...ownerHeaders(cookie), ...init?.headers } },
       ),
     );
   expect(
@@ -1613,7 +1632,7 @@ test('Sign out sits behind the Same-origin guard, geo-restriction and POST', asy
 function backgroundSave(cookie: string, body: Record<string, unknown>) {
   return api().fetch(
     contractRequest(`${TIMELINE_VERSIONS_PATH}?background=1`, body, {
-      headers: { Cookie: cookie },
+      headers: ownerHeaders(cookie),
     }),
   );
 }
@@ -1665,4 +1684,85 @@ test('the alarm follows the earliest of the challenge, session and timeline expi
   await timelines.runAlarm(name);
   expect(timelines.alarmAt(name)).toBe(START + 180 * DAY_MS);
   expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
+});
+
+test("a tab still bound to the previous owner neither reads, saves to, deletes nor signs out the browser's new owner", async () => {
+  const ada = await signIn();
+  const grace = await signIn('grace@example.com');
+  const graceVersion = await saved(grace.cookie, {
+    saveId: 'grace-1',
+    resume: RESUME,
+  });
+  const staleTab = {
+    Cookie: grace.cookie,
+    [OWNER_HEADER]: ownerTags.get(ada.cookie)!,
+  };
+  const attempts = [
+    contractRequest(TIMELINE_PATH, undefined, {
+      method: 'GET',
+      headers: staleTab,
+    }),
+    contractRequest(timelineVersionPath(graceVersion.id), undefined, {
+      method: 'GET',
+      headers: staleTab,
+    }),
+    contractRequest(
+      TIMELINE_VERSIONS_PATH,
+      { saveId: 'ada-1', resume: REWRITTEN },
+      { headers: staleTab },
+    ),
+    contractRequest(
+      `${timelineVersionPath(graceVersion.id)}?baseVersionId=${graceVersion.id}`,
+      undefined,
+      { method: 'DELETE', headers: staleTab },
+    ),
+    contractRequest(TIMELINE_PATH, undefined, {
+      method: 'DELETE',
+      headers: staleTab,
+    }),
+  ];
+  for (const attempt of attempts) {
+    const response = await api().fetch(attempt);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: expect.any(String),
+      code: 'owner-changed',
+    });
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+  }
+
+  const signedOut = await api().fetch(
+    contractRequest(AUTH_PATHS.signOut, {}, { headers: staleTab }),
+  );
+  expect(signedOut.status).toBe(200);
+  expect(signedOut.headers.get('Set-Cookie')).toBeNull();
+
+  expect(await listed(grace.cookie)).toEqual([graceVersion.id]);
+});
+
+test('an owner request without the owner tag its sign-in returned is refused', async () => {
+  const { cookie } = await signIn();
+  const response = await api().fetch(
+    contractRequest(TIMELINE_PATH, undefined, {
+      method: 'GET',
+      headers: { Cookie: cookie },
+    }),
+  );
+  expect(response.status).toBe(401);
+  expect(((await response.json()) as { code?: string }).code).toBe(
+    'owner-changed',
+  );
+});
+
+test('every session of one owner shares an owner tag that reveals neither the Sign-in email nor the Owner key', async () => {
+  const first = await signIn();
+  const second = await signIn();
+  const other = await signIn('grace@example.com');
+  const tag = ownerTags.get(first.cookie)!;
+  expect(ownerTags.get(second.cookie)).toBe(tag);
+  expect(ownerTags.get(other.cookie)).not.toBe(tag);
+  const [ownerKey] = first.cookie.split('=')[1].split('.');
+  expect(tag).not.toBe(ownerKey);
+  expect(tag).not.toContain(EMAIL);
+  expect((await listed(first.cookie)).length).toBe(0);
 });

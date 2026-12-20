@@ -4,6 +4,7 @@ import { createSessionStorageMock } from '../../test/storage.ts';
 import { BACKUP_KEY, createUserStorage, STORAGE_KEY } from '../user.ts';
 import {
   createOwnerSession,
+  OWNER_CHANGED,
   SESSION_ENDED,
   type SessionChannel,
 } from './owner-session.ts';
@@ -13,6 +14,8 @@ import { createSyncStorage, SYNC_KEY } from './sync-state.ts';
 const MINUTE_MS = 60_000;
 const START = Date.UTC(2026, 11, 20, 12);
 const settle = () => new Promise((done) => setTimeout(done, 0));
+const OWNER = 'a'.repeat(64);
+const OTHER_OWNER = 'b'.repeat(64);
 
 function browser() {
   const clock = { now: START };
@@ -31,10 +34,11 @@ function browser() {
     );
     const target = new EventTarget();
     const requests = { signOut: 0, deleteTimeline: 0, keepAlive: 0 };
+    let signedOutAs: (string | undefined)[] = [];
     const replies = { deleteTimeline: true };
     let saves: ((result: unknown) => void)[] = [];
     let navigations: string[] = [];
-    let ended: (() => void)[] = [];
+    let ended: ((code?: string) => void)[] = [];
     const runner = createSyncRunner({
       sync,
       user: () => {
@@ -54,8 +58,9 @@ function browser() {
       runner,
       user: storage,
       api: {
-        signOut: async () => {
+        signOut: async (owner) => {
           requests.signOut += 1;
+          signedOutAs = [...signedOutAs, owner];
         },
         deleteTimeline: async () => {
           requests.deleteTimeline += 1;
@@ -114,19 +119,23 @@ function browser() {
       get saves() {
         return saves;
       },
+      get signedOutAs() {
+        return signedOutAs;
+      },
       work() {
         for (const section of ['info', 'experience'] as const)
           storage.write(section, summaryUser[section]!);
         storage.writeDraft('education', { schoolName: 'Draft School' });
         mock.setItem(BACKUP_KEY, '{"user":"unreadable"}');
       },
-      signIn() {
+      signIn(owner = OWNER) {
+        session.verified(owner);
         const stored = storage.read();
         sync.markSaved('version-1', stored.ok ? stored.value.user : {});
         runner.trigger();
       },
-      unauthorized() {
-        for (const listener of ended) listener();
+      unauthorized(code?: string) {
+        for (const listener of ended) listener(code);
       },
       press: () => target.dispatchEvent(new Event('keydown')),
       wake: () => target.dispatchEvent(new Event('visibilitychange')),
@@ -392,4 +401,69 @@ test('Delete all saved data wipes every signed-in tab once the Worker confirms',
   expect(tab.session.takeNotice()).toBeUndefined();
   expect(other.keys()).toEqual([]);
   expect(other.navigations).toEqual(['/']);
+});
+
+test('a signed-in tab is wiped with the reason when another tab of the browser verifies a different Sign-in email', async () => {
+  const { shared, tab } = signedInTab();
+  const { tab: sameOwner } = signedInTab(shared);
+  const verifying = shared.tab();
+  verifying.session.start();
+
+  sameOwner.session.verified(OWNER);
+  await settle();
+  expect(tab.keys()).toEqual(ALL);
+
+  expect(verifying.session.verified(OTHER_OWNER)).toBe(true);
+  await settle();
+
+  for (const stale of [tab, sameOwner]) {
+    expect(stale.keys()).toEqual([]);
+    expect(stale.sync.owner()).toBeUndefined();
+    expect(stale.navigations).toEqual(['/']);
+    expect(stale.session.takeNotice()).toBe(OWNER_CHANGED);
+    expect(stale.requests.signOut).toBe(0);
+  }
+  expect(verifying.sync.owner()).toBe(OTHER_OWNER);
+});
+
+function staleTab(shared: ReturnType<typeof browser>, owner: string) {
+  const tab = shared.tab();
+  tab.work();
+  tab.session.start();
+  tab.sync.holdOwner(owner);
+  tab.sync.markSaved('version-1', {});
+  return tab;
+}
+
+test('a 401 because the browser changed owner wipes only that tab, with the reason', async () => {
+  const shared = browser();
+  const stale = staleTab(shared, OWNER);
+  const current = staleTab(shared, OTHER_OWNER);
+
+  stale.unauthorized('owner-changed');
+  await settle();
+
+  expect(stale.keys()).toEqual([]);
+  expect(stale.navigations).toEqual(['/']);
+  expect(stale.session.takeNotice()).toBe(OWNER_CHANGED);
+  expect(current.keys()).toEqual(ALL);
+  expect(current.navigations).toEqual([]);
+});
+
+test("Sign out and session ends in one owner's tab leave another owner's tabs alone", async () => {
+  const shared = browser();
+  const current = staleTab(shared, OTHER_OWNER);
+  const signingOut = staleTab(shared, OWNER);
+
+  await signingOut.session.signOut();
+  await settle();
+  expect(signingOut.signedOutAs).toEqual([OWNER]);
+  expect(current.keys()).toEqual(ALL);
+
+  const ended = staleTab(shared, OWNER);
+  ended.unauthorized();
+  await settle();
+  expect(ended.keys()).toEqual([]);
+  expect(current.keys()).toEqual(ALL);
+  expect(current.navigations).toEqual([]);
 });

@@ -4,6 +4,7 @@ import {
   SUPERSEDED_SAVE_ID_LIMIT,
 } from '../../shared/schemas/timeline.ts';
 import type { User } from '../user.ts';
+import { createOwnerTag } from './owner-tag.ts';
 
 export const SYNC_KEY = 'scc:sync';
 export const UNSTORED = 'unstored';
@@ -84,6 +85,7 @@ export function createSyncStorage(
   storage: () => Storage = () => window.sessionStorage,
   now: () => number = Date.now,
 ) {
+  const owner = createOwnerTag(storage);
   function read(): SyncState | undefined {
     try {
       const raw = storage().getItem(SYNC_KEY);
@@ -134,10 +136,13 @@ export function createSyncStorage(
       const state = read();
       return state ? write({ ...state, idleDeadline }) : false;
     },
+    owner: () => owner.read(),
+    holdOwner: (tag: string) => owner.hold(tag),
     clear() {
       try {
         storage().removeItem(SYNC_KEY);
       } catch {}
+      owner.clear();
     },
     status(user: User): SaveStatus {
       const state = read();

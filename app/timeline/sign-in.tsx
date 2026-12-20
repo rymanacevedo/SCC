@@ -21,6 +21,7 @@ import { retryAfterMs } from '../retry-after.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
+import { ownerSession } from './owner-session.ts';
 import { SavedAt } from './saved-at.tsx';
 import { syncRunner } from './sync-runner.ts';
 import { syncStorage } from './sync-state.ts';
@@ -222,7 +223,10 @@ export function createSignIn(
     await close();
     if (abandoned)
       await cancelCode({ email: abandoned.email, challengeId: abandoned.id });
-    if (declined) await signOut();
+    if (declined) {
+      await signOut();
+      syncStorage.clear();
+    }
   }
 
   async function useSaved() {
@@ -302,7 +306,11 @@ export function createSignIn(
       return;
     }
     const { local } = current;
-    const { latest } = verified.value;
+    const { latest, owner } = verified.value;
+    if (!ownerSession.verified(owner)) {
+      await fail(VERIFY_FAILED);
+      return;
+    }
     if (!latest) {
       syncStorage.signIn();
       await finish({ kind: 'new', resume: local.resume });

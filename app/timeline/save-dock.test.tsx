@@ -4,6 +4,7 @@ import { render } from 'remix/component/test';
 import {
   jsonReply as json,
   manualClock,
+  OWNER_TAG,
   type Reply,
   stubApi,
   stubTurnstile,
@@ -254,7 +255,9 @@ test('a verified code uploads the submitted Sections as the first version and sh
   const stored = window.sessionStorage.getItem(STORAGE_KEY);
   const dock = mount();
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode(' 123-456 ');
 
@@ -273,6 +276,7 @@ test('a verified code uploads the submitted Sections as the first version and sh
     },
   ]);
   expect(JSON.stringify(calls())).not.toContain('Unfinished');
+  expect(api.headers.at(-1)?.get('X-SCC-Owner')).toBe(OWNER_TAG);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Saved');
   expect(dock.button('Save my progress')).toBeUndefined();
@@ -282,7 +286,9 @@ test('a verified code uploads the submitted Sections as the first version and sh
 test('a Section edited while the first version uploads follows in one more save', async () => {
   const dock = mount();
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   let finish = (_: Response) => {};
   api.replies['/api/timeline/versions'] = [
     () => new Promise<Response>((resolve) => (finish = resolve)),
@@ -327,7 +333,7 @@ test('a wrong code can be tried again', async () => {
   await openPopup(dock);
   api.replies['/api/auth/verify-code'] = [
     json({ error: 'Verification code did not match' }, 400),
-    json({ latest: null }),
+    json({ latest: null, owner: OWNER_TAG }),
   ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('111111');
@@ -343,7 +349,7 @@ test('a code that is no longer valid can only be replaced, and the new code veri
   await openPopup(dock);
   api.replies['/api/auth/verify-code'] = [
     json({ error: 'gone' }, 410),
-    json({ latest: null }),
+    json({ latest: null, owner: OWNER_TAG }),
   ];
   await dock.enterCode('111111');
   expect(dock.alerts()).toEqual([INVALID_CODE]);
@@ -414,7 +420,9 @@ test('dismissing the popup with Escape cancels the challenge too', async () => {
 test('a first version that fails to upload shows Unsaved changes with a Retry that saves it', async () => {
   const dock = mount();
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 500)];
   await dock.enterCode('123456');
   expect(dock.dialog.open).toBe(false);
@@ -431,7 +439,9 @@ test('a first version that fails to upload shows Unsaved changes with a Retry th
 test('a full Resume timeline asks the owner to delete older versions and keeps the local edits', async () => {
   const dock = mount();
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 409)];
   await dock.enterCode('123456');
   expect(dock.status()).toBe('Unsaved changes');
@@ -450,7 +460,9 @@ const SAVED_RESUME = { summary: { summary: 'x'.repeat(60) } };
 
 async function verifyIntoHistory(dock: ReturnType<typeof mount>) {
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: VERSION })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: VERSION, owner: OWNER_TAG }),
+  ];
   await dock.enterCode('123456');
 }
 
@@ -485,6 +497,8 @@ test('keeping the local Resume closes the prompt with nothing uploaded or replac
   await verifyIntoHistory(dock);
   api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Keep working here');
+  expect(api.headers.at(-1)?.get('X-SCC-Owner')).toBe(OWNER_TAG);
+  expect(window.sessionStorage.getItem('scc:owner')).toBeNull();
   expect(calls().map(({ path }) => path)).toEqual([
     '/api/auth/request-code',
     '/api/auth/verify-code',
@@ -622,7 +636,9 @@ test('a signed-in owner reaches the Resume timeline from the dock', async () => 
   const dock = mount();
   expect(dock.view.$('a[href="/timeline"]')).toBeNull();
   await openPopup(dock);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
   expect(dock.view.$('a[href="/timeline"]')?.textContent).toBe(
@@ -633,7 +649,9 @@ test('a signed-in owner reaches the Resume timeline from the dock', async () => 
 test('a signed-in tab reads its status from session storage on the next page', async () => {
   const first = mount();
   await openPopup(first);
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await first.enterCode('123456');
 
@@ -879,7 +897,9 @@ test('a resend whose Turnstile check fails says so and keeps the popup and its c
   expect(dock.alerts()).toEqual([CHECK_FAILED]);
   expect(dock.dialog.open).toBe(true);
 
-  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [
+    json({ latest: null, owner: OWNER_TAG }),
+  ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
   expect(calls().at(-2)?.body).toMatchObject({ challengeId: 'challenge-1' });
@@ -967,7 +987,7 @@ test('too many code submissions from one network read as busy, and the code can 
   await openPopup(dock);
   api.replies['/api/auth/verify-code'] = [
     refusal(429, 'busy', '600'),
-    json({ latest: null }),
+    json({ latest: null, owner: OWNER_TAG }),
   ];
   api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');

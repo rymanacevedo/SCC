@@ -1,5 +1,6 @@
 import { navigate as navigateTo } from 'remix/component';
 import {
+  AUTH_REFUSALS,
   SESSION_IDLE_MS,
   SESSION_IDLE_WARNING_MS,
 } from '../../shared/schemas/timeline.ts';
@@ -15,6 +16,8 @@ import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
 export const SESSION_ENDED = 'Your session ended. Sign in again to continue.';
+export const OWNER_CHANGED =
+  'You signed in with another email in this browser. Sign in again to continue here.';
 export const HOME_PAGE = '/';
 export const SESSION_CHANNEL = 'scc:session';
 export const ACTIVITY_RECORD_MS = 15_000;
@@ -22,9 +25,10 @@ export const KEEP_ALIVE_MS = 60_000;
 
 type Cancel = () => void;
 type Navigate = (path: string) => Promise<unknown> | unknown;
-type Message =
-  | { type: 'signed-out' | 'ended' }
+type Announcement =
+  | { type: 'signed-in' | 'signed-out' | 'ended' }
   | { type: 'active'; idleDeadline: number };
+type Message = Announcement & { owner: string };
 export interface SessionChannel {
   postMessage(message: Message): void;
   onmessage: ((event: { data: unknown }) => void) | null;
@@ -40,11 +44,11 @@ export interface OwnerSessionOptions {
   refresh?: { start(): void; stop(): void };
   user?: Pick<UserStorage, 'clear'>;
   api?: {
-    signOut: () => Promise<unknown>;
+    signOut: (owner: string | undefined) => Promise<unknown>;
     deleteTimeline: () => Promise<{ ok: boolean }>;
     keepAlive: () => Promise<unknown>;
   };
-  sessionEnded?: (listener: () => void) => Cancel;
+  sessionEnded?: (listener: (code?: string) => void) => Cancel;
   schedule?: (run: () => void, delayMs: number) => Cancel;
   now?: () => number;
   target?: () => EventTarget;
@@ -84,9 +88,10 @@ export function createOwnerSession({
     for (const listener of listeners) listener();
   }
 
-  function tell(message: Message) {
+  function tell(message: Announcement, owner = sync.owner()) {
+    if (owner === undefined) return;
     try {
-      link?.postMessage(message);
+      link?.postMessage({ ...message, owner });
     } catch {}
   }
 
@@ -156,15 +161,28 @@ export function createOwnerSession({
     }
   }
 
-  function end() {
+  function end(code?: string) {
     if (!sync.signedIn()) return;
+    if (code === AUTH_REFUSALS.ownerChanged) {
+      void leave(OWNER_CHANGED);
+      return;
+    }
     tell({ type: 'ended' });
     void leave(SESSION_ENDED);
   }
 
   function receive(data: unknown) {
     if (!sync.signedIn() || !data || typeof data !== 'object') return;
-    const message = data as { type?: unknown; idleDeadline?: unknown };
+    const message = data as {
+      type?: unknown;
+      owner?: unknown;
+      idleDeadline?: unknown;
+    };
+    if (message.owner !== sync.owner()) {
+      if (message.type === 'signed-in' && typeof message.owner === 'string')
+        void leave(OWNER_CHANGED);
+      return;
+    }
     if (message.type === 'signed-out') void leave();
     else if (message.type === 'ended') void leave(SESSION_ENDED);
     else if (
@@ -219,12 +237,18 @@ export function createOwnerSession({
       warning = false;
       notice = undefined;
     },
+    verified(owner: string) {
+      if (!sync.holdOwner(owner)) return false;
+      tell({ type: 'signed-in' }, owner);
+      return true;
+    },
     async signOut(go?: Navigate) {
       if (sync.signedIn()) tell({ type: 'signed-out' });
       notice = undefined;
+      const owner = sync.owner();
       wipe();
       try {
-        await api.signOut();
+        await api.signOut(owner);
       } catch {}
       await leave(undefined, go);
     },

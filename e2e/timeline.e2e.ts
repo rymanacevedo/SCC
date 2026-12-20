@@ -31,7 +31,7 @@ const EDITED_PHONE = '9375550199';
 const COOLDOWN_MS =
   (Number(process.env.SCC_E2E_RESEND_COOLDOWN_SECONDS) + 3) * 1000;
 const WAIT = 60_000;
-const LOCAL_KEYS = ['scc:user', 'scc:user:backup', 'scc:sync'];
+const LOCAL_KEYS = ['scc:user', 'scc:user:backup', 'scc:sync', 'scc:owner'];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -96,7 +96,7 @@ async function enterCode(page: Page, address: string, nth: number) {
 async function expectSignedOutHome(browser: Browser, page: Page) {
   await waitPath(page, '/', WAIT);
   await page.waitForSelector('form[data-continue-email]');
-  expect(await localData(page)).toEqual([null, null, null]);
+  expect(await localData(page)).toEqual([null, null, null, null]);
   expect(await sessionCookie(browser)).toBeUndefined();
 }
 

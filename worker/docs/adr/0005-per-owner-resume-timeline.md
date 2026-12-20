@@ -34,6 +34,8 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 
 **12. Only the owner doing something slides the 80-minute idle expiry.** A request with `?background=1` (a clean tab checking for a newer Latest, a save retried on a timer or after a reconnect or reload) authenticates without sliding it. A background save still extends `timelineExpiresAt`, because the Resume timeline did change. `POST /api/auth/sign-out` deletes the caller's session only, answers `200` and clears the cookie whether or not a session matched.
 
+**13. Every owner request is bound to the owner its tab verified (Owner tag).** The cookie is browser-wide, so verifying a second Sign-in email in another tab replaces it under tabs still holding the first owner's sync state. Verify therefore also returns an Owner tag, `HMAC-SHA256(EMAIL_HASH_PEPPER, "owner-tag:<Owner key>")`; the tab keeps it in `sessionStorage` and sends it as `X-SCC-Owner` on every owner request, sign-out included. The Worker recomputes it from the cookie's Owner key and compares in constant time: a missing or different tag is answered `401` with code `owner-changed`, before any Durable Object call, so a stale tab can neither read the new owner's Resume nor upload its own over it. Sign-out with a different tag answers `200` and leaves the cookie and the new owner's session alone. The tag is per owner, not per session, so two tabs of the same owner keep working after either signs in again. It is a new hash of the Owner key under its own prefix: it cannot be reversed to the Owner key or the Sign-in email, and neither appears anywhere new. In the app, every cross-tab message carries the sender's Owner tag and tabs of another owner ignore it; a tab that verifies announces `signed-in`, and every signed-in tab of a different owner is wiped with "You signed in with another email in this browser" (an `owner-changed` `401` gives the same notice when the announcement was missed).
+
 ## Consequences
 
 - The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.
@@ -46,5 +48,6 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 - After a `412` neither copy changes until the owner chooses, and copies are never merged. Keeping the local copy saves against the Latest they reviewed, so a newer Latest is another conflict.
 - A clean tab takes a newer Latest on navigation or focus through background reads, and checks it is still clean when the answer arrives, so nothing typed, drafted or submitted meanwhile is replaced.
 - A tab that keeps its own copy after verifying stays anonymous and ends the session its code opened.
+- A resend that cannot be delivered deletes its new challenge, and since that challenge already replaced the previous one, a code delivered earlier stops working too; the owner sends a new code. Keeping the previous challenge would mean storing a second one and restoring it on failure, for a rare failure that one more code already covers.
 
 Decided in https://github.com/rymanacevedo/SCC/issues/361.

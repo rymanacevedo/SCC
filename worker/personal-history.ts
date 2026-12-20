@@ -1,6 +1,7 @@
 import { AUTH_PATHS } from '../shared/routes.ts';
 import {
   AUTH_REFUSALS,
+  OWNER_HEADER,
   type SaveVersionRequest,
   timelineIdSchema,
 } from '../shared/schemas/timeline.ts';
@@ -12,7 +13,7 @@ import {
 } from './lib/email-budget.ts';
 import type { EmailSuppressionNamespace } from './lib/email-suppression.ts';
 import { validateTimelineEnvironment } from './lib/environment.ts';
-import { emailHash } from './lib/hash.ts';
+import { constantTimeEqual, emailHash, hmacHex } from './lib/hash.ts';
 import { lazy } from './lib/lazy.ts';
 import { describeErrorForLog } from './lib/log.ts';
 import { networkHash } from './lib/network.ts';
@@ -134,17 +135,27 @@ export function createPersonalHistory(env: object) {
     );
     return { ownerKey, owner: owners().getByName(ownerKey) };
   }
-  function sessionFor(request: Request) {
+  const ownerTag = (ownerKey: string) =>
+    hmacHex(config().emailHashPepper, `owner-tag:${ownerKey}`);
+  async function sessionFor(request: Request) {
     const match = request.headers.get('Cookie')?.match(SESSION_COOKIE_PATTERN);
-    if (!match) return undefined;
+    if (!match) return 'none';
     const [, ownerKey, id, secret] = match;
+    const tag = request.headers.get(OWNER_HEADER) ?? '';
+    if (!constantTimeEqual(await ownerTag(ownerKey), tag)) return 'other';
     return {
       owner: owners().getByName(ownerKey),
       session: { id, secret } satisfies SessionCredentials,
     };
   }
-  const unauthorized = () =>
-    apiError(401, 'Sign in to continue', undefined, NO_STORE);
+  const unauthorized = (signedIn?: 'none' | 'other') =>
+    signedIn === 'other'
+      ? refuse(
+          401,
+          AUTH_REFUSALS.ownerChanged,
+          'Signed in with another email in this browser',
+        )
+      : apiError(401, 'Sign in to continue', undefined, NO_STORE);
   const conflict = (latest: unknown) =>
     Response.json(
       { error: 'Base version is not Latest', latest },
@@ -271,7 +282,7 @@ export function createPersonalHistory(env: object) {
         return apiError(410, 'Verification code is no longer valid');
       const { id, secret } = outcome.session;
       return ok(
-        { latest: outcome.latest },
+        { latest: outcome.latest, owner: await ownerTag(ownerKey) },
         {
           headers: {
             'Set-Cookie': `${SESSION_COOKIE}=${ownerKey}.${id}.${secret}; ${SESSION_COOKIE_ATTRIBUTES}`,
@@ -302,20 +313,19 @@ export function createPersonalHistory(env: object) {
       }: SaveVersionRequest,
       request: Request,
     ) {
-      const signedIn = sessionFor(request);
-      const outcome = signedIn
-        ? await signedIn.owner.saveVersion(
-            signedIn.session,
-            {
-              resume,
-              saveId,
-              previousSaveId,
-              supersededSaveIds,
-              baseVersionId,
-            },
-            readOptions(request),
-          )
-        : ({ status: 'unauthorized' } as const);
+      const signedIn = await sessionFor(request);
+      if (typeof signedIn === 'string') return unauthorized(signedIn);
+      const outcome = await signedIn.owner.saveVersion(
+        signedIn.session,
+        {
+          resume,
+          saveId,
+          previousSaveId,
+          supersededSaveIds,
+          baseVersionId,
+        },
+        readOptions(request),
+      );
       switch (outcome.status) {
         case 'unauthorized':
           return unauthorized();
@@ -332,35 +342,34 @@ export function createPersonalHistory(env: object) {
     },
 
     async readTimeline(request: Request) {
-      const signedIn = sessionFor(request);
-      const outcome = signedIn
-        ? await signedIn.owner.readTimeline(
-            signedIn.session,
-            readOptions(request),
-          )
-        : ({ status: 'unauthorized' } as const);
+      const signedIn = await sessionFor(request);
+      if (typeof signedIn === 'string') return unauthorized(signedIn);
+      const outcome = await signedIn.owner.readTimeline(
+        signedIn.session,
+        readOptions(request),
+      );
       return outcome.status === 'found'
         ? ok({ versions: outcome.versions })
         : unauthorized();
     },
 
     async signOut(_: object, request: Request) {
-      const signedIn = sessionFor(request);
-      if (signedIn) await signedIn.owner.signOut(signedIn.session);
+      const signedIn = await sessionFor(request);
+      if (signedIn === 'other') return ok({ ok: true });
+      if (signedIn !== 'none') await signedIn.owner.signOut(signedIn.session);
       return signedOut();
     },
 
     async deleteTimeline(request: Request) {
-      const signedIn = sessionFor(request);
-      const outcome = signedIn
-        ? await signedIn.owner.deleteTimeline(signedIn.session)
-        : ({ status: 'unauthorized' } as const);
+      const signedIn = await sessionFor(request);
+      if (typeof signedIn === 'string') return unauthorized(signedIn);
+      const outcome = await signedIn.owner.deleteTimeline(signedIn.session);
       return outcome.status === 'deleted' ? signedOut() : unauthorized();
     },
 
     async deleteVersion(request: Request, versionId: string) {
-      const signedIn = sessionFor(request);
-      if (!signedIn) return unauthorized();
+      const signedIn = await sessionFor(request);
+      if (typeof signedIn === 'string') return unauthorized(signedIn);
       const id = timelineIdSchema.safeParse(versionId);
       const base = timelineIdSchema.safeParse(
         new URL(request.url).searchParams.get('baseVersionId'),
@@ -390,8 +399,8 @@ export function createPersonalHistory(env: object) {
     },
 
     async readVersion(request: Request, versionId: string) {
-      const signedIn = sessionFor(request);
-      if (!signedIn) return unauthorized();
+      const signedIn = await sessionFor(request);
+      if (typeof signedIn === 'string') return unauthorized(signedIn);
       const id = timelineIdSchema.safeParse(versionId);
       const outcome = await signedIn.owner.readVersion(
         signedIn.session,
