@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { spyOn, afterEach, beforeEach, expect, test } from 'bun:test';
 import type { Handle } from 'remix/component';
 import { render } from 'remix/component/test';
 import {
@@ -10,6 +10,7 @@ import {
   stubTurnstile,
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
+import { flags } from '../flags.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { ownerSession, SESSION_CHANNEL } from './owner-session.ts';
 import { SaveDock } from './save-dock.tsx';
@@ -30,6 +31,10 @@ const cleanups: (() => void)[] = [];
 const calls = () => api.calls.map(({ path, body }) => ({ path, body }));
 
 beforeEach(() => {
+  const flag = spyOn(flags, 'current').mockReturnValue({
+    personalHistory: true,
+  });
+  cleanups.push(() => flag.mockRestore());
   api = stubApi();
   clock = manualClock();
   window.sessionStorage.clear();

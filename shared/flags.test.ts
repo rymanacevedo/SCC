@@ -20,5 +20,7 @@ test('every production default is off and resolves to itself', () => {
   expect(Object.values(FLAG_DEFAULTS).every((value) => value === false)).toBe(
     true,
   );
-  expect(resolveFlags({ anything: true })).toEqual(FLAG_DEFAULTS);
+  expect(resolveFlags({ anything: true }, FLAG_DEFAULTS)).toEqual(
+    FLAG_DEFAULTS,
+  );
 });

@@ -1,4 +1,4 @@
-import { flagsBinding, readFlags } from './flags.ts';
+import { workerFlags } from './flags.ts';
 import { apiError } from './lib/response.ts';
 
 export async function handleFlagsRequest(
@@ -8,6 +8,6 @@ export async function handleFlagsRequest(
   if (request.method !== 'GET') {
     return apiError(405, 'Method not allowed', undefined, { Allow: 'GET' });
   }
-  const flags = await readFlags({ FLAGS: flagsBinding(env) });
+  const flags = await workerFlags(env);
   return Response.json({ flags }, { headers: { 'Cache-Control': 'no-store' } });
 }

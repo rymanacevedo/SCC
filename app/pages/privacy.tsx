@@ -3,20 +3,20 @@ import { PageHeading } from '../ui/heading.tsx';
 
 const topics = [
   {
-    title: 'What we keep',
-    text: 'Nothing leaves this browser until you choose Save my progress and enter your code. After that we keep your Sign-in email and your saved Resume versions. Unfinished entries and Exports stay on your device.',
+    title: 'Building your resume',
+    text: 'You can create a resume without signing in. Your drafts and downloaded files stay on your device. If you ask for an AI suggestion, we send the relevant answers to our AI provider to generate it.',
   },
   {
-    title: 'Who handles it',
-    text: 'SCC runs on Cloudflare, which stores saved Resume versions. Resend delivers the email with your code. If you ask for a Suggestion, the answers for that Section go to our AI provider to write it.',
+    title: 'Saving your progress',
+    text: 'If you choose to save online, we use your email address to verify your identity and help you return to your saved resumes. We use service providers to deliver sign-in codes and store your saved work.',
   },
   {
-    title: 'How long we keep it',
-    text: 'Saved progress is deleted after 6 months without a sign-in or a save. If you sign in and save nothing, your Sign-in email is deleted when you sign out or your session ends. We send no reminder emails.',
+    title: 'How long we keep your information',
+    text: 'We delete saved resumes after a period of inactivity. If you sign in without saving, we delete your sign-in email when your last session ends.',
   },
   {
-    title: 'Deleting it yourself',
-    text: 'Delete all saved data removes your Resume versions, your Sign-in email and every signed-in session right away. Cloudflare’s automated backups roll off within 30 days.',
+    title: 'Deleting your data',
+    text: 'Choose “Delete all saved data” in your Resume timeline to remove your saved resumes and sign-in email and sign out on all devices. Backup copies expire separately. Files you downloaded stay on your device.',
   },
 ];
 
@@ -24,8 +24,8 @@ export function PrivacyPage() {
   return () => (
     <section className="mx-auto max-w-2xl">
       <PageHeading
-        title="Privacy"
-        subtitle="What SCC remembers when you save your progress."
+        title="Privacy policy"
+        subtitle="How we use your information and what you can control."
       />
       <div className="space-y-6">
         {topics.map(({ title, text }) => (

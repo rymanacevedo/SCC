@@ -21,7 +21,7 @@ export function challenge(env: object) {
 const FLOW_STUB = 'http://127.0.0.1:8788';
 const FLOW_STUB_KEY = 'flow-stub';
 
-function flowStubbed(env: Partial<EnvSchema>, action: string) {
+export function flowStubbed(env: Partial<EnvSchema>, action: string) {
   const model =
     env.OPENAI_BASE_URL === `${FLOW_STUB}/v1` &&
     env.OPENAI_API_KEY === FLOW_STUB_KEY;

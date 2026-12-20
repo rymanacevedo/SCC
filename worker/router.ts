@@ -34,6 +34,7 @@ import {
 } from '../shared/schemas/timeline.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
+import { workerFlags } from './flags.ts';
 import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
@@ -284,6 +285,10 @@ export function createApiRouter(
       createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
     ],
   );
+  const requirePersonalHistory: Middleware = async (_, next) =>
+    (await workerFlags(env)).personalHistory
+      ? next()
+      : apiError(404, 'Not found');
   const personalHistory = createPersonalHistory(env);
   register(
     AUTH_PATHS.requestCode,
@@ -291,6 +296,7 @@ export function createApiRouter(
     authBodyLimit,
     personalHistory.requestCode,
     AUTH_ERROR_POLICY,
+    () => [requirePersonalHistory],
   );
   register(
     AUTH_PATHS.verifyCode,
@@ -298,6 +304,7 @@ export function createApiRouter(
     authBodyLimit,
     personalHistory.verifyCode,
     AUTH_ERROR_POLICY,
+    () => [requirePersonalHistory],
   );
   register(
     AUTH_PATHS.cancelCode,

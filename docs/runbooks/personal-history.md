@@ -1,6 +1,39 @@
 # Personal history: provisioning
 
-What a person sets up before Save my progress works on a deployed Worker. Nothing here runs from the repo.
+## Rollout and rollback
+
+The SCC [Flagship](./feature-flags.md) flag `personalHistory` defaults to **off**.
+It controls new sign-ins through **Save my progress** and **Continue my resume**.
+Keep it off during provisioning. Track removal in [#374](https://github.com/rymanacevedo/SCC/issues/374).
+
+1. Deploy the app and Worker with the flag checks. From an allowed country, check
+   `GET /api/flags` for `flags.personalHistory: false`. A missing key means the
+   deployed code needs checking before rollout. Reload the app and confirm that
+   a signed-out visitor can create a resume without either sign-in option.
+2. Confirm the Durable Object bindings below. Verify the Resend domain and webhook,
+   install the three secrets, and check both Turnstile keys on the app hostname.
+   Use `bunx wrangler secret list` to inspect secret names. Never replace an existing pepper.
+3. When ready for all visitors, run the following from the repo root.
+
+```sh
+bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 personalHistory --variation on
+```
+
+Check that `flags.personalHistory` is now `true` and reload the app. With a test
+mailbox, save a resume, sign out, then continue using a fresh code after the
+cooldown. Confirm the saved version opens and delete the test data.
+
+To stop new sign-ins, run
+
+```sh
+bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 personalHistory --variation off
+```
+
+Verify `false` again. Open tabs refresh their controls on reload. The Worker checks
+each code request and verification, so even a previously issued code cannot start
+a session while off. Valid requests to those endpoints return `404`. Cancellation,
+existing sessions (including saves, reads, deletion and sign-out), and the Resend
+webhook stay available. Keep their secrets in place.
 
 ## Secrets
 
@@ -54,9 +87,12 @@ Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-000
 
 ## Durable Objects
 
-`wrangler.jsonc` binds `RESUME_TIMELINE` (migration `v3`) and `EMAIL_SUPPRESSION` (migration `v4`). The next deploy creates the classes; there is nothing to create by hand.
+`wrangler.jsonc` binds `RESUME_TIMELINE` (migration `v3`) and `EMAIL_SUPPRESSION` (migration `v4`). Wrangler applies these migrations on deploy. Both bindings already exist on `scc`.
 
 ## Flow tests
+
+The Worker returns `personalHistory: true` for Flow tests when both the model and
+email provider use the loopback stubs below. This leaves the Cloudflare flag unchanged.
 
 - Turnstile is skipped only when the model points at the loopback stub (`OPENAI_BASE_URL=http://127.0.0.1:8788/v1`, `OPENAI_API_KEY=flow-stub`); for Verification codes the email provider must point there too (`RESEND_BASE_URL=http://127.0.0.1:8788`, `RESEND_API_KEY=flow-stub`). An environment with a stubbed model and a real `RESEND_API_KEY` still needs a Turnstile token for every code.
 - Each run gets its own Durable Object directory, so runs never share Resume timelines, Email suppressions or spent limits.
