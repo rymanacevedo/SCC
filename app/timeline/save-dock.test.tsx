@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { Handle } from 'remix/component';
 import { render } from 'remix/component/test';
-import { manualClock, stubTurnstile } from '../../test/api-stub.ts';
+import {
+  jsonReply as json,
+  manualClock,
+  type Reply,
+  stubApi,
+  stubTurnstile,
+} from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { SaveDock } from './save-dock.tsx';
@@ -16,44 +22,21 @@ const VERSION = {
 const WRONG_CODE = "That code didn't work. Check the code and try again.";
 const INVALID_CODE = 'This code is no longer valid. Send a new code.';
 
-type Call = { path: string; body: Record<string, unknown> | undefined };
-type Reply = () => Response | Promise<Response>;
-
-let calls: Call[] = [];
-let sentHeaders: Headers[] = [];
+let api: ReturnType<typeof stubApi>;
 let clock = manualClock();
-let replies: Record<string, Reply[]> = {};
-const original = globalThis.fetch;
 const cleanups: (() => void)[] = [];
-
-const json =
-  (body: unknown, status = 200) =>
-  () =>
-    Response.json(body, { status });
+const calls = () => api.calls.map(({ path, body }) => ({ path, body }));
 
 beforeEach(() => {
-  calls = [];
-  sentHeaders = [];
+  api = stubApi();
   clock = manualClock();
-  replies = {};
   window.sessionStorage.clear();
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input);
-    sentHeaders = [...sentHeaders, new Headers(init?.headers)];
-    calls.push({
-      path,
-      body: init?.body ? JSON.parse(String(init.body)) : undefined,
-    });
-    const reply = replies[path]?.shift();
-    if (!reply) throw new Error(`Unexpected request to ${path}`);
-    return reply();
-  }) as unknown as typeof fetch;
 });
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   syncRunner.stop();
-  globalThis.fetch = original;
+  api.restore();
   window.sessionStorage.clear();
 });
 
@@ -149,7 +132,9 @@ function mount(initial: User = summaryUser) {
 }
 
 async function openPopup(dock: ReturnType<typeof mount>, email?: string) {
-  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-1' })];
+  api.replies['/api/auth/request-code'] = [
+    json({ challengeId: 'challenge-1' }),
+  ];
   await dock.click('Save my progress');
   await dock.sendEmail(email);
 }
@@ -160,7 +145,7 @@ test('an anonymous builder sees Not saved and Save my progress, and nothing is s
   expect(dock.button('Save my progress')).toBeDefined();
   expect(dock.view.$('input[name="email"]')).toBeNull();
   expect(dock.dialog.open).toBe(false);
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
   expect(document.querySelector('script[src]')).toBeNull();
 });
 
@@ -191,7 +176,7 @@ test('the email drawer prefills the contact email, lists the Sections, and discl
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(submit.previousElementSibling).toBe(disclosure);
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
 });
 
 test('before Info is submitted the email starts empty', async () => {
@@ -210,13 +195,13 @@ test('with no submitted Section there is nothing to save yet', async () => {
   await dock.click('Save my progress');
   expect(dock.text()).toContain('Finish a Section to save your progress.');
   expect(dock.view.$('form[data-save-email]')).toBeNull();
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
 });
 
 test('submitting a Sign-in email sends only the email and opens the code popup', async () => {
   const dock = mount();
   await openPopup(dock, 'ada.signin@example.com');
-  expect(calls).toEqual([
+  expect(calls()).toEqual([
     {
       path: '/api/auth/request-code',
       body: { email: 'ada.signin@example.com' },
@@ -237,7 +222,7 @@ test('an email that is not an address is refused in the drawer without a request
   const dock = mount();
   await dock.click('Save my progress');
   await dock.sendEmail('ada at example');
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
   expect(dock.alerts()).toEqual([
     'Check that your email address is entered correctly.',
   ]);
@@ -252,7 +237,7 @@ test.each([
   'a %i from request-code shows safe copy and keeps the drawer',
   async (status, message) => {
     const dock = mount();
-    replies['/api/auth/request-code'] = [
+    api.replies['/api/auth/request-code'] = [
       json({ error: 'private provider detail' }, status),
     ];
     await dock.click('Save my progress');
@@ -269,11 +254,11 @@ test('a verified code uploads the submitted Sections as the first version and sh
   const stored = window.sessionStorage.getItem(STORAGE_KEY);
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode(' 123-456 ');
 
-  expect(calls.slice(1)).toEqual([
+  expect(calls().slice(1)).toEqual([
     {
       path: '/api/auth/verify-code',
       body: {
@@ -287,7 +272,7 @@ test('a verified code uploads the submitted Sections as the first version and sh
       body: { saveId: expect.any(String), resume: summaryUser },
     },
   ]);
-  expect(JSON.stringify(calls)).not.toContain('Unfinished');
+  expect(JSON.stringify(calls())).not.toContain('Unfinished');
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Saved');
   expect(dock.button('Save my progress')).toBeUndefined();
@@ -297,9 +282,9 @@ test('a verified code uploads the submitted Sections as the first version and sh
 test('a Section edited while the first version uploads follows in one more save', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
   let finish = (_: Response) => {};
-  replies['/api/timeline/versions'] = [
+  api.replies['/api/timeline/versions'] = [
     () => new Promise<Response>((resolve) => (finish = resolve)),
     json({ latest: { ...VERSION, id: 'version-2' } }, 201),
   ];
@@ -314,13 +299,13 @@ test('a Section edited while the first version uploads follows in one more save'
   };
   await dock.edit(edited);
   syncRunner.trigger();
-  expect(calls.at(-1)?.body?.resume).toEqual(summaryUser);
+  expect(calls().at(-1)?.body?.resume).toEqual(summaryUser);
 
   await dock.view.act(async () => {
     finish(Response.json({ latest: VERSION }, { status: 201 }));
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(calls.at(-1)?.body).toEqual({
+  expect(calls().at(-1)?.body).toEqual({
     saveId: expect.any(String),
     baseVersionId: 'version-1',
     resume: edited,
@@ -332,7 +317,7 @@ test('a code that is not six digits is refused in the popup without a request', 
   const dock = mount();
   await openPopup(dock);
   await dock.enterCode('12345');
-  expect(calls).toHaveLength(1);
+  expect(calls()).toHaveLength(1);
   expect(dock.alerts()).toEqual(['Enter the 6-digit code.']);
   expect(dock.dialog.open).toBe(true);
 });
@@ -340,11 +325,11 @@ test('a code that is not six digits is refused in the popup without a request', 
 test('a wrong code can be tried again', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [
+  api.replies['/api/auth/verify-code'] = [
     json({ error: 'Verification code did not match' }, 400),
     json({ latest: null }),
   ];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('111111');
   expect(dock.alerts()).toEqual([WRONG_CODE]);
   expect(dock.dialog.open).toBe(true);
@@ -356,7 +341,7 @@ test('a wrong code can be tried again', async () => {
 test('a code that is no longer valid can only be replaced, and the new code verifies', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [
+  api.replies['/api/auth/verify-code'] = [
     json({ error: 'gone' }, 410),
     json({ latest: null }),
   ];
@@ -368,17 +353,19 @@ test('a code that is no longer valid can only be replaced, and the new code veri
       ?.hasAttribute('disabled'),
   ).toBe(true);
 
-  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-2' })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/auth/request-code'] = [
+    json({ challengeId: 'challenge-2' }),
+  ];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.tick(60_000);
   await dock.click('Send a new code');
-  expect(calls.at(-1)).toEqual({
+  expect(calls().at(-1)).toEqual({
     path: '/api/auth/request-code',
     body: { email: 'ada@example.com' },
   });
   expect(dock.alerts()).toEqual([]);
   await dock.enterCode('654321');
-  expect(calls.at(-2)?.body).toEqual({
+  expect(calls().at(-2)?.body).toEqual({
     email: 'ada@example.com',
     challengeId: 'challenge-2',
     code: '654321',
@@ -389,7 +376,7 @@ test('a code that is no longer valid can only be replaced, and the new code veri
 test('a verification the Worker cannot complete keeps the popup and the local work', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ error: 'private' }, 500)];
+  api.replies['/api/auth/verify-code'] = [json({ error: 'private' }, 500)];
   await dock.enterCode('123456');
   expect(dock.alerts()).toEqual([
     "We couldn't check the code right now. Please try again.",
@@ -401,9 +388,9 @@ test('a verification the Worker cannot complete keeps the popup and the local wo
 test('cancelling the popup discards the challenge on the Worker and stays local', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  api.replies['/api/auth/cancel-code'] = [json({ ok: true })];
   await dock.click('Cancel');
-  expect(calls.at(-1)).toEqual({
+  expect(calls().at(-1)).toEqual({
     path: '/api/auth/cancel-code',
     body: { email: 'ada@example.com', challengeId: 'challenge-1' },
   });
@@ -415,28 +402,28 @@ test('cancelling the popup discards the challenge on the Worker and stays local'
 test('dismissing the popup with Escape cancels the challenge too', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  api.replies['/api/auth/cancel-code'] = [json({ ok: true })];
   await dock.view.act(async () => {
     dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(calls.at(-1)?.path).toBe('/api/auth/cancel-code');
+  expect(calls().at(-1)?.path).toBe('/api/auth/cancel-code');
   expect(dock.dialog.open).toBe(false);
 });
 
 test('a first version that fails to upload shows Unsaved changes with a Retry that saves it', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ error: 'private' }, 500)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 500)];
   await dock.enterCode('123456');
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Unsaved changes');
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toContain('Lovelace');
 
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 200)];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 200)];
   await dock.click('Retry');
-  expect(calls.at(-1)?.body?.saveId).toBe(calls.at(-2)?.body?.saveId);
+  expect(calls().at(-1)?.body?.saveId).toBe(calls().at(-2)?.body?.saveId);
   expect(dock.status()).toBe('Saved');
   expect(dock.button('Retry')).toBeUndefined();
 });
@@ -444,8 +431,8 @@ test('a first version that fails to upload shows Unsaved changes with a Retry th
 test('a full Resume timeline asks the owner to delete older versions and keeps the local edits', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ error: 'private' }, 409)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 409)];
   await dock.enterCode('123456');
   expect(dock.status()).toBe('Unsaved changes');
   expect(dock.view.$('[data-save-full]')?.textContent).toBe(
@@ -453,7 +440,7 @@ test('a full Resume timeline asks the owner to delete older versions and keeps t
   );
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toContain('Lovelace');
 
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.click('Retry');
   expect(dock.status()).toBe('Saved');
   expect(dock.view.$('[data-save-full]')).toBeNull();
@@ -463,7 +450,7 @@ const SAVED_RESUME = { summary: { summary: 'x'.repeat(60) } };
 
 async function verifyIntoHistory(dock: ReturnType<typeof mount>) {
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: VERSION })];
+  api.replies['/api/auth/verify-code'] = [json({ latest: VERSION })];
   await dock.enterCode('123456');
 }
 
@@ -472,7 +459,7 @@ test('an email that already owns a Resume timeline asks before either copy chang
   const dock = mount();
   await verifyIntoHistory(dock);
 
-  expect(calls.map(({ path }) => path)).toEqual([
+  expect(calls().map(({ path }) => path)).toEqual([
     '/api/auth/request-code',
     '/api/auth/verify-code',
   ]);
@@ -496,9 +483,9 @@ test('an email that already owns a Resume timeline asks before either copy chang
 test('keeping the local Resume closes the prompt with nothing uploaded or replaced', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
-  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Keep working here');
-  expect(calls.map(({ path }) => path)).toEqual([
+  expect(calls().map(({ path }) => path)).toEqual([
     '/api/auth/request-code',
     '/api/auth/verify-code',
     '/api/auth/sign-out',
@@ -513,7 +500,7 @@ test('saving the local Resume into existing history makes it the new Latest on t
   const dock = mount();
   await verifyIntoHistory(dock);
   const next = { ...VERSION, id: 'version-2', description: 'Added Skills' };
-  replies['/api/timeline/versions'] = [
+  api.replies['/api/timeline/versions'] = [
     json({ error: 'private' }, 500),
     json({ latest: next }, 201),
   ];
@@ -525,7 +512,7 @@ test('saving the local Resume into existing history makes it the new Latest on t
   expect(dock.status()).toBe('Not saved');
 
   await dock.click('Save this resume as my latest version');
-  const saves = calls.filter(({ path }) => path === '/api/timeline/versions');
+  const saves = calls().filter(({ path }) => path === '/api/timeline/versions');
   expect(saves[0].body).toEqual({
     saveId: expect.any(String),
     baseVersionId: 'version-1',
@@ -541,11 +528,11 @@ test('a saved Resume that changed while choosing is shown again before anything 
   const dock = mount();
   await verifyIntoHistory(dock);
   const newer = { ...VERSION, id: 'version-9', description: 'Updated Summary' };
-  replies['/api/timeline/versions'] = [
+  api.replies['/api/timeline/versions'] = [
     json({ error: 'stale', latest: newer }, 412),
     json({ latest: { ...newer, id: 'version-10' } }, 201),
   ];
-  replies['/api/timeline'] = [json({ versions: [VERSION, newer] })];
+  api.replies['/api/timeline'] = [json({ versions: [VERSION, newer] })];
   await dock.click('Save this resume as my latest version');
   expect(dock.dialog.open).toBe(true);
   expect(dock.dialog.textContent).toContain('Updated Summary');
@@ -554,7 +541,7 @@ test('a saved Resume that changed while choosing is shown again before anything 
   ]);
 
   await dock.click('Save this resume as my latest version');
-  expect(calls.at(-1)?.body).toMatchObject({ baseVersionId: 'version-9' });
+  expect(calls().at(-1)?.body).toMatchObject({ baseVersionId: 'version-9' });
   expect(dock.status()).toBe('Saved');
 });
 
@@ -567,16 +554,16 @@ test('switching to the saved Latest replaces the local Resume only after confirm
   const dock = mount();
   await verifyIntoHistory(dock);
   await dock.click('Use my saved resume');
-  expect(calls).toHaveLength(2);
+  expect(calls()).toHaveLength(2);
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(dock.dialog.textContent).toContain('will be lost');
 
   await dock.click('Back');
   expect(dock.button('Keep working here')).toBeDefined();
-  expect(calls).toHaveLength(2);
+  expect(calls()).toHaveLength(2);
 
   await dock.click('Use my saved resume');
-  replies['/api/timeline/versions/version-1'] = [
+  api.replies['/api/timeline/versions/version-1'] = [
     json({ error: 'private' }, 500),
     json({ version: VERSION, resume: SAVED_RESUME }),
   ];
@@ -588,7 +575,7 @@ test('switching to the saved Latest replaces the local Resume only after confirm
   expect(dock.navigations).toEqual([]);
 
   await dock.click('Replace the resume in this tab');
-  expect(calls.at(-1)).toEqual({
+  expect(calls().at(-1)).toEqual({
     path: '/api/timeline/versions/version-1',
     body: undefined,
   });
@@ -600,21 +587,21 @@ test('switching to the saved Latest replaces the local Resume only after confirm
   });
   expect(dock.dialog.open).toBe(false);
   expect(dock.navigations).toEqual(['/timeline']);
-  expect(calls.filter(({ path }) => path === '/api/timeline/versions')).toEqual(
-    [],
-  );
+  expect(
+    calls().filter(({ path }) => path === '/api/timeline/versions'),
+  ).toEqual([]);
 });
 
 test('dismissing the conflict prompt with Escape keeps the local Resume and ends the session', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
-  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.view.act(async () => {
     dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(calls.at(-1)?.path).toBe('/api/auth/sign-out');
-  expect(calls).toHaveLength(3);
+  expect(calls().at(-1)?.path).toBe('/api/auth/sign-out');
+  expect(calls()).toHaveLength(3);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
 });
@@ -623,8 +610,8 @@ test('a signed-in owner reaches the Resume timeline from the dock', async () => 
   const dock = mount();
   expect(dock.view.$('a[href="/timeline"]')).toBeNull();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
   expect(dock.view.$('a[href="/timeline"]')?.textContent).toBe(
     'Resume timeline',
@@ -634,8 +621,8 @@ test('a signed-in owner reaches the Resume timeline from the dock', async () => 
 test('a signed-in tab reads its status from session storage on the next page', async () => {
   const first = mount();
   await openPopup(first);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await first.enterCode('123456');
 
   const next = mount();
@@ -661,9 +648,9 @@ function signedInDock(saved: User, current: User = saved) {
 test('Sign out on a saved tab revokes the session, clears the browser tab and returns home', async () => {
   const dock = signedInDock(summaryUser);
   expect(dock.status()).toBe('Saved');
-  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Sign out');
-  expect(calls).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
+  expect(calls()).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
   expect(storedKeys()).toEqual([]);
   expect(dock.navigations).toEqual(['/']);
   expect(dock.status()).toBe('Not saved');
@@ -686,19 +673,19 @@ test('Sign out with unsaved changes offers Retry save, discarding them, or Cance
     'Cancel',
   ])
     expect(dock.button(choice)).toBeDefined();
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
 
   await dock.click('Cancel');
   expect(prompt()).toBeNull();
   expect(storedKeys()).toEqual([STORAGE_KEY, SYNC_KEY]);
-  expect(calls).toEqual([]);
+  expect(calls()).toEqual([]);
 
   await dock.click('Sign out');
-  replies['/api/timeline/versions'] = [
+  api.replies['/api/timeline/versions'] = [
     json({ latest: { ...VERSION, id: 'version-2' } }, 201),
   ];
   await dock.click('Retry save');
-  expect(calls.map(({ path }) => path)).toEqual(['/api/timeline/versions']);
+  expect(calls().map(({ path }) => path)).toEqual(['/api/timeline/versions']);
   expect(dock.status()).toBe('Saved');
   expect(prompt()?.textContent).toContain('Your changes are saved.');
   expect(dock.button('Sign out and discard unsaved changes')).toBeUndefined();
@@ -708,9 +695,9 @@ test('Sign out with unsaved changes offers Retry save, discarding them, or Cance
 test('Sign out and discard unsaved changes signs out without saving them', async () => {
   const dock = signedInDock(summaryUser, EDITED);
   await dock.click('Sign out');
-  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  api.replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Sign out and discard unsaved changes');
-  expect(calls).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
+  expect(calls()).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
   expect(storedKeys()).toEqual([]);
   expect(dock.navigations).toEqual(['/']);
 });
@@ -750,7 +737,7 @@ test('the Turnstile widget renders inline in the drawer only once a code is aske
   const slot = dock.view.$('form[data-save-email] [data-email-check]');
   expect(slot?.childElementCount).toBe(0);
 
-  replies['/api/auth/request-code'] = [
+  api.replies['/api/auth/request-code'] = [
     challengeReply,
     json({ challengeId: 'challenge-1' }),
   ];
@@ -758,11 +745,11 @@ test('the Turnstile widget renders inline in the drawer only once a code is aske
   expect(turnstile.renders).toEqual([
     { parent: slot, sitekey: 'public', action: 'email-code' },
   ]);
-  expect(sentHeaders.map((headers) => headers.get('X-SCC-Turnstile'))).toEqual([
+  expect(api.headers.map((headers) => headers.get('X-SCC-Turnstile'))).toEqual([
     null,
     'proof-1',
   ]);
-  expect(calls.map(({ body }) => body)).toEqual([
+  expect(calls().map(({ body }) => body)).toEqual([
     { email: 'ada@example.com' },
     { email: 'ada@example.com' },
   ]);
@@ -774,18 +761,18 @@ test('a Turnstile check that fails keeps the drawer, the local Resume and safe c
   const turnstile = withTurnstile('error');
   const dock = mount();
   const stored = window.sessionStorage.getItem(STORAGE_KEY);
-  replies['/api/auth/request-code'] = [challengeReply];
+  api.replies['/api/auth/request-code'] = [challengeReply];
   await dock.click('Save my progress');
   await dock.sendEmail();
   expect(dock.alerts()).toEqual([CHECK_FAILED]);
-  expect(calls).toHaveLength(1);
+  expect(calls()).toHaveLength(1);
   expect(turnstile.live()).toBe(0);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(dock.view.$('form[data-save-email]')).not.toBeNull();
 
-  replies['/api/auth/request-code'] = [challengeReply];
+  api.replies['/api/auth/request-code'] = [challengeReply];
   await dock.sendEmail();
   expect(turnstile.renders).toHaveLength(2);
 });
@@ -796,12 +783,12 @@ test.each([
 ])('when %s the drawer says the check could not load', async (_name, reply) => {
   withTurnstile();
   const dock = mount();
-  replies['/api/auth/request-code'] = [challengeReply, reply];
+  api.replies['/api/auth/request-code'] = [challengeReply, reply];
   await dock.click('Save my progress');
   await dock.sendEmail();
   expect(dock.alerts()).toEqual([CHECK_FAILED]);
   expect(dock.text()).not.toContain('private worker detail');
-  expect(calls).toHaveLength(2);
+  expect(calls()).toHaveLength(2);
   expect(dock.dialog.open).toBe(false);
 });
 
@@ -813,14 +800,16 @@ test('Send a new code counts down the 60-second cooldown before it can be used',
   await dock.tick(18_000);
   expect(dock.button('Resend in 42s')?.disabled).toBe(true);
   await dock.click('Resend in 42s');
-  expect(calls).toHaveLength(1);
+  expect(calls()).toHaveLength(1);
   await dock.tick(41_000);
   expect(dock.button('Resend in 1s')?.disabled).toBe(true);
   await dock.tick(1000);
   expect(dock.button('Send a new code')?.disabled).toBe(false);
   expect(clock.running()).toBe(0);
 
-  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-2' })];
+  api.replies['/api/auth/request-code'] = [
+    json({ challengeId: 'challenge-2' }),
+  ];
   await dock.click('Send a new code');
   expect(dock.button('Resend in 60s')?.disabled).toBe(true);
 });
@@ -829,7 +818,7 @@ test('a resend the Worker is still cooling down shows its Retry-After as the cou
   const dock = mount();
   await openPopup(dock);
   await dock.tick(60_000);
-  replies['/api/auth/request-code'] = [refusal(429, 'cooldown', '42')];
+  api.replies['/api/auth/request-code'] = [refusal(429, 'cooldown', '42')];
   await dock.click('Send a new code');
   expect(dock.alerts()).toEqual([]);
   expect(dock.button('Resend in 42s')?.disabled).toBe(true);
@@ -842,7 +831,7 @@ test('the countdown stops with the popup', async () => {
   const dock = mount();
   await openPopup(dock);
   expect(clock.running()).toBe(1);
-  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  api.replies['/api/auth/cancel-code'] = [json({ ok: true })];
   await dock.click('Cancel');
   expect(clock.running()).toBe(0);
 });
@@ -852,7 +841,7 @@ test('a resend renders its Turnstile widget inside the popup', async () => {
   const dock = mount();
   await openPopup(dock);
   await dock.tick(60_000);
-  replies['/api/auth/request-code'] = [
+  api.replies['/api/auth/request-code'] = [
     challengeReply,
     json({ challengeId: 'challenge-2' }),
   ];
@@ -864,7 +853,7 @@ test('a resend renders its Turnstile widget inside the popup', async () => {
       action: 'email-code',
     },
   ]);
-  expect(sentHeaders.at(-1)?.get('X-SCC-Turnstile')).toBe('proof-1');
+  expect(api.headers.at(-1)?.get('X-SCC-Turnstile')).toBe('proof-1');
   expect(dock.alerts()).toEqual([]);
 });
 
@@ -873,15 +862,15 @@ test('a resend whose Turnstile check fails says so and keeps the popup and its c
   const dock = mount();
   await openPopup(dock);
   await dock.tick(60_000);
-  replies['/api/auth/request-code'] = [challengeReply];
+  api.replies['/api/auth/request-code'] = [challengeReply];
   await dock.click('Send a new code');
   expect(dock.alerts()).toEqual([CHECK_FAILED]);
   expect(dock.dialog.open).toBe(true);
 
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/auth/verify-code'] = [json({ latest: null })];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
-  expect(calls.at(-2)?.body).toMatchObject({ challengeId: 'challenge-1' });
+  expect(calls().at(-2)?.body).toMatchObject({ challengeId: 'challenge-1' });
 });
 
 test.each([
@@ -895,7 +884,7 @@ test.each([
   'a rate-limited code request shows safe copy in the drawer',
   async (reply, message) => {
     const dock = mount();
-    replies['/api/auth/request-code'] = [reply];
+    api.replies['/api/auth/request-code'] = [reply];
     await dock.click('Save my progress');
     await dock.sendEmail();
     expect(dock.alerts()).toEqual([message]);
@@ -914,7 +903,7 @@ test.each([
     const dock = mount();
     await openPopup(dock);
     await dock.tick(60_000);
-    replies['/api/auth/request-code'] = [reply];
+    api.replies['/api/auth/request-code'] = [reply];
     await dock.click('Send a new code');
     expect(dock.alerts()).toEqual([message]);
     expect(dock.button('Send a new code')?.disabled).toBe(false);
@@ -923,21 +912,21 @@ test.each([
 
 test('a suppressed Sign-in email is asked for a different address in the drawer, and nothing is uploaded', async () => {
   const dock = mount();
-  replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
+  api.replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
   await dock.click('Save my progress');
   await dock.sendEmail();
   expect(dock.alerts()).toEqual([SUPPRESSED]);
   expect(dock.text()).not.toContain('private worker detail');
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
-  expect(calls.map((call) => call.path)).toEqual(['/api/auth/request-code']);
+  expect(calls().map((call) => call.path)).toEqual(['/api/auth/request-code']);
 });
 
 test('a Sign-in email suppressed while its code popup is open says so on resend, with no countdown', async () => {
   const dock = mount();
   await openPopup(dock);
   await dock.tick(60_000);
-  replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
+  api.replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
   await dock.click('Send a new code');
   expect(dock.alerts()).toEqual([SUPPRESSED]);
   expect(dock.button('Send a new code')?.disabled).toBe(false);
@@ -946,11 +935,11 @@ test('a Sign-in email suppressed while its code popup is open says so on resend,
 test('too many code submissions from one network read as busy, and the code can be tried later', async () => {
   const dock = mount();
   await openPopup(dock);
-  replies['/api/auth/verify-code'] = [
+  api.replies['/api/auth/verify-code'] = [
     refusal(429, 'busy', '600'),
     json({ latest: null }),
   ];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  api.replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
   await dock.enterCode('123456');
   expect(dock.alerts()).toEqual([BUSY]);
   expect(dock.dialog.open).toBe(true);

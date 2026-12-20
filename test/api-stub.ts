@@ -3,7 +3,7 @@ export type ApiCall = {
   path: string;
   body: Record<string, unknown> | undefined;
 };
-type Reply = () => Response | Promise<Response>;
+export type Reply = () => Response | Promise<Response>;
 
 export const jsonReply =
   (body: unknown, status = 200): Reply =>
@@ -13,9 +13,11 @@ export const jsonReply =
 export function stubApi() {
   const original = globalThis.fetch;
   let calls: ApiCall[] = [];
+  let headers: Headers[] = [];
   const replies: Record<string, Reply[]> = {};
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
+    headers = [...headers, new Headers(init?.headers)];
     calls = [
       ...calls,
       {
@@ -32,6 +34,9 @@ export function stubApi() {
     replies,
     get calls() {
       return calls;
+    },
+    get headers() {
+      return headers;
     },
     paths: () => calls.map(({ path }) => path),
     restore() {
