@@ -4,8 +4,31 @@ import {
   type Visitor,
   reserveBudget,
 } from './lib/budget.ts';
+import { createEmailBudget, type EmailSender } from './lib/email-budget.ts';
 
 export class RequestBudget extends DurableObject {
+  private email = createEmailBudget(this.ctx.storage.kv, () => Date.now());
+
+  admitSend(sender: EmailSender) {
+    return this.ctx.storage.transactionSync(() => this.email.admitSend(sender));
+  }
+
+  reserveDailySend(address: string, dailyLimit: number) {
+    return this.ctx.storage.transactionSync(() =>
+      this.email.reserveDailySend(address, dailyLimit),
+    );
+  }
+
+  refundSend(address: string, day?: number) {
+    this.ctx.storage.transactionSync(() => this.email.refundSend(address, day));
+  }
+
+  admitVerifyAttempt(network: string) {
+    return this.ctx.storage.transactionSync(() =>
+      this.email.admitVerifyAttempt(network),
+    );
+  }
+
   reserve(policy: BudgetPolicy, route: string, visitor: Visitor) {
     const storage = this.ctx.storage;
     return storage.transactionSync(() =>

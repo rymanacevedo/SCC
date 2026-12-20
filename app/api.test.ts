@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import {
   sanitizeErrorTelemetry,
   sanitizeUserIssueReport,
@@ -19,10 +19,12 @@ import {
   readVersion,
   reportError,
   reportIssue,
+  requestCode,
 } from './api.ts';
 
 const original = globalThis.fetch;
 afterEach(() => {
+  mock.restore();
   globalThis.fetch = original;
 });
 function mockFetch(
@@ -304,5 +306,49 @@ test('timeline reads are GET requests without a body, and a background read says
     ok: false,
     error: 'server',
     status: 401,
+  });
+});
+
+test('a Verification code request whose Turnstile script cannot load keeps the challenge as its answer', async () => {
+  let requests = 0;
+  mockFetch(async () => {
+    requests += 1;
+    return Response.json(
+      { error: 'Verification required.' },
+      { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+    );
+  });
+  const scripts = () =>
+    document.head.querySelectorAll<HTMLScriptElement>(
+      'script[src^="https://challenges.cloudflare.com/turnstile/"]',
+    );
+  expect(scripts()).toHaveLength(0);
+  spyOn(console, 'error').mockImplementation(() => {});
+  const slot = document.createElement('div');
+  const result = requestCode(
+    { email: 'ada@example.com' },
+    undefined,
+    () => slot,
+  );
+  // happy-dom refuses to load script files, as a blocked network would.
+  expect(await result).toEqual({ ok: false, error: 'server', status: 401 });
+  expect(requests).toBe(1);
+  expect(scripts()).toHaveLength(0);
+  expect(slot.childElementCount).toBe(0);
+});
+
+test('a refusal carries the code and Retry-After the Worker named', async () => {
+  mockFetch(async () =>
+    Response.json(
+      { error: 'Wait before sending a new code', code: 'cooldown' },
+      { status: 429, headers: { 'Retry-After': '42' } },
+    ),
+  );
+  expect(await requestCode({ email: 'ada@example.com' })).toEqual({
+    ok: false,
+    error: 'rate-limited',
+    status: 429,
+    retryAfter: '42',
+    code: 'cooldown',
   });
 });

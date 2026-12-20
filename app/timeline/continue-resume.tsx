@@ -96,6 +96,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
           />
         </div>
         {emailError ? <Alert tone="error">{emailError}</Alert> : null}
+        {signIn.check()}
         <Button
           type="submit"
           variant="dark"

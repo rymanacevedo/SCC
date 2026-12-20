@@ -67,6 +67,7 @@ const OPTIONAL_WORKER_KEYS = [
   'RESEND_API_KEY',
   'EMAIL_FROM',
   'TIMELINE_RETENTION_DAYS',
+  'EMAIL_DAILY_LIMIT',
 ];
 
 test('the Worker environment schema declares the required and optional keys', () => {
@@ -320,6 +321,11 @@ const SCHEMA_CASES: SchemaCase[] = [
   changed('a retention in whole days', { TIMELINE_RETENTION_DAYS: '90' }, true),
   changed('a zero retention', { TIMELINE_RETENTION_DAYS: '0' }, false, {
     key: 'TIMELINE_RETENTION_DAYS',
+    reason: MATCH,
+  }),
+  changed('a daily email limit', { EMAIL_DAILY_LIMIT: '250' }, true),
+  changed('a zero daily email limit', { EMAIL_DAILY_LIMIT: '0' }, false, {
+    key: 'EMAIL_DAILY_LIMIT',
     reason: MATCH,
   }),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {

@@ -94,3 +94,77 @@ export function modal(dialog: HTMLDialogElement) {
   dialog.close = () => dialog.removeAttribute('open');
   return dialog;
 }
+
+type WidgetOptions = {
+  sitekey: string;
+  action: string;
+  callback: (token: string) => void;
+  'error-callback': () => void;
+};
+
+// Stands in for the Turnstile script's `window.turnstile`. Each render records
+// where the widget went and answers with `outcome`: a token, or a failed check.
+export function stubTurnstile(outcome: 'proof' | 'error' = 'proof') {
+  const browser = window as Window & { turnstile?: unknown };
+  let renders: { parent: Element | null; sitekey: string; action: string }[] =
+    [];
+  let live = 0;
+  browser.turnstile = {
+    render(element: HTMLElement, options: WidgetOptions) {
+      renders = [
+        ...renders,
+        {
+          parent: element.parentElement,
+          sitekey: options.sitekey,
+          action: options.action,
+        },
+      ];
+      live += 1;
+      if (outcome === 'error') options['error-callback']();
+      else options.callback(`${outcome}-${renders.length}`);
+      return `widget-${renders.length}`;
+    },
+    remove() {
+      live -= 1;
+    },
+  };
+  return {
+    get renders() {
+      return renders;
+    },
+    live: () => live,
+    restore() {
+      delete browser.turnstile;
+    },
+  };
+}
+
+// A clock a Component test moves by hand, firing the intervals it passes.
+export function manualClock(start = Date.UTC(2026, 11, 20, 12)) {
+  let now = start;
+  let timers: { every: number; next: number; run: () => void }[] = [];
+  return {
+    now: () => now,
+    every(ms: number, run: () => void) {
+      const timer = { every: ms, next: now + ms, run };
+      timers = [...timers, timer];
+      return () => {
+        timers = timers.filter((candidate) => candidate !== timer);
+      };
+    },
+    running: () => timers.length,
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const due = timers
+          .filter((timer) => timer.next <= end)
+          .sort((a, b) => a.next - b.next)[0];
+        if (!due) break;
+        now = due.next;
+        due.next += due.every;
+        due.run();
+      }
+      now = end;
+    },
+  };
+}

@@ -1,16 +1,26 @@
 import { AUTH_PATHS } from '../shared/routes.ts';
 import {
+  AUTH_REFUSALS,
   type SaveVersionRequest,
   timelineIdSchema,
 } from '../shared/schemas/timeline.ts';
+import { EMAIL_CODE_ACTION } from '../shared/visitor.ts';
+import { isClientAbort } from './lib/abort.ts';
+import {
+  EMAIL_BUDGET_POOL,
+  type EmailBudgetNamespace,
+} from './lib/email-budget.ts';
 import { validateTimelineEnvironment } from './lib/environment.ts';
 import { emailHash } from './lib/hash.ts';
 import { lazy } from './lib/lazy.ts';
+import { describeErrorForLog } from './lib/log.ts';
+import { networkHash } from './lib/network.ts';
 import { apiError } from './lib/response.ts';
 import type {
   ResumeTimelineNamespace,
   SessionCredentials,
 } from './lib/resume-timeline.ts';
+import { challenge, verifyVisitor } from './lib/turnstile.ts';
 import { sendVerificationCode } from './services/resend.ts';
 
 export const SESSION_COOKIE = '__Host-scc-session';
@@ -24,6 +34,43 @@ const ok = (body: unknown, init?: ResponseInit) =>
     headers: { ...NO_STORE, ...init?.headers },
   });
 
+// A refusal the app tells apart by `code`; its `error` text is never shown.
+const refuse = (
+  status: number,
+  code: (typeof AUTH_REFUSALS)[keyof typeof AUTH_REFUSALS],
+  error: string,
+  retryAfter?: number,
+) =>
+  Response.json(
+    { error, code },
+    {
+      status,
+      headers: {
+        ...NO_STORE,
+        ...(retryAfter === undefined
+          ? {}
+          : { 'Retry-After': String(retryAfter) }),
+      },
+    },
+  );
+
+const REFUSALS = {
+  cooldown: [AUTH_REFUSALS.cooldown, 'Wait before sending a new code'],
+  address: [AUTH_REFUSALS.addressLimit, 'Too many codes sent to this email'],
+  network: [AUTH_REFUSALS.busy, 'Verification is temporarily busy'],
+  global: [AUTH_REFUSALS.busy, 'Verification is temporarily busy'],
+} as const;
+
+function limited(
+  route: string,
+  { scope, retryAfter }: { scope: keyof typeof REFUSALS; retryAfter: number },
+) {
+  // oxlint-disable-next-line no-console
+  console.log({ category: 'budget_rejected', route, scope, retryAfter });
+  const [code, error] = REFUSALS[scope];
+  return refuse(429, code, error, retryAfter);
+}
+
 export function createPersonalHistory(env: object) {
   const config = lazy(() => validateTimelineEnvironment(env));
   function owners() {
@@ -31,6 +78,35 @@ export function createPersonalHistory(env: object) {
       .RESUME_TIMELINE;
     if (!namespace) throw new Error('Missing Resume timeline binding');
     return namespace;
+  }
+  // Fails closed: without the binding nothing is sent or verified.
+  function emailBudget() {
+    const namespace: EmailBudgetNamespace | undefined = (env as Partial<Env>)
+      .REQUEST_BUDGET;
+    if (!namespace) throw new Error('Missing request budget binding');
+    return namespace.getByName(EMAIL_BUDGET_POOL);
+  }
+  // A fresh Managed Turnstile token for every code. An outage refuses the
+  // request rather than letting unchecked email through.
+  async function emailCheck(request: Request) {
+    try {
+      return (await verifyVisitor(env, request, EMAIL_CODE_ACTION))
+        ? undefined
+        : challenge(env);
+    } catch (error) {
+      if (isClientAbort(request, error)) throw error;
+      // oxlint-disable-next-line no-console
+      console.error({
+        route: AUTH_PATHS.requestCode,
+        category: 'turnstile_unavailable',
+        ...describeErrorForLog(error),
+      });
+      return refuse(
+        503,
+        AUTH_REFUSALS.checkUnavailable,
+        'Verification check unavailable',
+      );
+    }
   }
   async function ownerFor(email: string) {
     const ownerKey = await emailHash(
@@ -59,7 +135,26 @@ export function createPersonalHistory(env: object) {
 
   return {
     async requestCode({ email }: { email: string }, request: Request) {
-      const { resendApiKey, emailFrom } = config();
+      const { resendApiKey, emailFrom, emailHashPepper, emailDailyLimit } =
+        config();
+      const unchecked = await emailCheck(request);
+      if (unchecked) return unchecked;
+
+      const budget = emailBudget();
+      const address = await emailHash(emailHashPepper, 'rate', email);
+      const admission = await budget.admitSend({
+        network: await networkHash(request),
+        address,
+      });
+      if (!admission.allowed) return limited(AUTH_PATHS.requestCode, admission);
+
+      const reservation = await budget.reserveDailySend(
+        address,
+        emailDailyLimit,
+      );
+      if (!reservation.allowed)
+        return limited(AUTH_PATHS.requestCode, reservation);
+
       const { owner } = await ownerFor(email);
       const { challengeId, code } = await owner.requestCode();
       const sent = await sendVerificationCode({
@@ -72,6 +167,8 @@ export function createPersonalHistory(env: object) {
       });
       if (sent.ok) return ok({ challengeId });
       await owner.discardChallenge(challengeId);
+      // The email never went out: only the network keeps its count.
+      await budget.refundSend(address, reservation.day);
       // oxlint-disable-next-line no-console
       console.error({
         route: AUTH_PATHS.requestCode,
@@ -90,15 +187,22 @@ export function createPersonalHistory(env: object) {
       );
     },
 
-    async verifyCode({
-      email,
-      challengeId,
-      code,
-    }: {
-      email: string;
-      challengeId: string;
-      code: string;
-    }) {
+    async verifyCode(
+      {
+        email,
+        challengeId,
+        code,
+      }: {
+        email: string;
+        challengeId: string;
+        code: string;
+      },
+      request: Request,
+    ) {
+      const admission = await emailBudget().admitVerifyAttempt(
+        await networkHash(request),
+      );
+      if (!admission.allowed) return limited(AUTH_PATHS.verifyCode, admission);
       const { ownerKey, owner } = await ownerFor(email);
       const outcome = await owner.verifyCode(email, challengeId, code);
       if (outcome.status === 'wrong')

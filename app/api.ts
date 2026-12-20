@@ -27,7 +27,7 @@ import {
   verifyCodeResponseSchema,
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
-import { fetchSuggestions } from './visitor.ts';
+import { emailCodeFetch, fetchSuggestions } from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
   400: 'validation',
@@ -48,11 +48,16 @@ async function call<T>(
     const response = await send(path, { ...init, signal });
     if (!response.ok) {
       const retryAfter = response.headers.get('Retry-After');
+      const code = await response.json().then(
+        (body: { code?: unknown } | null) => body?.code,
+        () => undefined,
+      );
       return {
         ok: false,
         error: failureCodeByStatus[response.status] ?? 'server',
         status: response.status,
         ...(retryAfter === null ? {} : { retryAfter }),
+        ...(typeof code === 'string' ? { code } : {}),
       };
     }
     let output: unknown;
@@ -105,8 +110,19 @@ export const reportIssue = (
   input: SanitizedUserIssueReport,
   signal?: AbortSignal,
 ) => post('/api/report-issue', input, reportAcknowledgementSchema, signal);
-export const requestCode = (input: { email: string }, signal?: AbortSignal) =>
-  post(AUTH_PATHS.requestCode, input, requestCodeResponseSchema, signal);
+// `slot` is where the inline Turnstile widget renders if the Worker asks.
+export const requestCode = (
+  input: { email: string },
+  signal?: AbortSignal,
+  slot: () => HTMLElement | undefined = () => undefined,
+) =>
+  post(
+    AUTH_PATHS.requestCode,
+    input,
+    requestCodeResponseSchema,
+    signal,
+    emailCodeFetch(slot),
+  );
 export const verifyCode = (
   input: { email: string; challengeId: string; code: string },
   signal?: AbortSignal,

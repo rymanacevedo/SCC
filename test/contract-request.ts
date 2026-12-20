@@ -1,4 +1,8 @@
 import {
+  createEmailBudget,
+  type EmailBudgetNamespace,
+} from '../worker/lib/email-budget.ts';
+import {
   claimEntry,
   confirmOpenEntry,
   type DedupEntry,
@@ -33,8 +37,55 @@ export function contractRequest(
 }
 
 export const unlimitedBudget = {
-  getByName: () => ({ reserve: async () => ({ allowed: true }) }),
+  getByName: () => ({
+    reserve: async () => ({ allowed: true }),
+    admitSend: async () => ({ allowed: true }) as const,
+    reserveDailySend: async () => ({ allowed: true, day: 0 }) as const,
+    refundSend: async () => {},
+    admitVerifyAttempt: async () => ({ allowed: true }) as const,
+  }),
 };
+
+// The email counters of RequestBudget, one in-memory store per pool name.
+export function createMemoryEmailBudget(
+  clock: () => number = () => Date.now(),
+): EmailBudgetNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  return {
+    getByName: (name) => {
+      let entries = stores.get(name);
+      if (!entries) {
+        entries = new Map<string, unknown>();
+        stores.set(name, entries);
+      }
+      const store = entries;
+      const budget = createEmailBudget(
+        {
+          get: (key) => structuredClone(store.get(key)),
+          put: (key, value) => {
+            store.set(key, structuredClone(value));
+          },
+          delete: (key) => store.delete(key),
+          list: () => [...store],
+        },
+        clock,
+      );
+      return {
+        admitSend: async (sender) => budget.admitSend(sender),
+        reserveDailySend: async (address, dailyLimit) =>
+          budget.reserveDailySend(address, dailyLimit),
+        refundSend: async (address, day) => budget.refundSend(address, day),
+        admitVerifyAttempt: async (network) =>
+          budget.admitVerifyAttempt(network),
+      };
+    },
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+  };
+}
 
 export function createMemoryErrorDedup(
   clock: () => number = () => Date.now(),

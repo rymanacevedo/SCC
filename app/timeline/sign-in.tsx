@@ -1,7 +1,10 @@
 import { type Handle, on, ref } from 'remix/component';
+import type { Result } from '../../shared/result.ts';
 import { submittedSections } from '../../shared/resumeDiff.ts';
 import {
+  AUTH_REFUSALS,
   normalizeVerificationCode,
+  RESEND_COOLDOWN_SECONDS,
   type ResumeVersion,
   VERIFICATION_CODE_LENGTH,
 } from '../../shared/schemas/timeline.ts';
@@ -23,6 +26,9 @@ import { syncStorage } from './sync-state.ts';
 export const EMAIL_INVALID =
   'Check that your email address is entered correctly.';
 const SEND_FAILED = "We couldn't send the code right now. Please try again.";
+const CHECK_FAILED = "Verification check couldn't load. Please try again.";
+const ADDRESS_LIMITED = 'Too many codes sent to this email. Try again later.';
+const BUSY = 'Verification is temporarily busy. Please try again later.';
 const CODE_INCOMPLETE = 'Enter the 6-digit code.';
 const CODE_WRONG = "That code didn't work. Check the code and try again.";
 const CODE_INVALID = 'This code is no longer valid. Send a new code.';
@@ -50,6 +56,50 @@ export type SignInResult =
   // The local Resume was replaced by the saved Latest.
   | { kind: 'switched' };
 
+// The clock behind the resend countdown; a Component test supplies its own.
+export interface SignInClock {
+  now(): number;
+  every(ms: number, run: () => void): () => void;
+}
+const systemClock: SignInClock = {
+  now: () => Date.now(),
+  every(ms, run) {
+    const timer = setInterval(run, ms);
+    return () => clearInterval(timer);
+  },
+};
+
+// Why a code was not sent: the copy to show and, during the resend cooldown,
+// the seconds left of it.
+interface SendFailure {
+  message: string;
+  cooldown?: number;
+}
+
+function sendFailure(result: Result<unknown> & { ok: false }): SendFailure {
+  if (result.status === 401 || result.code === AUTH_REFUSALS.checkUnavailable)
+    return { message: CHECK_FAILED };
+  if (result.status === 429 && result.code === AUTH_REFUSALS.cooldown) {
+    const seconds = Number(result.retryAfter);
+    const cooldown =
+      Number.isInteger(seconds) && seconds > 0
+        ? seconds
+        : RESEND_COOLDOWN_SECONDS;
+    return {
+      message: `Please wait ${cooldown} seconds before sending a new code.`,
+      cooldown,
+    };
+  }
+  if (result.status === 429)
+    return {
+      message:
+        result.code === AUTH_REFUSALS.addressLimit ? ADDRESS_LIMITED : BUSY,
+    };
+  return {
+    message: result.error === 'validation' ? EMAIL_INVALID : SEND_FAILED,
+  };
+}
+
 interface Challenge {
   id: string;
   email: string;
@@ -70,8 +120,16 @@ interface Conflict {
 export function createSignIn(
   handle: Handle<object>,
   settled: (result: SignInResult) => Promise<void> | void,
+  clock: () => SignInClock | undefined = () => undefined,
 ) {
   let dialog: HTMLDialogElement;
+  // Where the inline Turnstile widget renders: in the door that asked for the
+  // first code, in the popup for a resend.
+  let doorCheck: HTMLElement | undefined;
+  let popupCheck: HTMLElement | undefined;
+  let sending: AbortController | undefined;
+  let resendAt = 0;
+  let stopCountdown: (() => void) | undefined;
   let codeInput: HTMLInputElement | undefined;
   let pending = false;
   let error = '';
@@ -81,15 +139,44 @@ export function createSignIn(
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
 
-  async function send(email: string, local: LocalWork) {
-    const result = await requestCode({ email }, handle.signal);
-    if (handle.signal.aborted) return undefined;
-    if (!result.ok)
-      return result.error === 'validation' ? EMAIL_INVALID : SEND_FAILED;
+  const time = () => clock() ?? systemClock;
+  const resendWait = () =>
+    Math.max(0, Math.ceil((resendAt - time().now()) / 1000));
+
+  function endCountdown() {
+    stopCountdown?.();
+    stopCountdown = undefined;
+  }
+  handle.signal.addEventListener('abort', endCountdown);
+
+  // Send a new code stays disabled, counting down, for as long as the Worker
+  // would refuse another code for this Sign-in email.
+  function countDown(seconds: number) {
+    endCountdown();
+    resendAt = time().now() + seconds * 1000;
+    stopCountdown = time().every(1000, () => {
+      if (!resendWait()) endCountdown();
+      void render();
+    });
+  }
+
+  async function send(
+    email: string,
+    local: LocalWork,
+  ): Promise<SendFailure | undefined> {
+    const attempt = new AbortController();
+    sending = attempt;
+    const signal = AbortSignal.any([handle.signal, attempt.signal]);
+    const result = await requestCode({ email }, signal, () =>
+      dialog.open ? popupCheck : doorCheck,
+    );
+    if (signal.aborted) return undefined;
+    if (!result.ok) return sendFailure(result);
     challenge = { id: result.value.challengeId, email, local };
     error = '';
     codeSpent = false;
     if (codeInput) codeInput.value = '';
+    countDown(RESEND_COOLDOWN_SECONDS);
     return undefined;
   }
 
@@ -101,6 +188,9 @@ export function createSignIn(
   }
 
   async function close() {
+    sending?.abort();
+    endCountdown();
+    resendAt = 0;
     challenge = undefined;
     conflict = undefined;
     error = '';
@@ -128,11 +218,14 @@ export function createSignIn(
   }
 
   async function resend() {
-    if (pending || !challenge) return;
+    const current = challenge;
+    if (pending || !current || resendWait()) return;
     await begin();
-    const failure = await send(challenge.email, challenge.local);
-    if (handle.signal.aborted) return;
-    await fail(failure ?? '');
+    const failure = await send(current.email, current.local);
+    if (handle.signal.aborted || !challenge) return;
+    // The Worker's cooldown shows as the countdown, not as an error.
+    if (failure?.cooldown) countDown(failure.cooldown);
+    await fail(failure?.cooldown ? '' : (failure?.message ?? ''));
   }
 
   async function cancel(event?: Event) {
@@ -214,7 +307,9 @@ export function createSignIn(
           ? CODE_INVALID
           : verified.status === 400
             ? CODE_WRONG
-            : VERIFY_FAILED,
+            : verified.status === 429
+              ? BUSY
+              : VERIFY_FAILED,
       );
       return;
     }
@@ -312,8 +407,13 @@ export function createSignIn(
     );
   }
 
+  const check = (place: (node: HTMLElement) => void) => (
+    <div data-email-check mix={ref(place)} />
+  );
+
   function codeView(titleId: string) {
     const inputId = `${handle.id}-code`;
+    const wait = resendWait();
     return (
       <div className="space-y-4">
         <h2 id={titleId} className="text-xl font-semibold">
@@ -348,16 +448,19 @@ export function createSignIn(
             })}
           />
           {error ? <Alert tone="error">{error}</Alert> : null}
+          {check((node) => {
+            popupCheck = node;
+          })}
           <div className="flex flex-wrap justify-end gap-3">
             <Button variant="outline" mix={on('click', () => cancel())}>
               Cancel
             </Button>
             <Button
               variant="outline"
-              disabled={pending}
+              disabled={pending || wait > 0}
               mix={on('click', resend)}
             >
-              Send a new code
+              {wait > 0 ? `Resend in ${wait}s` : 'Send a new code'}
             </Button>
             <Button
               type="submit"
@@ -378,8 +481,14 @@ export function createSignIn(
     async request(email: string, local: LocalWork) {
       const failure = await send(email, local);
       if (challenge && !failure) dialog.showModal();
-      return failure;
+      return failure?.message;
     },
+    // The door's place for the inline Turnstile widget. Empty, and loading
+    // nothing, until the Worker asks for the check.
+    check: () =>
+      check((node) => {
+        doorCheck = node;
+      }),
     popup() {
       const titleId = `${handle.id}-sign-in-title`;
       return (
