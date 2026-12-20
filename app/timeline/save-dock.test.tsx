@@ -524,6 +524,18 @@ test('saving the local Resume into existing history makes it the new Latest on t
   expect(dock.navigations).toEqual([]);
 });
 
+test('saving the local Resume into a full Resume timeline says the timeline is full', async () => {
+  const dock = mount();
+  await verifyIntoHistory(dock);
+  api.replies['/api/timeline/versions'] = [json({ error: 'private' }, 409)];
+  await dock.click('Save this resume as my latest version');
+  expect(dock.dialog.open).toBe(true);
+  expect(dock.alerts()).toEqual([
+    'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.',
+  ]);
+  expect(dock.status()).toBe('Not saved');
+});
+
 test('a saved Resume that changed while choosing is shown again before anything is saved', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);

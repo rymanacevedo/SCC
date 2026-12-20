@@ -9,7 +9,12 @@ import { reloadPage } from './adopt.ts';
 import { cleanTabRefresh, UPDATED_NOTICE } from './clean-tab-refresh.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { SaveConflict } from './save-conflict.tsx';
-import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
+import {
+  createSignIn,
+  EMAIL_INVALID,
+  type SignInClock,
+  TIMELINE_FULL,
+} from './sign-in.tsx';
 import { SignOut } from './sign-out.tsx';
 import { type SyncStatus, syncRunner } from './sync-runner.ts';
 
@@ -21,8 +26,6 @@ const STATUS_LABELS: Record<SyncStatus, string> = {
   full: 'Unsaved changes',
   conflict: 'Unsaved changes',
 };
-const TIMELINE_FULL =
-  'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.';
 
 export interface SaveDockProps {
   user: User;

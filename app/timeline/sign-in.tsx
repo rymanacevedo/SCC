@@ -38,6 +38,8 @@ const CODE_WRONG = "That code didn't work. Check the code and try again.";
 const CODE_INVALID = 'This code is no longer valid. Send a new code.';
 const VERIFY_FAILED = "We couldn't check the code right now. Please try again.";
 const SAVE_FAILED = "We couldn't save your resume right now. Please try again.";
+export const TIMELINE_FULL =
+  'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.';
 const LOAD_FAILED =
   "We couldn't load your saved resume right now. Please try again.";
 const LATEST_CHANGED =
@@ -256,7 +258,7 @@ export function createSignIn(
       return;
     }
     if (saved.status !== 412) {
-      await fail(SAVE_FAILED);
+      await fail(saved.status === 409 ? TIMELINE_FULL : SAVE_FAILED);
       return;
     }
     const timeline = await readTimeline({}, handle.signal);
