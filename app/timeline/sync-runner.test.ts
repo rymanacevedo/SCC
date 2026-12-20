@@ -679,3 +679,67 @@ test('a submission that joins a background save is followed by a foreground one'
     SAVE_PATH,
   ]);
 });
+
+function fullSyncStorage() {
+  const mock = createSessionStorageMock();
+  const state = { full: false };
+  const storage: Storage = {
+    get length() {
+      return mock.length;
+    },
+    key: (index) => mock.key(index),
+    getItem: (key) => mock.getItem(key),
+    setItem(key, value) {
+      if (state.full && key === SYNC_KEY)
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      mock.setItem(key, value);
+    },
+    removeItem: (key) => mock.removeItem(key),
+    clear: () => mock.clear(),
+  };
+  return { storage, state };
+}
+
+test('a save whose confirmation cannot be stored pauses as unsaved instead of sending it again', async () => {
+  const { storage, state } = fullSyncStorage();
+  const app = setup({ mock: storage });
+  app.signedIn();
+  replies = ['hang'];
+  await app.submitSummary(summary);
+  await settle();
+  state.full = true;
+  hanging[0](saved('version-2'));
+  await settle();
+  await settle();
+
+  expect(calls).toHaveLength(1);
+  expect(app.runner.status()).toBe('unsaved');
+  expect(app.retryDelay()).toBeUndefined();
+
+  state.full = false;
+  replies = [saved('version-2', 200)];
+  app.runner.retry();
+  await settle();
+  expect(calls[1].body.saveId).toBe(calls[0].body.saveId);
+  expect(app.runner.status()).toBe('saved');
+});
+
+test('a save whose plan cannot be stored is not sent, and Retry sends it once storage has room', async () => {
+  const { storage, state } = fullSyncStorage();
+  const app = setup({ mock: storage });
+  app.signedIn();
+  state.full = true;
+  await app.submitSummary(summary);
+  await settle();
+
+  expect(calls).toEqual([]);
+  expect(app.runner.status()).toBe('unsaved');
+  expect(app.retryDelay()).toBeUndefined();
+
+  state.full = false;
+  replies = [saved('version-2')];
+  app.runner.retry();
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(app.runner.status()).toBe('saved');
+});

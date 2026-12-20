@@ -7,7 +7,12 @@ import {
   type UserStorage,
   userStorage,
 } from '../user.ts';
-import { type SavePlan, type SyncStorage, syncStorage } from './sync-state.ts';
+import {
+  type SavePlan,
+  type SyncStorage,
+  syncStorage,
+  UNSTORED,
+} from './sync-state.ts';
 
 export const SAVE_TIMEOUT_MS = 15_000;
 export const RETRY_BASE_MS = 1_000;
@@ -27,7 +32,7 @@ export interface SaveConflict {
   again: boolean;
 }
 
-type Pause = 'conflict' | 'full' | 'signed-out' | 'rejected';
+type Pause = 'conflict' | 'full' | 'signed-out' | 'rejected' | 'unstored';
 type SaveFailure = Extract<SaveVersionResult, { ok: false }>;
 type Cancel = () => void;
 
@@ -116,6 +121,11 @@ export function createSyncRunner({
     for (const listener of listeners) listener();
   }
 
+  function pause(reason: Pause) {
+    paused = reason;
+    announce();
+  }
+
   function clearRetry() {
     cancelRetry?.();
     cancelRetry = undefined;
@@ -129,19 +139,18 @@ export function createSyncRunner({
     overriding = false;
     if (result.ok) {
       failures = 0;
-      sync.confirmSave(plan, result.value.latest.id);
-      run();
+      if (sync.confirmSave(plan, result.value.latest.id)) run();
+      else pause(UNSTORED);
       return;
     }
-    const pause = pauseFor(result);
-    if (pause && !changed) {
-      paused = pause;
-      if (pause === 'conflict')
+    const reason = pauseFor(result);
+    if (reason && !changed) {
+      if (reason === 'conflict')
         conflict = { latest: result.latest ?? null, again };
-      announce();
+      pause(reason);
       return;
     }
-    if (pause) {
+    if (reason) {
       run();
       return;
     }
@@ -164,6 +173,10 @@ export function createSyncRunner({
     clearRetry();
     const user = readUser();
     const plan = user && sync.planSave(user, newId);
+    if (plan === UNSTORED) {
+      pause(UNSTORED);
+      return;
+    }
     if (!user || !plan) {
       announce();
       return;

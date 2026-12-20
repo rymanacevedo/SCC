@@ -6,6 +6,7 @@ import {
 import type { User } from '../user.ts';
 
 export const SYNC_KEY = 'scc:sync';
+export const UNSTORED = 'unstored';
 
 export type SaveStatus = 'not-saved' | 'saved' | 'unsaved';
 
@@ -151,7 +152,10 @@ export function createSyncStorage(
         ? write({ ...state, baseVersionId: versionId, savedContent: undefined })
         : false;
     },
-    planSave(user: User, newId: () => string): SavePlan | undefined {
+    planSave(
+      user: User,
+      newId: () => string,
+    ): SavePlan | typeof UNSTORED | undefined {
       const state = read();
       if (!state) return undefined;
       const content = contentDigest(user);
@@ -174,7 +178,8 @@ export function createSyncStorage(
           content,
           revision,
         };
-        write({ ...state, localRevision: revision, save });
+        if (!write({ ...state, localRevision: revision, save }))
+          return UNSTORED;
       }
       const [previousSaveId, ...older] = save.supersededIds ?? [];
       return {
