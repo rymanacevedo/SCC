@@ -36,6 +36,14 @@ export function flagsBinding(env: object): FlagsEnv['FLAGS'] {
   };
 }
 
+export async function adminDashboardEnabled(env: object) {
+  const { adminDashboard } = await readFlags(
+    { FLAGS: flagsBinding(env) },
+    { adminDashboard: FLAG_DEFAULTS.adminDashboard },
+  );
+  return adminDashboard;
+}
+
 export async function workerFlags(env: object) {
   const flags = await readFlags({ FLAGS: flagsBinding(env) }, FLAG_DEFAULTS);
   if (flowStubbed(env, EMAIL_CODE_ACTION)) flags.personalHistory = true;

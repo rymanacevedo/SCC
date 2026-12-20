@@ -5,12 +5,15 @@ import {
   type RequestContext,
 } from 'remix/router';
 import type { z } from 'zod';
+import type { Activity, AdminEvent } from '../shared/admin.ts';
 import {
   ERROR_TELEMETRY_MAX_LENGTH,
   USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
+import { SECTION_LABELS, submittedSections } from '../shared/resumeDiff.ts';
 import {
+  ADMIN_PATHS,
   AUTH_PATHS,
   RESEND_WEBHOOK_PATH,
   TIMELINE_PATH,
@@ -32,9 +35,10 @@ import {
   signOutRequestSchema,
   verifyCodeRequestSchema,
 } from '../shared/schemas/timeline.ts';
+import { createAdmin, dashboardSchema, redeemSchema } from './admin.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
-import { workerFlags } from './flags.ts';
+import { adminDashboardEnabled, workerFlags } from './flags.ts';
 import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
@@ -47,6 +51,7 @@ import { createWorkerKnownAssetsLoader } from './lib/report-assets.ts';
 import { apiError } from './lib/response.ts';
 import { createBudgetGuard } from './middleware/budget.ts';
 import {
+  classifyRouteError,
   createRouteErrorMiddleware,
   type RouteErrorPolicy,
 } from './middleware/errors.ts';
@@ -60,6 +65,7 @@ import {
 import { createPersonalHistory } from './personal-history.ts';
 import { createResendWebhook } from './resend-webhook.ts';
 import {
+  type ObserveUsage,
   createExperience,
   createSkills,
   createSummaries,
@@ -110,7 +116,11 @@ export function createApiRouter(
   env: object,
   {
     resolveModel = defaultResolveModel,
-  }: { resolveModel?: typeof defaultResolveModel } = {},
+    waitUntil,
+  }: {
+    resolveModel?: typeof defaultResolveModel;
+    waitUntil?: (task: Promise<unknown>) => void;
+  } = {},
 ) {
   const router = createRouter({
     defaultHandler: () => apiError(404, 'Not found'),
@@ -197,13 +207,29 @@ export function createApiRouter(
       },
     });
   }
+  function record(event: AdminEvent) {
+    if (!waitUntil) return;
+    waitUntil(
+      adminDashboardEnabled(env)
+        .then(async (enabled) => {
+          if (enabled)
+            await (env as Env).ADMIN.getByName('dashboard').record(event);
+        })
+        .catch(() => {
+          // oxlint-disable-next-line no-console
+          console.error({ category: 'admin_event_unavailable' });
+        }),
+    );
+  }
   function generationRoute(
+    activity: Exclude<Activity, 'Submission'>,
     path: string,
     visitorRequests: number,
     generate: (
       prompt: string,
       model: LanguageModel,
       abortSignal: AbortSignal,
+      observeUsage: ObserveUsage,
       previous?: SummaryRequest['previous'],
     ) => Promise<unknown>,
   ) {
@@ -212,10 +238,35 @@ export function createApiRouter(
       path,
       summaries ? summaryRequestSchema : generationRequestSchema,
       summaries ? summaryBodyLimit : generationBodyLimit,
-      async ({ prompt, previous }, request) =>
-        Response.json(
-          await generate(prompt, model(), request.signal, previous),
-        ),
+      async ({ prompt, previous }, request) => {
+        const event: AdminEvent = {
+          activity,
+          status: 200,
+          input: null,
+          output: null,
+          sections: null,
+        };
+        try {
+          const output = await generate(
+            prompt,
+            model(),
+            request.signal,
+            (usage) => {
+              event.input = usage.inputTokens ?? null;
+              event.output = usage.outputTokens ?? null;
+            },
+            previous,
+          );
+          return Response.json(output);
+        } catch (error) {
+          event.status = request.signal.aborted
+            ? 499
+            : classifyRouteError(error, 500).status;
+          throw error;
+        } finally {
+          record(event);
+        }
+      },
       serverErrors('Failed to generate content'),
       (key) => [
         createProfanityFilter(key),
@@ -236,9 +287,15 @@ export function createApiRouter(
   router.route('ANY', FLAGS_PATH, {
     handler: ({ request }) => handleFlagsRequest(request, env),
   });
-  generationRoute('/api/summaries', 6, createSummaries);
-  generationRoute('/api/skills', 6, createSkills);
-  generationRoute('/api/experience', 20, createExperience);
+  generationRoute(
+    'Summary',
+    '/api/summaries',
+    6,
+    (prompt, model, signal, observe, previous) =>
+      createSummaries(prompt, model, signal, previous, observe),
+  );
+  generationRoute('Skills', '/api/skills', 6, createSkills);
+  generationRoute('Experience', '/api/experience', 20, createExperience);
   register(
     '/api/errors',
     errorTelemetrySchema,
@@ -290,6 +347,40 @@ export function createApiRouter(
       ? next()
       : apiError(404, 'Not found');
   const personalHistory = createPersonalHistory(env);
+  const requireAdminDashboard: Middleware = async (_, next) =>
+    (await adminDashboardEnabled(env)) ? next() : apiError(404, 'Not found');
+  const admin = createAdmin(env, personalHistory);
+  register(
+    ADMIN_PATHS.link,
+    requestCodeRequestSchema,
+    authBodyLimit,
+    admin.link,
+    AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.redeem,
+    redeemSchema,
+    authBodyLimit,
+    admin.redeem,
+    AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.dashboard,
+    dashboardSchema,
+    authBodyLimit,
+    admin.dashboard,
+    serverErrors('Failed to read dashboard'),
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.logout,
+    signOutRequestSchema,
+    authBodyLimit,
+    admin.logout,
+    serverErrors('Failed to sign out'),
+  );
   register(
     AUTH_PATHS.requestCode,
     requestCodeRequestSchema,
@@ -324,7 +415,20 @@ export function createApiRouter(
     TIMELINE_VERSIONS_PATH,
     saveVersionRequestSchema,
     saveRequestBodyLimit,
-    personalHistory.saveVersion,
+    async (payload, request) => {
+      const response = await personalHistory.saveVersion(payload, request);
+      if (response.status === 201)
+        record({
+          activity: 'Submission',
+          status: 201,
+          input: null,
+          output: null,
+          sections: submittedSections(payload.resume)
+            .map((section) => SECTION_LABELS[section])
+            .join(', '),
+        });
+      return response;
+    },
     serverErrors('Failed to save Resume version'),
   );
   const versionId = ({ params }: RequestContext) =>

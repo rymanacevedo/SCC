@@ -39,6 +39,7 @@ test('the Privacy page is served without a Resume', async () => {
 
 test('Builder pages, Hub pages and the Preview carry the save dock; the homepage does not', async () => {
   const flag = spyOn(flags, 'current').mockReturnValue({
+    adminDashboard: false,
     personalHistory: true,
   });
   try {

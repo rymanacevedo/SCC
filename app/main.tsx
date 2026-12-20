@@ -12,7 +12,7 @@ import { userStorage } from './user.ts';
 
 function start() {
   void flags.load();
-  if (ownerSession.start().expired)
+  if (ownerSession.start().expired && location.pathname !== '/admin')
     window.history.replaceState(window.history.state, '', HOME_PAGE);
   const stored = userStorage.read();
   if (stored.ok) {

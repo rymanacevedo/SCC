@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import {
   builderRequest,
   info,
@@ -6,6 +6,7 @@ import {
   summaryUser,
 } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { flags } from './flags.ts';
 import { createAppRouter } from './router.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
 
@@ -230,4 +231,17 @@ test('the Resume timeline page renders for any tab and never redirects on local 
   const result = await router.fetch(builderRequest('/timeline'));
   expect(result.status).toBe(200);
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
+});
+
+test('the admin route checks the current rollout independently of Personal history', async () => {
+  const { router } = setup();
+  const load = spyOn(flags, 'load');
+  try {
+    load.mockResolvedValue({ adminDashboard: false, personalHistory: true });
+    expect((await router.fetch(builderRequest('/admin'))).status).toBe(404);
+    load.mockResolvedValue({ adminDashboard: true, personalHistory: false });
+    expect((await router.fetch(builderRequest('/admin'))).status).toBe(200);
+  } finally {
+    load.mockRestore();
+  }
 });

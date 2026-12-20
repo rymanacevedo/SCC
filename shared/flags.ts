@@ -1,4 +1,5 @@
 export const FLAG_DEFAULTS = {
+  adminDashboard: false, // Remove after rollout (rymanacevedo/SCC#379).
   personalHistory: false, // Remove after rollout (rymanacevedo/SCC#374).
 } as const satisfies Record<string, false>;
 

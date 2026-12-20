@@ -79,7 +79,7 @@ type RouteErrorClassification = {
   details: Record<string, unknown>;
 };
 
-function classifyRouteError(
+export function classifyRouteError(
   error: unknown,
   unknownErrorStatus: RouteErrorPolicy['unknownErrorStatus'],
 ): RouteErrorClassification {

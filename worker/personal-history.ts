@@ -167,64 +167,61 @@ export function createPersonalHistory(env: object) {
     foreground: !new URL(request.url).searchParams.has('background'),
   });
 
+  async function reserveEmail(email: string, request: Request, route: string) {
+    const { emailHashPepper, emailDailyLimit, resendCooldownMs } = config();
+    const budget = emailBudget();
+    const address = await emailHash(emailHashPepper, 'rate', email);
+    const admission = await budget.admitSend({
+      network: await networkHash(request),
+      address,
+      cooldownMs: resendCooldownMs,
+    });
+    if (!admission.allowed) return limited(route, admission);
+
+    const suppressed = await refundOnThrow(
+      async () =>
+        suppressions()
+          .getByName(await emailHash(emailHashPepper, 'suppression', email))
+          .suppressed(),
+      () => budget.refundSend(address, admission.at),
+    );
+    if (suppressed) {
+      await budget.refundSend(address, admission.at);
+      // oxlint-disable-next-line no-console
+      console.log({
+        category: 'email_suppressed_refused',
+        route,
+      });
+      return refuse(
+        422,
+        AUTH_REFUSALS.suppressed,
+        'Verification codes cannot be sent to this email',
+      );
+    }
+
+    const reservation = await budget.reserveDailySend(
+      address,
+      admission.at,
+      emailDailyLimit,
+    );
+    if (!reservation.allowed) return limited(route, reservation);
+
+    return () => budget.refundSend(address, admission.at, reservation.day);
+  }
+
   return {
+    emailCheck,
+    reserveEmail,
     async requestCode({ email }: { email: string }, request: Request) {
-      const {
-        resendApiKey,
-        resendBaseUrl,
-        emailFrom,
-        emailHashPepper,
-        emailDailyLimit,
-        resendCooldownMs,
-      } = config();
+      const { resendApiKey, resendBaseUrl, emailFrom } = config();
       const unchecked = await emailCheck(request);
       if (unchecked) return unchecked;
-
-      const budget = emailBudget();
-      const address = await emailHash(emailHashPepper, 'rate', email);
-      const admission = await budget.admitSend({
-        network: await networkHash(request),
-        address,
-        cooldownMs: resendCooldownMs,
-      });
-      if (!admission.allowed) return limited(AUTH_PATHS.requestCode, admission);
-
-      const suppressed = await refundOnThrow(
-        async () =>
-          suppressions()
-            .getByName(await emailHash(emailHashPepper, 'suppression', email))
-            .suppressed(),
-        () => budget.refundSend(address, admission.at),
-      );
-      if (suppressed) {
-        await budget.refundSend(address, admission.at);
-        // oxlint-disable-next-line no-console
-        console.log({
-          category: 'email_suppressed_refused',
-          route: AUTH_PATHS.requestCode,
-        });
-        return refuse(
-          422,
-          AUTH_REFUSALS.suppressed,
-          'Verification codes cannot be sent to this email',
-        );
-      }
-
-      const reservation = await budget.reserveDailySend(
-        address,
-        admission.at,
-        emailDailyLimit,
-      );
-      if (!reservation.allowed)
-        return limited(AUTH_PATHS.requestCode, reservation);
-
-      const { owner, challengeId, code } = await refundOnThrow(
-        async () => {
-          const { owner } = await ownerFor(email);
-          return { owner, ...(await owner.requestCode()) };
-        },
-        () => budget.refundSend(address, admission.at, reservation.day),
-      );
+      const refund = await reserveEmail(email, request, AUTH_PATHS.requestCode);
+      if (refund instanceof Response) return refund;
+      const { owner, challengeId, code } = await refundOnThrow(async () => {
+        const { owner } = await ownerFor(email);
+        return { owner, ...(await owner.requestCode()) };
+      }, refund);
       const sent = await sendVerificationCode({
         apiKey: resendApiKey,
         baseUrl: resendBaseUrl,
@@ -236,7 +233,7 @@ export function createPersonalHistory(env: object) {
       });
       if (sent.ok) return ok({ challengeId });
       await owner.discardChallenge(challengeId);
-      await budget.refundSend(address, admission.at, reservation.day);
+      await refund();
       // oxlint-disable-next-line no-console
       console.error({
         route: AUTH_PATHS.requestCode,

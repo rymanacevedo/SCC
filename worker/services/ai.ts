@@ -48,10 +48,13 @@ export class SectionTokenLimitError extends Error {
   }
 }
 
+export type ObserveUsage = (usage: LanguageModelUsage) => void;
+
 async function generateSection<OUTPUT>({
   prompt,
   model,
   abortSignal,
+  observeUsage,
   output,
   instructions,
   maxOutputTokens,
@@ -59,6 +62,7 @@ async function generateSection<OUTPUT>({
   prompt: string;
   model: LanguageModel;
   abortSignal?: AbortSignal;
+  observeUsage?: ObserveUsage;
   output: OutputInterface<OUTPUT>;
   instructions: string;
   maxOutputTokens: number;
@@ -87,6 +91,8 @@ async function generateSection<OUTPUT>({
           instructions,
         });
       } catch (error) {
+        if (NoObjectGeneratedError.isInstance(error) && error.usage)
+          observeUsage?.(error.usage);
         if (
           NoObjectGeneratedError.isInstance(error) &&
           error.finishReason === 'length'
@@ -95,6 +101,7 @@ async function generateSection<OUTPUT>({
         }
         throw error;
       }
+      observeUsage?.(result.totalUsage);
       // oxlint-disable-next-line no-console
       console.log({
         category: 'generation_usage',
@@ -134,10 +141,12 @@ export const createSummaries = async (
   model: LanguageModel,
   abortSignal?: AbortSignal,
   previous?: SummaryRequest['previous'],
+  observeUsage?: ObserveUsage,
 ) => {
   const output = await generateSection({
     model,
     abortSignal,
+    observeUsage,
     maxOutputTokens: SECTION_MAX_OUTPUT_TOKENS.summaries,
     output: Output.object({
       schema: z.object({
@@ -181,10 +190,12 @@ export const generateSkills = async (
   prompt: string,
   model: LanguageModel,
   abortSignal?: AbortSignal,
+  observeUsage?: ObserveUsage,
 ) => {
   const output = await generateSection({
     model,
     abortSignal,
+    observeUsage,
     maxOutputTokens: SECTION_MAX_OUTPUT_TOKENS.skills,
     output: Output.object({
       schema: SkillsSchema,
@@ -213,16 +224,20 @@ export const createSkills = async (
   prompt: string,
   model: LanguageModel,
   abortSignal?: AbortSignal,
-) => (await generateSkills(prompt, model, abortSignal)).suggestions;
+  observeUsage?: ObserveUsage,
+) =>
+  (await generateSkills(prompt, model, abortSignal, observeUsage)).suggestions;
 
 export const createExperience = async (
   prompt: string,
   model: LanguageModel,
   abortSignal?: AbortSignal,
+  observeUsage?: ObserveUsage,
 ) => {
   const output = await generateSection({
     model,
     abortSignal,
+    observeUsage,
     maxOutputTokens: SECTION_MAX_OUTPUT_TOKENS.experience,
     output: Output.object({
       schema: ExperienceSchema,
