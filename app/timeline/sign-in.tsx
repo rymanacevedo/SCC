@@ -17,6 +17,7 @@ import {
   signOut,
   verifyCode,
 } from '../api.ts';
+import { retryAfterMs } from '../retry-after.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
@@ -69,16 +70,18 @@ interface SendFailure {
   cooldown?: number;
 }
 
-function sendFailure(result: Result<unknown> & { ok: false }): SendFailure {
+function sendFailure(
+  result: Result<unknown> & { ok: false },
+  now: number,
+): SendFailure {
   if (result.status === 401 || result.code === AUTH_REFUSALS.checkUnavailable)
     return { message: CHECK_FAILED };
   if (result.code === AUTH_REFUSALS.suppressed) return { message: SUPPRESSED };
   if (result.status === 429 && result.code === AUTH_REFUSALS.cooldown) {
-    const seconds = Number(result.retryAfter);
-    const cooldown =
-      Number.isInteger(seconds) && seconds > 0
-        ? seconds
-        : RESEND_COOLDOWN_SECONDS;
+    const seconds = Math.ceil(
+      (retryAfterMs(result.retryAfter, now) ?? 0) / 1000,
+    );
+    const cooldown = seconds > 0 ? seconds : RESEND_COOLDOWN_SECONDS;
     return {
       message: `Please wait ${cooldown} seconds before sending a new code.`,
       cooldown,
@@ -157,7 +160,7 @@ export function createSignIn(
       dialog.open ? popupCheck : doorCheck,
     );
     if (signal.aborted) return undefined;
-    if (!result.ok) return sendFailure(result);
+    if (!result.ok) return sendFailure(result, time().now());
     challenge = { id: result.value.challengeId, email, local };
     error = '';
     codeSpent = false;

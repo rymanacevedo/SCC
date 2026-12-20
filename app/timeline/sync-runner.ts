@@ -1,5 +1,6 @@
 import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
 import { type SaveVersionResult, saveVersion } from '../api.ts';
+import { retryAfterMs } from '../retry-after.ts';
 import {
   type Section,
   type User,
@@ -53,16 +54,10 @@ function pauseFor({ error, status }: SaveFailure): Pause | undefined {
     : undefined;
 }
 
-function retryAfterMs({ status, retryAfter }: SaveFailure, now: number) {
-  if ((status !== 429 && status !== 503) || retryAfter === undefined)
-    return undefined;
-  const value = retryAfter.trim();
-  const delay = /^\d+$/.test(value)
-    ? Number(value) * 1_000
-    : Date.parse(value) - now;
-  return Number.isFinite(delay)
-    ? Math.min(Math.max(delay, 0), RETRY_AFTER_CAP_MS)
-    : undefined;
+function retryDelayMs({ status, retryAfter }: SaveFailure, now: number) {
+  if (status !== 429 && status !== 503) return undefined;
+  const delay = retryAfterMs(retryAfter, now);
+  return delay === undefined ? undefined : Math.min(delay, RETRY_AFTER_CAP_MS);
 }
 
 export function createSyncRunner({
@@ -150,7 +145,7 @@ export function createSyncRunner({
       run();
       return;
     }
-    const retryAfter = retryAfterMs(result, now());
+    const retryAfter = retryDelayMs(result, now());
     const backoff =
       Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failures, 30)) *
       (0.5 + random() / 2);

@@ -880,6 +880,10 @@ test.each([
     refusal(429, 'cooldown', '42'),
     'Please wait 42 seconds before sending a new code.',
   ],
+  [
+    refusal(429, 'cooldown', 'Sun, 20 Dec 2026 12:00:42 GMT'),
+    'Please wait 42 seconds before sending a new code.',
+  ],
 ])(
   'a rate-limited code request shows safe copy in the drawer',
   async (reply, message) => {
