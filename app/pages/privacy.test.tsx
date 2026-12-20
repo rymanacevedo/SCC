@@ -17,6 +17,7 @@ test('the Privacy page says who handles saved data, how long it is kept and how 
     'Resend',
     'Suggestion',
     '6 months',
+    'If you sign in and save nothing, your Sign-in email is deleted when you sign out or your session ends.',
     'Delete all saved data',
     '30 days',
   ])

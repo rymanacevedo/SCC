@@ -40,7 +40,7 @@ export type TimelineConfig = { pepper: string; retentionMs: number };
 
 type Owner = {
   email: string;
-  timelineExpiresAt: number;
+  timelineExpiresAt?: number;
   versionCount: number;
   nextSequence: number;
   latest?: ResumeVersion & { sequence: number };
@@ -183,7 +183,11 @@ export function createTimelineOwner(
 
   function expire(now: number) {
     const current = owner();
-    if (current && current.timelineExpiresAt <= now) return wipe();
+    if (
+      current?.timelineExpiresAt !== undefined &&
+      current.timelineExpiresAt <= now
+    )
+      return wipe();
     const pending = challenge();
     if (pending && pending.expiresAt <= now) kv.delete(CHALLENGE_KEY);
     for (const [key, session] of sessions())
@@ -192,15 +196,29 @@ export function createTimelineOwner(
     return !current && !challenge() ? wipe() : false;
   }
 
+  function releaseUnsaved() {
+    const current = owner();
+    if (!current || current.versionCount > 0 || sessions().length) return false;
+    const pending = challenge();
+    wipe();
+    if (!pending) return true;
+    kv.put(CHALLENGE_KEY, pending);
+    return false;
+  }
+
   function endChallenge() {
     kv.delete(CHALLENGE_KEY);
     return owner() ? false : wipe();
   }
 
   function keepAlive(current: Owner, now: number): Owner {
+    if (current.versionCount === 0) return current;
     return {
       ...current,
-      timelineExpiresAt: Math.max(current.timelineExpiresAt, now + retentionMs),
+      timelineExpiresAt: Math.max(
+        current.timelineExpiresAt ?? 0,
+        now + retentionMs,
+      ),
     };
   }
 
@@ -219,7 +237,8 @@ export function createTimelineOwner(
       const now = host.now();
       const expired = expire(now);
       const result = run(now);
-      const wiped = expired || result.wiped;
+      const released = result.wiped ? false : releaseUnsaved();
+      const wiped = expired || result.wiped || released;
       return { ...result, wiped, alarm: nextAlarm() };
     });
     if (wiped && alarm === undefined) await host.deleteAll();
@@ -324,7 +343,6 @@ export function createTimelineOwner(
         const verified = keepAlive(
           owner() ?? {
             email,
-            timelineExpiresAt: 0,
             versionCount: 0,
             nextSequence: 0,
           },
@@ -435,12 +453,18 @@ export function createTimelineOwner(
           savedAt: now,
         } satisfies SaveRecord);
         pruneSaveRecords(now);
-        kv.put(OWNER_KEY, {
-          ...kept,
-          versionCount: kept.versionCount + 1,
-          nextSequence: sequence + 1,
-          latest: { ...version, sequence },
-        } satisfies Owner);
+        kv.put(
+          OWNER_KEY,
+          keepAlive(
+            {
+              ...kept,
+              versionCount: kept.versionCount + 1,
+              nextSequence: sequence + 1,
+              latest: { ...version, sequence },
+            },
+            now,
+          ),
+        );
         return { wiped: false, value: { status: 'created', latest: version } };
       });
     },

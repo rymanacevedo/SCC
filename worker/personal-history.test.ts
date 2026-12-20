@@ -1076,15 +1076,17 @@ test('an expired Resume timeline is refused even if its alarm never ran', async 
 
 test('a configured retention applies, and lowering it never shortens a promised period', async () => {
   retentionMs = 30 * DAY_MS;
-  await signIn('grace@example.com');
-  const [grace] = timelines.names();
+  const grace = await signIn('grace@example.com');
+  await saved(grace.cookie, { saveId: 'grace-1', resume: RESUME });
+  const [graceName] = timelines.names();
   now = START + 30 * DAY_MS;
-  await timelines.runAlarm(grace);
+  await timelines.runAlarm(graceName);
   expect(timelines.names()).toEqual([]);
 
   now = START;
   retentionMs = 180 * DAY_MS;
-  await signIn();
+  const ada = await signIn();
+  await saved(ada.cookie, { saveId: 'ada-1', resume: RESUME });
   const [name] = timelines.names();
   retentionMs = 30 * DAY_MS;
   now = START + DAY_MS;
@@ -1765,4 +1767,41 @@ test('every session of one owner shares an owner tag that reveals neither the Si
   expect(tag).not.toBe(ownerKey);
   expect(tag).not.toContain(EMAIL);
   expect((await listed(first.cookie)).length).toBe(0);
+});
+
+test('an owner with no Resume version keeps the Sign-in email only while a session lasts', async () => {
+  const { cookie } = await signIn();
+  const [name] = timelines.names();
+  expect(JSON.stringify(timelines.stored(name))).toContain(EMAIL);
+  expect(timelines.alarmAt(name)).toBe(START + 80 * MINUTE_MS);
+
+  now = START + 80 * MINUTE_MS;
+  await timelines.runAlarm(name);
+  expect(timelines.names()).toEqual([]);
+  expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
+  expect((await signIn()).body.latest).toBeNull();
+});
+
+test('signing out of the last session of an owner with no Resume version deletes the owner', async () => {
+  const first = await signIn();
+  const second = await signIn();
+  await signOut(first.cookie);
+  expect(timelines.names()).toHaveLength(1);
+  expect((await read(second.cookie, TIMELINE_PATH)).status).toBe(200);
+  await signOut(second.cookie);
+  expect(timelines.names()).toEqual([]);
+});
+
+test('the retention period starts at the first saved Resume version, not at sign-in', async () => {
+  const { cookie } = await signIn();
+  const [name] = timelines.names();
+  now = START + 60 * MINUTE_MS;
+  await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  await signOut(cookie);
+  now = START + 60 * MINUTE_MS + 180 * DAY_MS - 1;
+  await timelines.runAlarm(name);
+  expect(timelines.names()).toEqual([name]);
+  now = START + 60 * MINUTE_MS + 180 * DAY_MS;
+  await timelines.runAlarm(name);
+  expect(timelines.names()).toEqual([]);
 });

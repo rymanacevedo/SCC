@@ -12,7 +12,7 @@ const topics = [
   },
   {
     title: 'How long we keep it',
-    text: 'Saved progress is deleted after 6 months without a sign-in or a save. We send no reminder emails.',
+    text: 'Saved progress is deleted after 6 months without a sign-in or a save. If you sign in and save nothing, your Sign-in email is deleted when you sign out or your session ends. We send no reminder emails.',
   },
   {
     title: 'Deleting it yourself',
