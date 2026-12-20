@@ -10,6 +10,7 @@ import {
   submit,
   type,
   waitPath,
+  waitStored,
 } from './support.ts';
 
 test('User walks every Step, persists answers and creates both Exports', async () => {
@@ -59,10 +60,9 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await page.click('a[href="/experience"]');
     await waitPath(page, '/experience');
     await type(page, 'jobTitle', 'Abandoned');
-    await page.waitForFunction(
-      () =>
-        JSON.parse(sessionStorage.getItem('scc:user')!).drafts.experience
-          ?.jobTitle === 'Abandoned',
+    await waitStored(
+      page,
+      (envelope) => envelope.drafts.experience?.jobTitle === 'Abandoned',
     );
     await previous(page, '/experience-summary');
     expect((await stored(page)).drafts).toEqual({});
