@@ -1,0 +1,290 @@
+{
+  "lighthouse": [
+    {
+      "formFactor": "desktop",
+      "page": "experience",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-experience-2026_12_20_19_13_05.report.json",
+      "median": {
+        "perf": 1,
+        "ttfb": 29.180000000000007,
+        "fcp": 460,
+        "lcp": 540,
+        "tbt": 0,
+        "cls": 0,
+        "si": 460,
+        "tti": 540,
+        "bytesTotal": 156652,
+        "bytesScript": 94666,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1168
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "page": "home",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_23.report.json",
+      "median": {
+        "perf": 1,
+        "ttfb": 25.014999999999993,
+        "fcp": 460,
+        "lcp": 540,
+        "tbt": 0,
+        "cls": 0,
+        "si": 460,
+        "tti": 540,
+        "bytesTotal": 155867,
+        "bytesScript": 94664,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1165
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "page": "resume",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-resume-2026_12_20_19_14_50.report.json",
+      "median": {
+        "perf": 1,
+        "ttfb": 27.723000000000006,
+        "fcp": 460,
+        "lcp": 540,
+        "tbt": 0,
+        "cls": 0,
+        "si": 460,
+        "tti": 540,
+        "bytesTotal": 156664,
+        "bytesScript": 94662,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1165
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "page": "summary",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-summary-2026_12_20_19_13_57.report.json",
+      "median": {
+        "perf": 1,
+        "ttfb": 25.195999999999998,
+        "fcp": 460,
+        "lcp": 540,
+        "tbt": 0,
+        "cls": 0,
+        "si": 460,
+        "tti": 540,
+        "bytesTotal": 156657,
+        "bytesScript": 94667,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1165
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "page": "experience",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-experience-2026_12_20_19_09_42.report.json",
+      "median": {
+        "perf": 0.98,
+        "ttfb": 30.696000000000005,
+        "fcp": 1710,
+        "lcp": 2010,
+        "tbt": 0,
+        "cls": 0,
+        "si": 1710,
+        "tti": 2010,
+        "bytesTotal": 156667,
+        "bytesScript": 94667,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1167
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "page": "home",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_08_49.report.json",
+      "median": {
+        "perf": 0.98,
+        "ttfb": 38.716,
+        "fcp": 1710,
+        "lcp": 2010,
+        "tbt": 0,
+        "cls": 0,
+        "si": 1710,
+        "tti": 2010,
+        "bytesTotal": 155851,
+        "bytesScript": 94661,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1167
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "page": "resume",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-resume-2026_12_20_19_11_19.report.json",
+      "median": {
+        "perf": 0.98,
+        "ttfb": 24.824999999999996,
+        "fcp": 1710,
+        "lcp": 2010,
+        "tbt": 0,
+        "cls": 0,
+        "si": 1710,
+        "tti": 2010,
+        "bytesTotal": 156662,
+        "bytesScript": 94665,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1166
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "page": "summary",
+      "runs": 5,
+      "representativeRun": "scc_ryan_avocado_6a07yrtc_workers_dev-summary-2026_12_20_19_10_24.report.json",
+      "median": {
+        "perf": 0.98,
+        "ttfb": 29.702000000000005,
+        "fcp": 1710,
+        "lcp": 2010,
+        "tbt": 0,
+        "cls": 0,
+        "si": 1710,
+        "tti": 2010,
+        "bytesTotal": 156636,
+        "bytesScript": 94668,
+        "bytesScriptThirdParty": 0,
+        "bytesDocument": 1169
+      }
+    }
+  ],
+  "flows": [
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 0,
+      "name": "/summary seeded, ai=mock",
+      "mode": "navigation",
+      "runs": 3,
+      "median": {
+        "perf": 1,
+        "fcp": 453.4594,
+        "lcp": 611.1890999999999,
+        "tbt": 0,
+        "cls": 1.938008930916732e-05,
+        "inp": null,
+        "si": 453.4594
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 1,
+      "name": "/resume seeded (warm: storage not reset)",
+      "mode": "navigation",
+      "runs": 9,
+      "median": {
+        "perf": 1,
+        "fcp": 365.8233,
+        "lcp": 369.8222,
+        "tbt": 0,
+        "cls": 0,
+        "inp": null,
+        "si": 365.8233
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 2,
+      "name": "/resume Preview Revisit interaction",
+      "mode": "timespan",
+      "runs": 3,
+      "median": {
+        "perf": 1,
+        "fcp": null,
+        "lcp": null,
+        "tbt": 0,
+        "cls": 0.008314888363540844,
+        "inp": 25.372,
+        "si": null
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "ai": "mock",
+      "step": 0,
+      "name": "/summary seeded, ai=mock",
+      "mode": "navigation",
+      "runs": 3,
+      "median": {
+        "perf": 0.98,
+        "fcp": 1701.7679,
+        "lcp": 2224.6518499999997,
+        "tbt": 0,
+        "cls": 0.0001189746068104432,
+        "inp": null,
+        "si": 1701.7679
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "ai": "mock",
+      "step": 1,
+      "name": "/resume seeded (warm: storage not reset)",
+      "mode": "navigation",
+      "runs": 3,
+      "median": {
+        "perf": 1,
+        "fcp": 1256.8727,
+        "lcp": 1256.8727,
+        "tbt": 0,
+        "cls": 0,
+        "inp": null,
+        "si": 1256.8727
+      }
+    },
+    {
+      "formFactor": "mobile",
+      "ai": "mock",
+      "step": 2,
+      "name": "/resume Preview Revisit interaction",
+      "mode": "timespan",
+      "runs": 3,
+      "median": {
+        "perf": 1,
+        "fcp": null,
+        "lcp": null,
+        "tbt": 0,
+        "cls": 0.0001189746068104432,
+        "inp": 21.981,
+        "si": null
+      }
+    }
+  ],
+  "api": {
+    "localStub": {
+      "samples": 30,
+      "nonOk": 0,
+      "starttransferMs": {
+        "p50": 6,
+        "p95": 8,
+        "max": 8
+      }
+    }
+  },
+  "bundle": {
+    "fileCount": 8,
+    "js": {
+      "bytes": 1483536,
+      "gzipBytes": 441145
+    },
+    "css": {
+      "bytes": 30890,
+      "gzipBytes": 6632
+    }
+  }
+}

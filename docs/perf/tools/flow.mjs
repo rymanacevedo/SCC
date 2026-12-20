@@ -40,9 +40,10 @@ const flow = await startFlow(page, {
 await flow.navigate(`${origin}/summary`, {name: `/summary seeded, ai=${ai}`});
 await page.waitForSelector('h3', {timeout: 60_000});
 await flow.navigate(`${origin}/resume`, {name: '/resume seeded (warm: storage not reset)'});
-await page.waitForSelector('a[href="/summary"]');
+const editSummary = 'a[href="/summary"], a[href^="/summary?"]';
+await page.waitForSelector(editSummary);
 await flow.startTimespan({name: '/resume Preview Revisit interaction'});
-await page.click('a[href="/summary"]');
+await page.click(editSummary);
 await page.waitForSelector('[name="summary"]');
 await page.type('[name="summary"]', 'Performance typing sample for INP and TBT. ', {delay: 20});
 await flow.endTimespan();

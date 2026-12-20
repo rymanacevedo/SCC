@@ -1,0 +1,55 @@
+{
+  "flows": [
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 0,
+      "name": "/summary seeded, ai=mock",
+      "mode": "navigation",
+      "runs": 9,
+      "median": {
+        "perf": 1,
+        "fcp": 451.6854,
+        "lcp": 608.5281000000001,
+        "tbt": 0,
+        "cls": 0.00001938008930916732,
+        "inp": null,
+        "si": 451.6854
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 1,
+      "name": "/resume seeded (warm: storage not reset)",
+      "mode": "navigation",
+      "runs": 9,
+      "median": {
+        "perf": 1,
+        "fcp": 365.8233,
+        "lcp": 369.8222,
+        "tbt": 0,
+        "cls": 0,
+        "inp": null,
+        "si": 365.8233
+      }
+    },
+    {
+      "formFactor": "desktop",
+      "ai": "mock",
+      "step": 2,
+      "name": "/resume Preview Revisit interaction",
+      "mode": "timespan",
+      "runs": 9,
+      "median": {
+        "perf": 1,
+        "fcp": null,
+        "lcp": null,
+        "tbt": 0,
+        "cls": 0.008314888363540844,
+        "inp": 26.212,
+        "si": null
+      }
+    }
+  ]
+}

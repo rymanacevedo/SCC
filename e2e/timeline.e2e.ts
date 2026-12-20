@@ -132,6 +132,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('request', (request) => {
     const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === '/api/flags') return;
     if (url.pathname.startsWith('/api/'))
       apiCalls.push(`${request.method()} ${url.pathname}${url.search}`);
   });
