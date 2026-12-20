@@ -1,7 +1,6 @@
 import type { InputMask, MaskChange, MaskEdit } from './input-mask.ts';
 
 const PHONE_DIGITS = 10;
-/** Separators a typed phone number may contain besides its digits. */
 const PHONE_PUNCTUATION = /[\s().-]/g;
 
 function stripPunctuation(value: string): string {
@@ -38,7 +37,6 @@ function positionAfterDigits(value: string, count: number): number {
   return value.length;
 }
 
-/** Whether the edit removed only an auto-inserted dash from a canonical masked value. */
 function removedMaskDash(previous: string, next: string, cursor: number) {
   return (
     previous === formatPhoneInput(previous) &&
@@ -47,12 +45,6 @@ function removedMaskDash(previous: string, next: string, cursor: number) {
   );
 }
 
-/**
- * Whether an insertion into a full number keeps the existing digits instead
- * of capping. Typing always does; other insertions (paste, drop, autocorrect,
- * IME) only when nothing was known to be selected, so a paste over a
- * selection, or where the selection is unknown, still keeps the first 10.
- */
 function keepsFullNumber(
   inputType: string | undefined,
   hadSelection: boolean | undefined,
@@ -122,8 +114,6 @@ export function editPhoneInput({
     value,
     Math.min(digitsBeforeCursor, PHONE_DIGITS),
   );
-  // A forward delete leaves the caret after a dash so the next Delete
-  // reaches a digit instead of the same restored dash.
   if (FORWARD_DELETES.has(inputType ?? '') && value[caret] === '-') caret++;
   return { value, cursor: caret };
 }

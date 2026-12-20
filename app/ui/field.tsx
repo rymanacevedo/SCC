@@ -21,7 +21,6 @@ interface FieldBaseProps {
   capture?: (element: HTMLTextAreaElement) => void;
 }
 
-/** Only a plain text-like input takes a mask; textarea, select and month can't. */
 interface MaskedInputProps {
   type?: 'text' | 'tel' | 'email';
   options?: undefined;
@@ -33,7 +32,6 @@ interface MaskedInputProps {
 export type FieldProps = FieldBaseProps &
   (MaskedInputProps | { mask?: undefined });
 
-/** Field props without the per-render value and errors, keeping the union. */
 export type FieldConfig = FieldProps extends infer Props
   ? Props extends FieldProps
     ? Omit<Props, 'value' | 'errors'>
@@ -60,7 +58,6 @@ export function controlClass(
   );
 }
 
-/** Input types whose setSelectionRange doesn't throw (HTML spec). */
 const SELECTABLE_TYPES = new Set(['text', 'tel', 'search', 'url', 'password']);
 
 function inputMaskMixins(mask: InputMask) {
@@ -84,9 +81,6 @@ function inputMaskMixins(mask: InputMask) {
     previous = edit.value;
     hadSelection = undefined;
   };
-  // Rewriting the value mid-composition breaks the IME, so composition
-  // updates pass through and the mask runs once on compositionend, against
-  // the value from before the composition started.
   const composing = (event: InputEvent) =>
     event.isComposing || event.inputType === 'insertCompositionText';
   return [
