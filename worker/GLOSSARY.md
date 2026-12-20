@@ -64,6 +64,12 @@ The single place that turns validated environment config into a concrete `Langua
 
 Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **accepted and implemented.**
 
+## Personal history
+
+### Email suppression
+The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint.
+_Avoid_: blocklist, bounce list, unsubscribe
+
 ## Quality measurement
 
 Test, Component test, Controller test, Contract test, Flow test, Eval, and Bake-off are system-wide terms; they live in the root [`GLOSSARY.md`](../GLOSSARY.md). The generation seam is the surface Tests and Evals drive.

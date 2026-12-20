@@ -91,6 +91,10 @@ _Avoid_: Draft, Export, submission
 The owner's chronological history of dated Resume versions, each with a short description of what changed.
 _Avoid_: activity log, case history
 
+**Verification code**:
+A single-use 6-digit code sent to a Sign-in email and entered in the requesting tab to verify ownership before saving or opening a Resume timeline.
+_Avoid_: OTP, magic link, token, PIN
+
 ## API
 
 **API client**:
