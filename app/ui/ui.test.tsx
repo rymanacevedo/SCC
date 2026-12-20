@@ -203,7 +203,6 @@ test('a masked Field on an input without a text selection still formats edits', 
     <Field name="contact" label="Contact" type="email" mask={phoneMask} />,
   );
   const input = view.$('#contact') as HTMLInputElement;
-  // The HTML spec throws here for email inputs; happy-dom does not.
   input.setSelectionRange = () => {
     throw new DOMException('No selection on email', 'InvalidStateError');
   };
