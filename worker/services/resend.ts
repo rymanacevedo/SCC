@@ -1,6 +1,5 @@
 import { withDeadline } from '../lib/deadline.ts';
 
-export const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 export const RESEND_ATTEMPT_DEADLINE_MS = 8_000;
 export const RESEND_MAX_ATTEMPTS = 2;
 export const VERIFICATION_EMAIL_SUBJECT = 'Your SCC verification code';
@@ -38,6 +37,7 @@ export function verificationEmail(code: string) {
 
 export async function sendVerificationCode({
   apiKey,
+  baseUrl,
   from,
   to,
   code,
@@ -45,6 +45,8 @@ export async function sendVerificationCode({
   signal,
 }: {
   apiKey: string;
+  // Resend's API origin, or the loopback stub of an offline Flow test.
+  baseUrl: string;
   from: string;
   to: string;
   code: string;
@@ -59,7 +61,7 @@ export async function sendVerificationCode({
       status = await withDeadline(
         { upstream: 'resend', timeoutMs: RESEND_ATTEMPT_DEADLINE_MS, signal },
         async (attemptSignal) => {
-          const response = await fetch(RESEND_EMAILS_URL, {
+          const response = await fetch(`${baseUrl}/emails`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${apiKey}`,

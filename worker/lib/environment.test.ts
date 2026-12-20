@@ -49,6 +49,7 @@ describe('environment validation', () => {
       emailHashPepper: PEPPER,
       resendApiKey: 're_test',
       emailFrom: 'SCC Resume Builder <login@auth.avocadotechgroup.com>',
+      resendBaseUrl: 'https://api.resend.com',
       retentionMs: 15_552_000_000,
       emailDailyLimit: 100,
     });
@@ -62,8 +63,10 @@ describe('environment validation', () => {
         EMAIL_FROM: 'SCC <codes@example.com>',
         TIMELINE_RETENTION_DAYS: '30',
         EMAIL_DAILY_LIMIT: '250',
+        RESEND_BASE_URL: 'http://127.0.0.1:8788/',
       }),
     ).toMatchObject({
+      resendBaseUrl: 'http://127.0.0.1:8788',
       emailFrom: 'SCC <codes@example.com>',
       retentionMs: 2_592_000_000,
       emailDailyLimit: 250,

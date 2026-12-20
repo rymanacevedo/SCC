@@ -65,6 +65,7 @@ const OPTIONAL_WORKER_KEYS = [
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
   'RESEND_API_KEY',
+  'RESEND_BASE_URL',
   'RESEND_WEBHOOK_SECRET',
   'EMAIL_FROM',
   'TIMELINE_RETENTION_DAYS',
@@ -206,7 +207,7 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the eight credentials as secrets and nothing else', () => {
+test('the environment schema marks the nine credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
@@ -215,6 +216,7 @@ test('the environment schema marks the eight credentials as secrets and nothing 
     'OPENAI_API_KEY',
     'RESEND_API_KEY',
     'RESEND_WEBHOOK_SECRET',
+    'SCC_E2E_WEBHOOK_SECRET',
     'TURNSTILE_SECRET_KEY',
   ]);
 }, SPAWN_TIMEOUT);
@@ -236,6 +238,8 @@ const FLOW_TEST_VALUES = {
   OPENAI_API_KEY: 'flow-stub',
   OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
   OPENAI_MODEL: 'gpt-5-nano',
+  RESEND_API_KEY: 'flow-stub',
+  RESEND_BASE_URL: 'http://127.0.0.1:8788',
 };
 
 function workerAccepts(values: Record<string, string>): boolean {
@@ -318,6 +322,12 @@ const SCHEMA_CASES: SchemaCase[] = [
     'a base URL with spaces around it',
     { OPENAI_BASE_URL: ' https://api.example.com/v1 ' },
     true,
+  ),
+  changed(
+    'a Resend base URL that is not a URL',
+    { RESEND_BASE_URL: 'nope' },
+    false,
+    { key: 'RESEND_BASE_URL', reason: /Invalid URL/ },
   ),
   changed('a model id with a slash', { OPENAI_MODEL: 'qwen/qwen3:8b' }, true),
   changed('a retention in whole days', { TIMELINE_RETENTION_DAYS: '90' }, true),

@@ -10,9 +10,18 @@ const previousVars = (await Bun.file(varsPath).exists())
   ? await readFile(varsPath)
   : undefined;
 const downloadsDirectory = await mkdtemp(join(tmpdir(), 'scc-flow-'));
+// Each run gets empty Durable Objects, so no run meets another's Resume
+// timelines, Email suppressions or spent email limits (or a developer's).
+const stateDirectory = await mkdtemp(join(tmpdir(), 'scc-flow-state-'));
+const STUB = 'http://127.0.0.1:8788';
+// Made up for this run and known only to its Worker and its Flow tests.
+const secret = () =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
+const webhookSecret = `whsec_${secret()}`;
 const env: Record<string, string | undefined> = {
   ...process.env,
   CLOUDFLARE_CF_FETCH_PATH: resolve('e2e/cf-us.json'),
+  SCC_E2E_STATE: stateDirectory,
 };
 function spawn(command: string[], childEnv = env) {
   const child = Bun.spawn(command, {
@@ -24,9 +33,9 @@ function spawn(command: string[], childEnv = env) {
   return child;
 }
 
-async function run(command: string[], childEnv = env) {
+async function run(command: string[], childEnv = env, timeoutMs = 120_000) {
   const child = spawn(command, childEnv);
-  const timeout = setTimeout(() => child.kill(), 120_000);
+  const timeout = setTimeout(() => child.kill(), timeoutMs);
   const code = await child.exited;
   clearTimeout(timeout);
   if (code) throw new Error(`${command.join(' ')} exited ${code}`);
@@ -43,7 +52,7 @@ async function ready(url: string, child: ReturnType<typeof Bun.spawn>) {
   throw new Error(`Timed out waiting for ${url}`);
 }
 try {
-  for (const url of ['http://localhost:5199', 'http://127.0.0.1:8788/health']) {
+  for (const url of ['http://localhost:5199', `${STUB}/health`]) {
     let occupied = false;
     try {
       await fetch(url);
@@ -53,7 +62,16 @@ try {
   }
   await writeFile(
     varsPath,
-    'OPENAI_API_KEY=flow-stub\nOPENAI_BASE_URL=http://127.0.0.1:8788/v1\nGITHUB_TOKEN=flow-stub\n',
+    [
+      'OPENAI_API_KEY=flow-stub',
+      `OPENAI_BASE_URL=${STUB}/v1`,
+      'GITHUB_TOKEN=flow-stub',
+      'RESEND_API_KEY=flow-stub',
+      `RESEND_BASE_URL=${STUB}`,
+      `EMAIL_HASH_PEPPER=${secret()}`,
+      `RESEND_WEBHOOK_SECRET=${webhookSecret}`,
+      '',
+    ].join('\n'),
   );
   await run(['bun', 'run', 'build']);
   const chrome = await install({
@@ -62,7 +80,7 @@ try {
     cacheDir: resolve('.cache/scc-chrome'),
   });
   const stub = spawn(['bun', 'e2e/openai-stub.ts'], { ...env, PORT: '8788' });
-  await ready('http://127.0.0.1:8788/health', stub);
+  await ready(`${STUB}/health`, stub);
   const preview = spawn([
     'node',
     'node_modules/vite/bin/vite.js',
@@ -71,12 +89,25 @@ try {
     '5199',
   ]);
   await ready('http://localhost:5199', preview);
-  await run(['bun', 'test', './e2e/journey.e2e.ts', './e2e/history.e2e.ts'], {
-    ...env,
-    SCC_E2E_ORIGIN: 'http://localhost:5199',
-    SCC_E2E_CHROME: chrome.executablePath,
-    SCC_E2E_DOWNLOADS: downloadsDirectory,
-  });
+  await run(
+    [
+      'bun',
+      'test',
+      './e2e/journey.e2e.ts',
+      './e2e/history.e2e.ts',
+      './e2e/timeline.e2e.ts',
+    ],
+    {
+      ...env,
+      SCC_E2E_ORIGIN: 'http://localhost:5199',
+      SCC_E2E_CHROME: chrome.executablePath,
+      SCC_E2E_DOWNLOADS: downloadsDirectory,
+      SCC_E2E_STUB: STUB,
+      SCC_E2E_WEBHOOK_SECRET: webhookSecret,
+    },
+    // The timeline journey waits out two real resend cooldowns.
+    480_000,
+  );
 } finally {
   for (const child of children.reverse()) {
     if (child.exitCode === null) child.kill();
@@ -85,4 +116,5 @@ try {
   if (previousVars) await writeFile(varsPath, previousVars);
   else await rm(varsPath, { force: true });
   await rm(downloadsDirectory, { recursive: true, force: true });
+  await rm(stateDirectory, { recursive: true, force: true });
 }

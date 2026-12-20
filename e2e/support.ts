@@ -1,5 +1,10 @@
-import puppeteer, { type Page } from 'puppeteer';
+import puppeteer, {
+  type Browser,
+  type ElementHandle,
+  type Page,
+} from 'puppeteer';
 import { seededEnvelope } from './fixtures.ts';
+import type { CapturedEmail } from './resend-stub.ts';
 export async function openBrowser() {
   if (
     process.env.SCC_E2E_ORIGIN !== 'http://localhost:5199' ||
@@ -37,13 +42,48 @@ export async function seed(page: Page) {
     seededEnvelope(),
   );
 }
-export async function waitPath(page: Page, path: string) {
+export async function waitPath(page: Page, path: string, timeout = 15000) {
   await page.waitForFunction(
     (path) =>
       location.pathname === path &&
       !document.querySelector('form[aria-busy="true"]'),
-    { timeout: 15000 },
+    { timeout },
     path,
+  );
+}
+// Clicks like someone who can see the control: the sticky save dock covers
+// the foot of the viewport, so the control is scrolled clear of it first.
+export async function click(page: Page, selector: string) {
+  const control = await page.waitForSelector(selector);
+  if (!control) throw new Error(`Nothing to click at ${selector}`);
+  await control.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await control.click();
+}
+// Clicks the enabled button or link with exactly this label.
+export async function clickLabel(page: Page, label: string) {
+  const control = await page.waitForFunction(
+    (label) =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>(
+          'button, a',
+        ),
+      ].find(
+        (node) =>
+          node.textContent?.trim() === label &&
+          !(node as HTMLButtonElement).disabled,
+      ),
+    {},
+    label,
+  );
+  const element = control.asElement() as ElementHandle<Element>;
+  await element.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await element.click();
+}
+export async function waitText(page: Page, text: string) {
+  await page.waitForFunction(
+    (text) => document.body.innerText.includes(text),
+    {},
+    text,
   );
 }
 export async function submit(
@@ -51,13 +91,11 @@ export async function submit(
   path: string,
   button = 'nav button[type="submit"]',
 ) {
-  await page.waitForSelector(button);
-  await page.click(button);
+  await click(page, button);
   await waitPath(page, path);
 }
 export async function previous(page: Page, path: string) {
-  await page.waitForSelector('form nav a');
-  await page.click('form nav a');
+  await click(page, 'form nav a');
   await waitPath(page, path);
 }
 export const levelButton = (level: string) =>
@@ -86,4 +124,23 @@ export async function waitStored(
       throw new Error('Timed out waiting for the stored envelope');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+// The emails the loopback Resend stub captured for one address, once there
+// are at least `count` of them.
+export async function emailsTo(address: string, count: number) {
+  const url = `${process.env.SCC_E2E_STUB}/emails?to=${encodeURIComponent(address)}`;
+  const deadline = Date.now() + 60000;
+  for (;;) {
+    const emails = (await (await fetch(url)).json()) as CapturedEmail[];
+    if (emails.length >= count) return emails;
+    if (Date.now() > deadline)
+      throw new Error(`Timed out waiting for email ${count}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+// The session cookie as Chrome holds it; page script cannot read it.
+export async function sessionCookie(browser: Browser) {
+  return (await browser.cookies()).find(
+    (cookie) => cookie.name === '__Host-scc-session',
+  );
 }

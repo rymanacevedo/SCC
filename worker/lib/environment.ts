@@ -25,10 +25,12 @@ export const DEFAULT_EMAIL_FROM =
   'SCC Resume Builder <login@auth.avocadotechgroup.com>';
 export const DEFAULT_TIMELINE_RETENTION_DAYS = 180;
 export const DEFAULT_EMAIL_DAILY_LIMIT = 100;
+export const DEFAULT_RESEND_BASE_URL = 'https://api.resend.com';
 
 export const timelineEnvironmentSchema = z.object({
   EMAIL_HASH_PEPPER: z.string().min(32),
   RESEND_API_KEY: z.string().min(1),
+  RESEND_BASE_URL: z.url().optional(),
   EMAIL_FROM: z.string().min(1).optional(),
   TIMELINE_RETENTION_DAYS: z
     .string()
@@ -64,6 +66,7 @@ export type TimelineEnvSchema = {
   emailHashPepper: string;
   resendApiKey: string;
   emailFrom: string;
+  resendBaseUrl: string;
   retentionMs: number;
   emailDailyLimit: number;
 };
@@ -154,6 +157,10 @@ export function validateTimelineEnvironment(
     emailHashPepper: parsed.EMAIL_HASH_PEPPER,
     resendApiKey: parsed.RESEND_API_KEY,
     emailFrom: parsed.EMAIL_FROM ?? DEFAULT_EMAIL_FROM,
+    resendBaseUrl: (parsed.RESEND_BASE_URL ?? DEFAULT_RESEND_BASE_URL).replace(
+      /\/+$/,
+      '',
+    ),
     retentionMs:
       Number(
         parsed.TIMELINE_RETENTION_DAYS ?? DEFAULT_TIMELINE_RETENTION_DAYS,

@@ -163,6 +163,33 @@ function save(cookie: string | undefined, body: Record<string, unknown>) {
 
 const wrongCode = (code: string) => (code === '000000' ? '000001' : '000000');
 
+test('a configured Resend base URL receives the Verification code email instead of Resend', async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).startsWith('https://challenges.cloudflare.com/'))
+      return Response.json({
+        success: true,
+        hostname: 'scc.example',
+        action: 'email-code',
+      });
+    urls.push(String(input));
+    sent.push({
+      headers: new Headers(init?.headers),
+      body: JSON.parse(String(init?.body)),
+    });
+    return Response.json({ id: 'email-1' });
+  }) as unknown as typeof fetch;
+
+  const { response, code } = await requestCode(
+    EMAIL,
+    api({ RESEND_BASE_URL: 'http://127.0.0.1:8788' }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(urls).toEqual(['http://127.0.0.1:8788/emails']);
+  expect(code).toMatch(/^\d{6}$/);
+});
+
 test('requesting a code emails a minimal message and stores only a salted challenge', async () => {
   const { response, challengeId, code } =
     await requestCode('  Ada@Example.COM ');

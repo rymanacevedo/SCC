@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import { createHmac } from 'node:crypto';
 import { RESEND_WEBHOOK_PATH } from '../shared/routes.ts';
 import {
   createMemoryEmailSuppression,
   createMemoryResumeTimeline,
 } from '../test/contract-request.ts';
+import { signSvix } from '../test/svix.ts';
 import { emailHash } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
 
@@ -67,13 +67,11 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-// Svix signs `<id>.<timestamp>.<body>` with the base64 secret after `whsec_`.
 function sign(
   body: string,
   { id = 'msg_contract', timestamp = Math.floor(now / 1000), secret = SECRET },
 ) {
-  const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
-  return `v1,${createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64')}`;
+  return signSvix(body, { id, timestamp, secret });
 }
 
 function deliver(

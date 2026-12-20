@@ -153,8 +153,13 @@ export function createPersonalHistory(env: object) {
 
   return {
     async requestCode({ email }: { email: string }, request: Request) {
-      const { resendApiKey, emailFrom, emailHashPepper, emailDailyLimit } =
-        config();
+      const {
+        resendApiKey,
+        resendBaseUrl,
+        emailFrom,
+        emailHashPepper,
+        emailDailyLimit,
+      } = config();
       const unchecked = await emailCheck(request);
       if (unchecked) return unchecked;
 
@@ -203,6 +208,7 @@ export function createPersonalHistory(env: object) {
       const { challengeId, code } = await owner.requestCode();
       const sent = await sendVerificationCode({
         apiKey: resendApiKey,
+        baseUrl: resendBaseUrl,
         from: emailFrom,
         to: email,
         code,

@@ -17,6 +17,7 @@ For local work put them in `.dev.vars`.
 - `TIMELINE_RETENTION_DAYS`: whole days of inactivity before a Resume timeline is deleted. Defaults to `180`. Lowering it never shortens a period an owner already has.
 
 - `EMAIL_DAILY_LIMIT`: Verification code emails sent per UTC day across every Sign-in email. Defaults to `100`. Raise it one warm-up wave at a time.
+- `RESEND_BASE_URL`: where Verification code emails are posted (`<base>/emails`), with `RESEND_API_KEY` as the bearer. Defaults to `https://api.resend.com`. Leave it unset in production: only the Flow test runner sets it, to its loopback stub.
 
 ## Turnstile
 
