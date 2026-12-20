@@ -70,6 +70,7 @@ const OPTIONAL_WORKER_KEYS = [
   'EMAIL_FROM',
   'TIMELINE_RETENTION_DAYS',
   'EMAIL_DAILY_LIMIT',
+  'RESEND_COOLDOWN_SECONDS',
 ];
 
 test('the Worker environment schema declares the required and optional keys', () => {
