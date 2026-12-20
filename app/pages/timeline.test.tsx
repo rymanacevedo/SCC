@@ -200,6 +200,35 @@ test('Continue editing latest asks before replacing unsaved local work', async (
   expect(page.navigations).toEqual(['/resume']);
 });
 
+test('Continue editing latest during a save keeps the tab on Latest when the old save is refused afterwards', async () => {
+  serve();
+  storeLocal(LOCAL);
+  syncStorage.markSaved('version-1', FIRST_RESUME);
+  let land: (response: Response) => void = () => {};
+  api.replies['/api/timeline/versions'] = [
+    () => new Promise<Response>((resolve) => (land = resolve)),
+  ];
+  syncRunner.trigger();
+  const page = await mount();
+  expect(syncRunner.status()).toBe('saving');
+
+  await page.click('Continue editing latest');
+  await page.click('Replace and continue');
+  await page.view.act(async () => {
+    land(Response.json({ error: 'stale', latest: LATEST }, { status: 412 }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+
+  expect(local().user).toEqual(LATEST_RESUME);
+  expect(syncStorage.baseVersionId()).toBe('version-2');
+  expect(syncRunner.status()).toBe('saved');
+  expect(syncRunner.conflict()).toBeUndefined();
+  expect(
+    api.calls.filter(({ method }) => method === 'POST').map(({ body }) => body),
+  ).toEqual([expect.objectContaining({ baseVersionId: 'version-1' })]);
+  expect(page.navigations).toEqual(['/resume']);
+});
+
 test('a tab already editing the saved Latest continues without being replaced', async () => {
   serve();
   storeLocal(LATEST_RESUME, { experience: { jobTitle: 'Unfinished' } });
