@@ -13,12 +13,7 @@ import {
 import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import type { Envelope, UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
-import {
-  checkbox,
-  entryFormValues,
-  type FormValues,
-  isChecked,
-} from './form.ts';
+import { entryFormValues, type FormValues, isChecked } from './form.ts';
 import { createEntryHub } from './hub.tsx';
 
 export const EDUCATION_CAP_ERROR = 'You can add up to three schools.';
@@ -156,27 +151,25 @@ export function educationControllers(storage: UserStorage) {
               ),
             }),
           ),
-          z
-            .extend(BaseEducationSchema, { currentlyEnrolled: checkbox() })
-            .check(
-              z.superRefine((value, ctx) => {
-                if (!value.degree.trim())
-                  ctx.addIssue({
-                    code: 'custom',
-                    path: ['degree'],
-                    message: 'Degree is required.',
-                  });
-                if (
-                  value.educationLevel !== 'Certificate' &&
-                  !value.location.trim()
-                )
-                  ctx.addIssue({
-                    code: 'custom',
-                    path: ['location'],
-                    message: 'Location is required.',
-                  });
-              }),
-            ),
+          BaseEducationSchema.check(
+            z.superRefine((value, ctx) => {
+              if (!value.degree.trim())
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['degree'],
+                  message: 'Degree is required.',
+                });
+              if (
+                value.educationLevel !== 'Certificate' &&
+                !value.location.trim()
+              )
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['location'],
+                  message: 'Location is required.',
+                });
+            }),
+          ),
         ),
         envelope,
         url,

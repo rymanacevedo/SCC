@@ -126,6 +126,7 @@ test('education Controller tests add three, refuse fourth, edit by id at cap, de
       degree: 'Biology',
       location: 'Boston',
       graduationDate: '2024',
+      currentlyEnrolled: 'on',
     }),
   );
   expect(committed.headers.get('Location')).toBe('/education-summary');
@@ -137,9 +138,10 @@ test('education Controller tests add three, refuse fourth, edit by id at cap, de
             educationId: first!.educationId,
             schoolName: 'Edited',
             degree: 'Biology',
+            currentlyEnrolled: true,
           },
-          { educationId: second!.educationId },
-          { schoolName: 'Third' },
+          { educationId: second!.educationId, currentlyEnrolled: false },
+          { schoolName: 'Third', currentlyEnrolled: false },
         ],
       },
       drafts: {},
