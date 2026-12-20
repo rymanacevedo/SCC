@@ -748,7 +748,7 @@ test('a Resume over a cap from before the caps is held locally, not sent, until 
   const app = setup();
   app.signedIn();
   const schools = ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId }));
-  const raw = JSON.parse(app.mock.getItem(STORAGE_KEY)!);
+  const raw = JSON.parse(app.mock.getItem(STORAGE_KEY) ?? '{}');
   app.mock.setItem(
     STORAGE_KEY,
     JSON.stringify({ ...raw, user: { ...raw.user, education: schools } }),
