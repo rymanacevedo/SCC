@@ -164,6 +164,7 @@ export function createPersonalHistory(env: object) {
         emailFrom,
         emailHashPepper,
         emailDailyLimit,
+        resendCooldownMs,
       } = config();
       const unchecked = await emailCheck(request);
       if (unchecked) return unchecked;
@@ -173,6 +174,7 @@ export function createPersonalHistory(env: object) {
       const admission = await budget.admitSend({
         network: await networkHash(request),
         address,
+        cooldownMs: resendCooldownMs,
       });
       if (!admission.allowed) return limited(AUTH_PATHS.requestCode, admission);
 

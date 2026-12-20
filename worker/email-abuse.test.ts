@@ -499,3 +499,27 @@ test('a Resume timeline that cannot start a challenge refunds the Sign-in email 
   expect((await requestCode({ router: capped })).status).toBe(200);
   expect(emails).toHaveLength(1);
 });
+
+test('a configured resend cooldown replaces the 60-second wait', async () => {
+  const quick = api({ RESEND_COOLDOWN_SECONDS: '5' });
+  expect((await requestCode({ router: quick })).status).toBe(200);
+  now += 3 * SECOND_MS;
+  expect(await refusal(await requestCode({ router: quick }))).toMatchObject({
+    status: 429,
+    code: 'cooldown',
+    retryAfter: '2',
+  });
+  now += 2 * SECOND_MS;
+  expect((await requestCode({ router: quick })).status).toBe(200);
+});
+
+test.each([['0'], ['-5'], ['1.5'], ['soon']])(
+  'a RESEND_COOLDOWN_SECONDS of %p fails closed as a 500',
+  async (seconds) => {
+    expect(
+      (await requestCode({ router: api({ RESEND_COOLDOWN_SECONDS: seconds }) }))
+        .status,
+    ).toBe(500);
+    expect(emails).toEqual([]);
+  },
+);

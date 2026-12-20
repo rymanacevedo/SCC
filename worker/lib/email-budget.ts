@@ -1,5 +1,3 @@
-import { RESEND_COOLDOWN_SECONDS } from '../../shared/schemas/timeline.ts';
-
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -7,7 +5,6 @@ const DAY_MS = 24 * HOUR_MS;
 type Window = { limit: number; windowMs: number };
 
 export const EMAIL_BUDGET_LIMITS = {
-  resendCooldownMs: RESEND_COOLDOWN_SECONDS * 1000,
   address: [
     { limit: 5, windowMs: HOUR_MS },
     { limit: 10, windowMs: DAY_MS },
@@ -17,7 +14,7 @@ export const EMAIL_BUDGET_LIMITS = {
     { limit: 60, windowMs: HOUR_MS },
   ],
   networkVerifyAttempts: [{ limit: 30, windowMs: 15 * MINUTE_MS }],
-} as const satisfies Record<string, number | readonly Window[]>;
+} as const satisfies Record<string, readonly Window[]>;
 
 export const EMAIL_BUDGET_POOL = 'email-code';
 
@@ -28,7 +25,11 @@ type Store = {
   list(): Iterable<[string, unknown]>;
 };
 
-export type EmailSender = { network: string; address: string };
+export type EmailSender = {
+  network: string;
+  address: string;
+  cooldownMs: number;
+};
 
 type Refused<Scope extends string> = {
   allowed: false;
@@ -103,7 +104,7 @@ export function createEmailBudget(
   clock: () => number,
 ): EmailBudget {
   return {
-    admitSend({ network, address }) {
+    admitSend({ network, address, cooldownMs }) {
       const now = clock();
       sweep(store, now);
       const networkKey = `sends:${network}`;
@@ -117,10 +118,7 @@ export function createEmailBudget(
       );
       if (networkWait) return refused('network', networkWait);
       const last = addressSends.at(-1);
-      const cooldown =
-        last === undefined
-          ? 0
-          : last + EMAIL_BUDGET_LIMITS.resendCooldownMs - now;
+      const cooldown = last === undefined ? 0 : last + cooldownMs - now;
       const addressWait = wait(addressSends, EMAIL_BUDGET_LIMITS.address, now);
       if (addressWait) return refused('address', addressWait);
       if (cooldown > 0) return refused('cooldown', cooldown);

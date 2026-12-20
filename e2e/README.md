@@ -21,8 +21,8 @@ alike.
 Each run keeps its SQLite Durable Objects in a temporary directory of its own
 (`SCC_E2E_STATE`), never in `.wrangler/state`, so it starts with no Resume
 timelines, Email suppressions or spent email limits. The email pepper and webhook
-secret are made up per run. `timeline.e2e.ts` waits out two real 60-second resend
-cooldowns, so it takes about two minutes.
+secret are made up per run. The runner shortens the resend cooldown to 10 seconds
+with `RESEND_COOLDOWN_SECONDS`, so `timeline.e2e.ts` waits seconds, not minutes.
 
 `bun run test` does not discover these filenames. Flow tests are never in hooks.
 Fixtures moved byte-for-byte from the baseline perf tooling. `fixtures.ts` adds

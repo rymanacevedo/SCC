@@ -18,6 +18,7 @@ For local work put them in `.dev.vars`.
 
 - `EMAIL_DAILY_LIMIT`: Verification code emails sent per UTC day across every Sign-in email. Defaults to `100`. Raise it one warm-up wave at a time.
 - `RESEND_BASE_URL`: where Verification code emails are posted (`<base>/emails`), with `RESEND_API_KEY` as the bearer. Defaults to `https://api.resend.com`. Leave it unset in production: only the Flow test runner sets it, to its loopback stub.
+- `RESEND_COOLDOWN_SECONDS`: whole seconds one Sign-in email waits between Verification codes. Defaults to `60`. Leave it unset in production: only the Flow test runner sets it, to `10`, so a journey can meet the cooldown and send again without waiting a minute. The app's own countdown after a send stays at 60 seconds.
 
 ## Turnstile
 
@@ -52,4 +53,5 @@ Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-000
 ## Flow tests
 
 - Each run gets its own Durable Object directory, so runs never share Resume timelines, Email suppressions or spent limits.
-- Local workerd can hold a Durable Object's answer for seconds after a cooldown ends, so Flow test waits are deliberately long.
+- The runner sets `RESEND_COOLDOWN_SECONDS=10` (see Optional vars), so `timeline.e2e.ts` waits about 13 seconds for a cooldown instead of 61.
+- Local workerd can hold a Durable Object's answer for seconds after a cooldown ends, so each wait adds 3 seconds to the cooldown.

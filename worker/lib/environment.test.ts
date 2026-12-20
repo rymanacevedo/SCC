@@ -39,7 +39,7 @@ describe('environment validation', () => {
     });
   });
 
-  test('the timeline scope defaults the sender, a 180-day retention and 100 emails a day', () => {
+  test('the timeline scope defaults the sender, a 180-day retention, 100 emails a day and a 60-second resend wait', () => {
     expect(
       validateTimelineEnvironment({
         EMAIL_HASH_PEPPER: PEPPER,
@@ -52,6 +52,7 @@ describe('environment validation', () => {
       resendBaseUrl: 'https://api.resend.com',
       retentionMs: 15_552_000_000,
       emailDailyLimit: 100,
+      resendCooldownMs: 60_000,
     });
   });
 
@@ -64,8 +65,10 @@ describe('environment validation', () => {
         TIMELINE_RETENTION_DAYS: '30',
         EMAIL_DAILY_LIMIT: '250',
         RESEND_BASE_URL: 'http://127.0.0.1:8788/',
+        RESEND_COOLDOWN_SECONDS: '5',
       }),
     ).toMatchObject({
+      resendCooldownMs: 5_000,
       resendBaseUrl: 'http://127.0.0.1:8788',
       emailFrom: 'SCC <codes@example.com>',
       retentionMs: 2_592_000_000,

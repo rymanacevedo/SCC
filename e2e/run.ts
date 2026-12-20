@@ -15,6 +15,7 @@ const STUB = 'http://127.0.0.1:8788';
 const secret = () =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');
 const webhookSecret = `whsec_${secret()}`;
+const RESEND_COOLDOWN_SECONDS = '10';
 const env: Record<string, string | undefined> = {
   ...process.env,
   CLOUDFLARE_CF_FETCH_PATH: resolve('e2e/cf-us.json'),
@@ -65,6 +66,7 @@ try {
       'GITHUB_TOKEN=flow-stub',
       'RESEND_API_KEY=flow-stub',
       `RESEND_BASE_URL=${STUB}`,
+      `RESEND_COOLDOWN_SECONDS=${RESEND_COOLDOWN_SECONDS}`,
       `EMAIL_HASH_PEPPER=${secret()}`,
       `RESEND_WEBHOOK_SECRET=${webhookSecret}`,
       '',
@@ -101,8 +103,9 @@ try {
       SCC_E2E_DOWNLOADS: downloadsDirectory,
       SCC_E2E_STUB: STUB,
       SCC_E2E_WEBHOOK_SECRET: webhookSecret,
+      SCC_E2E_RESEND_COOLDOWN_SECONDS: RESEND_COOLDOWN_SECONDS,
     },
-    480_000,
+    300_000,
   );
 } finally {
   for (const child of children.reverse()) {

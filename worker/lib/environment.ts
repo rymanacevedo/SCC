@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RESEND_COOLDOWN_SECONDS } from '../../shared/schemas/timeline.ts';
 import { SVIX_SECRET_PATTERN } from './svix.ts';
 
 export const geoEnvironmentSchema = z.object({
@@ -40,6 +41,10 @@ export const timelineEnvironmentSchema = z.object({
     .string()
     .regex(/^[1-9]\d{0,8}$/)
     .optional(),
+  RESEND_COOLDOWN_SECONDS: z
+    .string()
+    .regex(/^[1-9]\d{0,4}$/)
+    .optional(),
 });
 
 export const webhookEnvironmentSchema = z.object({
@@ -68,6 +73,7 @@ export type TimelineEnvSchema = {
   resendBaseUrl: string;
   retentionMs: number;
   emailDailyLimit: number;
+  resendCooldownMs: number;
 };
 
 export type WebhookEnvSchema = {
@@ -167,6 +173,8 @@ export function validateTimelineEnvironment(
     emailDailyLimit: Number(
       parsed.EMAIL_DAILY_LIMIT ?? DEFAULT_EMAIL_DAILY_LIMIT,
     ),
+    resendCooldownMs:
+      Number(parsed.RESEND_COOLDOWN_SECONDS ?? RESEND_COOLDOWN_SECONDS) * 1000,
   };
 }
 

@@ -28,7 +28,8 @@ const info = {
   email: CONTACT_EMAIL,
 };
 const EDITED_PHONE = '9375550199';
-const COOLDOWN_MS = 61_000;
+const COOLDOWN_MS =
+  (Number(process.env.SCC_E2E_RESEND_COOLDOWN_SECONDS) + 3) * 1000;
 const WAIT = 60_000;
 const LOCAL_KEYS = ['scc:user', 'scc:user:backup', 'scc:sync'];
 
@@ -221,6 +222,11 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
     await clickLabel(page, 'Continue my resume');
     await waitPath(page, '/', WAIT);
 
+    await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
+    await continueMyResume(page, SIGN_IN_EMAIL);
+    await page.waitForSelector('dialog[open] [name="code"]');
+    sentAt = Date.now();
+    await clickLabel(page, 'Cancel');
     await continueMyResume(page, SIGN_IN_EMAIL);
     await page.waitForFunction(
       () =>
@@ -229,10 +235,10 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
         ),
       { timeout: WAIT },
     );
-    expect(await emailsTo(SIGN_IN_EMAIL, 1)).toHaveLength(1);
+    expect(await emailsTo(SIGN_IN_EMAIL, 2)).toHaveLength(2);
     await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
-    await clickLabel(page, 'Send code');
-    const second = await enterCode(page, SIGN_IN_EMAIL, 2);
+    await continueMyResume(page, SIGN_IN_EMAIL);
+    const second = await enterCode(page, SIGN_IN_EMAIL, 3);
     sentAt = Date.now();
     expect(second.text).not.toBe(first.text);
     await waitPath(page, '/timeline', WAIT);
@@ -260,7 +266,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
 
     await sleep(Math.max(0, sentAt + COOLDOWN_MS - Date.now()));
     await continueMyResume(page, SIGN_IN_EMAIL);
-    await enterCode(page, SIGN_IN_EMAIL, 3);
+    await enterCode(page, SIGN_IN_EMAIL, 4);
     await waitText(page, 'No saved resume for this email yet.');
     expect(new URL(page.url()).pathname).toBe('/');
     expect(
@@ -273,7 +279,7 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
   } finally {
     await browser.close();
   }
-}, 330_000);
+}, 120_000);
 
 test('a Sign-in email that bounced is refused a code and sent nothing', async () => {
   const body = JSON.stringify({
