@@ -8,8 +8,11 @@ import {
   stubTurnstile,
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
+import { readTimeline } from '../api.ts';
+import { cleanTabRefresh } from '../timeline/clean-tab-refresh.ts';
+import { ownerSession } from '../timeline/owner-session.ts';
 import { syncRunner } from '../timeline/sync-runner.ts';
-import { SYNC_KEY } from '../timeline/sync-state.ts';
+import { SYNC_KEY, syncStorage } from '../timeline/sync-state.ts';
 import { STORAGE_KEY } from '../user.ts';
 import { HomePage } from './home.tsx';
 
@@ -226,9 +229,10 @@ test('returning over unsaved local work asks first, and keeping it changes nothi
     expect(home.button(choice)).toBeDefined();
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
 
+  api.replies['/api/auth/sign-out'] = [jsonReply({ ok: true })];
   await home.click('Keep working here');
   expect(home.dialog.open).toBe(false);
-  expect(api.calls).toHaveLength(2);
+  expect(api.paths().slice(2)).toEqual(['/api/auth/sign-out']);
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
   expect(home.navigations).toEqual([]);
@@ -340,4 +344,33 @@ test('a Turnstile check that fails on the card says so and sends nothing more', 
   ]);
   expect(api.paths()).toEqual(['/api/auth/request-code']);
   expect(home.dialog.open).toBe(false);
+});
+
+test('a tab returned home because its session ended says so, once, with nothing of the owner left', async () => {
+  storeLocal({ user: summaryUser });
+  syncStorage.markSaved('version-1', summaryUser);
+  ownerSession.start();
+  try {
+    api.replies['/api/timeline?background=1'] = [
+      jsonReply({ error: 'private' }, 401),
+    ];
+    await readTimeline({ background: true });
+    expect(window.sessionStorage.length).toBe(0);
+
+    const home = mount();
+    const notice = home.view.$('[data-session-notice]');
+    expect(notice?.textContent).toBe(
+      'Your session ended. Sign in again to continue.',
+    );
+    expect(notice?.getAttribute('role')).toBe('status');
+    expect(home.view.$('form[data-continue-email]')).not.toBeNull();
+    expect(mount().view.$('[data-session-notice]')).toBeNull();
+  } finally {
+    ownerSession.stop();
+    cleanTabRefresh.stop();
+  }
+});
+
+test('home shows no session notice on an ordinary visit', () => {
+  expect(mount().view.$('[data-session-notice]')).toBeNull();
 });

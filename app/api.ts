@@ -19,12 +19,15 @@ import {
 } from '../shared/schemas/generation.ts';
 import {
   cancelCodeResponseSchema,
+  deleteTimelineResponseSchema,
+  deleteVersionResponseSchema,
   requestCodeResponseSchema,
   type ResumeVersion,
   resumeSnapshotResponseSchema,
   saveConflictResponseSchema,
   type SaveVersionRequest,
   saveVersionResponseSchema,
+  signOutResponseSchema,
   timelineResponseSchema,
   verifyCodeResponseSchema,
 } from '../shared/schemas/timeline.ts';
@@ -133,18 +136,41 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
+// Every request made as the signed-in owner goes through here, so a tab
+// learns that its session ended (idle expiry, Delete all saved data on another
+// device) from whichever request meets the 401 first.
+const sessionEndListeners = new Set<() => void>();
+export function onSessionEnded(listener: () => void) {
+  sessionEndListeners.add(listener);
+  return () => {
+    sessionEndListeners.delete(listener);
+  };
+}
+async function asOwner<R extends Result<unknown>>(request: Promise<R>) {
+  const result = await request;
+  if (!result.ok && result.status === 401)
+    for (const listener of sessionEndListeners) listener();
+  return result;
+}
+// A background request is a clean tab checking for a newer Latest or a save
+// retried on a timer; the Worker does not count it as the owner being active.
+type Activity = { background?: boolean };
+const withActivity = (path: string, { background = false }: Activity) =>
+  background ? `${path}?background=1` : path;
+
 // A 412 also carries the Latest the save was refused against (`null` when the
 // Worker named none), which is what the owner reviews before choosing a copy.
 export type SaveVersionResult = Result<
   z.infer<typeof saveVersionResponseSchema>
 > & { latest?: ResumeVersion | null };
-export async function saveVersion(
+async function sendSave(
   input: SaveVersionRequest,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  activity: Activity,
 ): Promise<SaveVersionResult> {
   const refused: { latest: ResumeVersion | null } = { latest: null };
   const result = await post(
-    TIMELINE_VERSIONS_PATH,
+    withActivity(TIMELINE_VERSIONS_PATH, activity),
     input,
     saveVersionResponseSchema,
     signal,
@@ -164,24 +190,50 @@ export async function saveVersion(
     ? { ...result, ...refused }
     : result;
 }
-// A background read is a clean tab checking for a newer Latest; the Worker does
-// not count it as the owner being active.
-export const readTimeline = (
-  { background = false }: { background?: boolean } = {},
+export const saveVersion = (
+  input: SaveVersionRequest,
   signal?: AbortSignal,
-) =>
-  get(
-    background ? `${TIMELINE_PATH}?background=1` : TIMELINE_PATH,
-    timelineResponseSchema,
-    signal,
+  activity: Activity = {},
+) => asOwner(sendSave(input, signal, activity));
+export const readTimeline = (activity: Activity = {}, signal?: AbortSignal) =>
+  asOwner(
+    get(withActivity(TIMELINE_PATH, activity), timelineResponseSchema, signal),
   );
 export const readVersion = (
   versionId: string,
   signal?: AbortSignal,
-  { background = false }: { background?: boolean } = {},
+  activity: Activity = {},
 ) =>
-  get(
-    `${timelineVersionPath(versionId)}${background ? '?background=1' : ''}`,
-    resumeSnapshotResponseSchema,
-    signal,
+  asOwner(
+    get(
+      withActivity(timelineVersionPath(versionId), activity),
+      resumeSnapshotResponseSchema,
+      signal,
+    ),
   );
+// Deleting Latest names it as the base, so a Latest that moved on another
+// device is not the one deleted.
+export const deleteVersion = (
+  versionId: string,
+  baseVersionId: string,
+  signal?: AbortSignal,
+) =>
+  asOwner(
+    call(
+      `${timelineVersionPath(versionId)}?baseVersionId=${encodeURIComponent(baseVersionId)}`,
+      { method: 'DELETE' },
+      deleteVersionResponseSchema,
+      signal,
+    ),
+  );
+export const deleteTimeline = (signal?: AbortSignal) =>
+  asOwner(
+    call(
+      TIMELINE_PATH,
+      { method: 'DELETE' },
+      deleteTimelineResponseSchema,
+      signal,
+    ),
+  );
+export const signOut = (signal?: AbortSignal) =>
+  post(AUTH_PATHS.signOut, {}, signOutResponseSchema, signal);

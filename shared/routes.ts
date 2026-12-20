@@ -22,6 +22,7 @@ export const AUTH_PATHS = {
   requestCode: '/api/auth/request-code',
   verifyCode: '/api/auth/verify-code',
   cancelCode: '/api/auth/cancel-code',
+  signOut: '/api/auth/sign-out',
 } as const;
 export const RESEND_WEBHOOK_PATH = '/api/webhooks/resend';
 export const TIMELINE_PATH = '/api/timeline';
@@ -33,6 +34,7 @@ export const timelineVersionPath = (versionId: string) =>
 export const API_ROUTE_PATTERNS = [
   AUTH_PATHS.cancelCode,
   AUTH_PATHS.requestCode,
+  AUTH_PATHS.signOut,
   AUTH_PATHS.verifyCode,
   '/api/csp-report',
   '/api/errors',

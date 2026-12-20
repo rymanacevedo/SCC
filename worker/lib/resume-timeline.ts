@@ -1,11 +1,13 @@
 import { diffResume } from '../../shared/resumeDiff.ts';
-import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
+import {
+  type ResumeVersion,
+  SESSION_IDLE_MS,
+} from '../../shared/schemas/timeline.ts';
 import type { User } from '../../shared/schemas/user.ts';
 import { constantTimeEqual, hmacHex, randomToken, sha256Hex } from './hash.ts';
 
 export const CHALLENGE_TTL_MS = 15 * 60_000;
 export const CHALLENGE_MAX_FAILED_ATTEMPTS = 5;
-export const SESSION_IDLE_MS = 80 * 60_000;
 export const SESSION_LIMIT = 10;
 export const VERSION_LIMIT = 200;
 export const SAVE_RECORD_TTL_MS = 24 * 60 * 60_000;
@@ -84,9 +86,17 @@ export type SaveOutcome =
   | { status: 'conflict'; latest: ResumeVersion | null }
   | { status: 'full' };
 
-// A background read (a clean tab checking for a newer Latest) must not keep an
-// abandoned session alive, so only a foreground read slides the idle expiry.
+// A background request (a clean tab checking for a newer Latest, a save retried
+// on a timer) must not keep an abandoned session alive, so only a foreground
+// request slides the idle expiry.
 export type ReadOptions = { foreground: boolean };
+export type DeleteVersionOutcome =
+  | { status: 'deleted'; latest: ResumeVersion }
+  | { status: 'unauthorized' }
+  | { status: 'missing' }
+  | { status: 'conflict'; latest: ResumeVersion }
+  | { status: 'last' };
+export type DeleteTimelineOutcome = { status: 'deleted' | 'unauthorized' };
 export type TimelineOutcome =
   | { status: 'found'; versions: ResumeVersion[] }
   | { status: 'unauthorized' };
@@ -106,7 +116,15 @@ export type TimelineOwner = {
   saveVersion(
     session: SessionCredentials,
     save: SaveInput,
+    options?: ReadOptions,
   ): Promise<SaveOutcome>;
+  deleteVersion(
+    session: SessionCredentials,
+    versionId: string,
+    baseVersionId: string | undefined,
+  ): Promise<DeleteVersionOutcome>;
+  deleteTimeline(session: SessionCredentials): Promise<DeleteTimelineOutcome>;
+  signOut(session: SessionCredentials): Promise<void>;
   readTimeline(
     session: SessionCredentials,
     options: ReadOptions,
@@ -347,11 +365,12 @@ export function createTimelineOwner(
     async saveVersion(
       session,
       { resume, saveId, previousSaveId, baseVersionId },
+      { foreground } = { foreground: true },
     ) {
       const secretHash = await sha256Hex(session.secret);
       return settle<SaveOutcome>((now) => {
         const current = owner();
-        if (!current || !authenticate(session, secretHash, now))
+        if (!current || !authenticate(session, secretHash, now, foreground))
           return { wiped: false, value: { status: 'unauthorized' } };
         const kept = keepAlive(current, now);
         kv.put(OWNER_KEY, kept);
@@ -445,6 +464,57 @@ export function createTimelineOwner(
           `${VERSION_PREFIX}${found.sequence}`,
         ) as StoredVersion;
         return { status: 'found', version: found.version, resume };
+      });
+    },
+
+    deleteVersion(session, versionId, baseVersionId) {
+      return read<DeleteVersionOutcome>(session, { foreground: true }, () => {
+        const current = owner() as Owner;
+        const all = versions();
+        const index = all.findIndex(({ version }) => version.id === versionId);
+        const latest = current.latest;
+        if (index < 0 || !latest) return { status: 'missing' };
+        const isLatest = latest.id === versionId;
+        if (isLatest && baseVersionId !== latest.id)
+          return { status: 'conflict', latest: versionOf(latest) };
+        // An empty Resume timeline is not a state: the owner deletes all
+        // saved data instead.
+        if (all.length === 1) return { status: 'last' };
+        const { sequence } = all[index];
+        kv.delete(`${VERSION_PREFIX}${sequence}`);
+        kv.delete(`${VERSION_META_PREFIX}${sequence}`);
+        // A late copy of the save that made this version is answered as
+        // superseded, so it cannot bring the version back.
+        for (const [key, record] of saveRecords())
+          if (record.version?.id === versionId)
+            kv.put(key, { savedAt: record.savedAt } satisfies SaveRecord);
+        const promoted = isLatest
+          ? { ...all[index - 1].version, sequence: all[index - 1].sequence }
+          : latest;
+        kv.put(OWNER_KEY, {
+          ...current,
+          versionCount: all.length - 1,
+          latest: promoted,
+        } satisfies Owner);
+        return { status: 'deleted', latest: versionOf(promoted) };
+      });
+    },
+
+    async deleteTimeline(session) {
+      const secretHash = await sha256Hex(session.secret);
+      return settle<DeleteTimelineOutcome>((now) =>
+        owner() && authenticate(session, secretHash, now, false)
+          ? { wiped: wipe(), value: { status: 'deleted' } }
+          : { wiped: false, value: { status: 'unauthorized' } },
+      );
+    },
+
+    async signOut(session) {
+      const secretHash = await sha256Hex(session.secret);
+      return settle((now) => {
+        if (authenticate(session, secretHash, now, false))
+          kv.delete(`${SESSION_PREFIX}${session.id}`);
+        return { wiped: false, value: undefined };
       });
     },
 

@@ -41,8 +41,28 @@ export class ResumeTimeline extends DurableObject {
     return this.owner().verifyCode(email, challengeId, code);
   }
 
-  saveVersion(session: SessionCredentials, save: SaveInput) {
-    return this.owner().saveVersion(session, save);
+  saveVersion(
+    session: SessionCredentials,
+    save: SaveInput,
+    options?: ReadOptions,
+  ) {
+    return this.owner().saveVersion(session, save, options);
+  }
+
+  deleteVersion(
+    session: SessionCredentials,
+    versionId: string,
+    baseVersionId: string | undefined,
+  ) {
+    return this.owner().deleteVersion(session, versionId, baseVersionId);
+  }
+
+  deleteTimeline(session: SessionCredentials) {
+    return this.owner().deleteTimeline(session);
+  }
+
+  signOut(session: SessionCredentials) {
+    return this.owner().signOut(session);
   }
 
   readTimeline(session: SessionCredentials, options: ReadOptions) {

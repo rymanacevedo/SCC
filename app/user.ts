@@ -209,8 +209,18 @@ export function createUserStorage(
     if (!parsed.success) return { ok: false, error: 'validation' };
     return save({ ...createEnvelope(), user: parsed.data });
   }
+  // Removes the User, its Drafts and any backup of an unreadable envelope.
+  function clear() {
+    try {
+      storage().removeItem(STORAGE_KEY);
+      storage().removeItem(BACKUP_KEY);
+    } catch {
+      // Storage that cannot be reached holds nothing to remove.
+    }
+  }
   return {
     read,
+    clear,
     replace,
     write,
     writeDraft,

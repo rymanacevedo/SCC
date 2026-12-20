@@ -2,12 +2,15 @@ import { type Handle, navigate as navigateTo, on } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import { submittedSections } from '../../shared/resumeDiff.ts';
 import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
-import { readTimeline, readVersion } from '../api.ts';
+import { deleteVersion, readTimeline, readVersion } from '../api.ts';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
+import { adoptVersion } from '../timeline/adopt.ts';
+import { ownerSession } from '../timeline/owner-session.ts';
 import { SaveConflict } from '../timeline/save-conflict.tsx';
 import { SavedAt } from '../timeline/saved-at.tsx';
+import { SignOut } from '../timeline/sign-out.tsx';
 import { syncRunner } from '../timeline/sync-runner.ts';
 import { syncStorage } from '../timeline/sync-state.ts';
 import { Alert } from '../ui/alert.tsx';
@@ -20,14 +23,28 @@ const TIMELINE_FAILED =
   "We couldn't load your Resume timeline. Please try again.";
 const VERSION_FAILED =
   "We couldn't load this Resume version. Please try again.";
+const DELETE_FAILED = "We couldn't delete this version. Please try again.";
+const DELETE_ALL_FAILED =
+  "We couldn't delete your saved data. Please try again.";
+const TIMELINE_CHANGED =
+  'Your Resume timeline changed on another device. Check it and try again.';
+const DELETE_ALL_WARNING =
+  'This permanently deletes your Resume timeline, every saved version and your sign-in email, signs you out on every device, and clears your resume from this browser. It cannot be undone.';
+
+// What the owner is being asked to confirm: deleting one Resume version, or
+// all saved data (`only` when they got there from their only version).
+type Deletion =
+  | { kind: 'version'; version: ResumeVersion }
+  | { kind: 'all'; only: boolean };
 
 export interface TimelinePageProps {
   navigate?: (path: string) => Promise<void>;
 }
 
 // The owner's Resume timeline: dated Resume versions on the left, a read-only
-// Preview of the selected one on the right. Nothing here changes a saved
-// version, and only Continue editing latest touches the local User.
+// Preview of the selected one on the right. Viewing changes nothing; the local
+// User changes only on Continue editing latest and when Latest is deleted,
+// and everything goes on Delete all saved data.
 export function TimelinePage(handle: Handle<TimelinePageProps>) {
   let state: 'loading' | 'ready' | 'signed-out' | 'failed' = 'loading';
   // Newest first, so Latest leads the list.
@@ -36,6 +53,8 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
   let selectedFailed = false;
   let confirming = false;
   let pending = false;
+  let deletion: Deletion | undefined;
+  let deleteError = '';
   const resumes = new Map<string, User>();
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
@@ -113,6 +132,62 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     await go();
   }
 
+  function askDelete(next: Deletion | undefined) {
+    if (pending) return;
+    deletion = next;
+    deleteError = '';
+    void render();
+  }
+
+  async function deleteAll() {
+    if (pending) return;
+    pending = true;
+    deleteError = '';
+    await render();
+    const deleted = await ownerSession.deleteAll(handle.props.navigate);
+    pending = false;
+    if (!deleted) deleteError = DELETE_ALL_FAILED;
+    await render();
+  }
+
+  // Editing stays anchored to Latest, so a signed-in tab follows the version
+  // that was promoted. If it cannot be loaded the tab keeps its copy, and its
+  // next save is a conflict the owner resolves.
+  async function followPromoted(promoted: ResumeVersion) {
+    if (!syncStorage.signedIn()) return;
+    const resume = await resumeOf(promoted.id);
+    if (handle.signal.aborted || !resume) return;
+    adoptVersion(promoted.id, resume);
+  }
+
+  async function deleteOne(version: ResumeVersion) {
+    const latest = versions.at(0);
+    if (pending || !latest) return;
+    pending = true;
+    deleteError = '';
+    await render();
+    const deleted = await deleteVersion(version.id, latest.id, handle.signal);
+    if (handle.signal.aborted) return;
+    pending = false;
+    if (!deleted.ok) {
+      // The list this tab shows is out of date: show the current one.
+      if ([404, 409, 412].includes(deleted.status ?? 0)) {
+        deletion = undefined;
+        await load();
+        deleteError = TIMELINE_CHANGED;
+      } else deleteError = DELETE_FAILED;
+      await render();
+      return;
+    }
+    deletion = undefined;
+    versions = versions.filter(({ id }) => id !== version.id);
+    resumes.delete(version.id);
+    if (version.id === latest.id) await followPromoted(deleted.value.latest);
+    if (handle.signal.aborted) return;
+    if (selectedId === version.id) await select(deleted.value.latest.id);
+    else await render();
+  }
+
   // A tab whose save was refused came here to look before choosing. Once it
   // has chosen, the list is read again, because Latest has changed.
   handle.queueTask(() => {
@@ -131,6 +206,49 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
       }),
     );
   });
+
+  function confirmation(only: boolean) {
+    if (!deletion) return null;
+    const all = deletion.kind === 'all';
+    const version = deletion.kind === 'version' ? deletion.version : undefined;
+    return (
+      <div
+        role="group"
+        aria-label={all ? 'Delete all saved data' : 'Delete version'}
+        data-confirm-delete={all ? 'all' : version?.id}
+        className="mb-6 space-y-3 rounded-xl border border-rose-300 bg-rose-50 p-4"
+      >
+        <p className="text-sm text-slate-900">
+          {deletion.kind === 'all' && deletion.only
+            ? 'This is your only saved version, so it cannot be deleted on its own. You can delete all saved data instead. '
+            : ''}
+          {all
+            ? DELETE_ALL_WARNING
+            : version?.id === versions.at(0)?.id
+              ? 'Delete your latest version? The version before it becomes Latest and this tab goes back to it, so changes made since are lost. It cannot be undone.'
+              : 'Delete this version? Latest and what you are editing stay as they are. It cannot be undone.'}
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            variant="dark"
+            disabled={pending}
+            mix={on('click', () =>
+              version ? void deleteOne(version) : void deleteAll(),
+            )}
+          >
+            {all ? 'Delete all saved data' : 'Delete version'}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={pending}
+            mix={on('click', () => askDelete(undefined))}
+          >
+            {only && all ? 'Keep my saved data' : 'Cancel'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   function message(text: string, action: RemixNode) {
     return (
@@ -177,13 +295,30 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
       <section className="mx-auto max-w-6xl pb-16">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <h1 className="text-3xl font-bold text-slate-900">Resume timeline</h1>
-          <Button
-            disabled={pending}
-            mix={on('click', () => void continueLatest(false))}
-          >
-            Continue editing latest
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              disabled={pending}
+              mix={on('click', () => void continueLatest(false))}
+            >
+              Continue editing latest
+            </Button>
+            <SignOut navigate={handle.props.navigate} />
+            <Button
+              variant="outline"
+              data-delete-all
+              disabled={pending}
+              mix={on('click', () => askDelete({ kind: 'all', only: false }))}
+            >
+              Delete all saved data…
+            </Button>
+          </div>
         </div>
+        {deleteError ? (
+          <div className="mb-6">
+            <Alert tone="error">{deleteError}</Alert>
+          </div>
+        ) : null}
+        {confirmation(versions.length === 1)}
         {syncRunner.status() === 'conflict' ? (
           <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 pb-4">
             <SaveConflict onTimeline reload={() => {}} />
@@ -222,7 +357,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
             {versions.map((version) => {
               const isSelected = version.id === selected.id;
               return (
-                <li key={version.id}>
+                <li key={version.id} className="relative">
                   <button
                     type="button"
                     data-version={version.id}
@@ -247,8 +382,27 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-1.5 block text-xs text-slate-600">
+                    <span className="mt-1.5 block pr-14 text-xs text-slate-600">
                       {version.description}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-delete-version={version.id}
+                    disabled={pending}
+                    className="absolute right-3 bottom-3 cursor-pointer rounded text-xs font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:outline-none"
+                    mix={on('click', () =>
+                      askDelete(
+                        versions.length === 1
+                          ? { kind: 'all', only: true }
+                          : { kind: 'version', version },
+                      ),
+                    )}
+                  >
+                    Delete
+                    <span className="sr-only">
+                      {' '}
+                      version saved <SavedAt createdAt={version.createdAt} />
                     </span>
                   </button>
                 </li>

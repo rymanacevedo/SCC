@@ -10,6 +10,7 @@ import { cleanTabRefresh, UPDATED_NOTICE } from './clean-tab-refresh.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { SaveConflict } from './save-conflict.tsx';
 import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
+import { SignOut } from './sign-out.tsx';
 import { type SyncStatus, syncRunner } from './sync-runner.ts';
 
 const STATUS_LABELS: Record<SyncStatus, string> = {
@@ -115,6 +116,9 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
               Retry
             </Button>
           ) : null}
+          {status === 'not-saved' ? null : (
+            <SignOut navigate={handle.props.navigate} />
+          )}
           {status === 'not-saved' && !drawerOpen ? (
             <Button
               variant="dark"

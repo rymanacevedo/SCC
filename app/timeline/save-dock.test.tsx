@@ -6,7 +6,7 @@ import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { SaveDock } from './save-dock.tsx';
 import { syncRunner } from './sync-runner.ts';
-import { SYNC_KEY } from './sync-state.ts';
+import { SYNC_KEY, syncStorage } from './sync-state.ts';
 
 const VERSION = {
   id: 'version-1',
@@ -496,8 +496,14 @@ test('an email that already owns a Resume timeline asks before either copy chang
 test('keeping the local Resume closes the prompt with nothing uploaded or replaced', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Keep working here');
-  expect(calls).toHaveLength(2);
+  // The tab stays anonymous, so the session its code opened is ended.
+  expect(calls.map(({ path }) => path)).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+    '/api/auth/sign-out',
+  ]);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
   expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
@@ -600,14 +606,16 @@ test('switching to the saved Latest replaces the local Resume only after confirm
   );
 });
 
-test('dismissing the conflict prompt with Escape keeps the local Resume and cancels nothing', async () => {
+test('dismissing the conflict prompt with Escape keeps the local Resume and ends the session', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.view.act(async () => {
     dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(calls).toHaveLength(2);
+  expect(calls.at(-1)?.path).toBe('/api/auth/sign-out');
+  expect(calls).toHaveLength(3);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
 });
@@ -635,6 +643,77 @@ test('a signed-in tab reads its status from session storage on the next page', a
   expect(next.status()).toBe('Saved');
   const later = mount({ ...summaryUser, education: [] });
   expect(later.status()).toBe('Unsaved changes');
+});
+
+const storedKeys = () =>
+  [STORAGE_KEY, 'scc:user:backup', SYNC_KEY].filter(
+    (key) => window.sessionStorage.getItem(key) !== null,
+  );
+const EDITED: User = {
+  ...summaryUser,
+  summary: { summary: 'Edited after the last save.' },
+};
+function signedInDock(saved: User, current: User = saved) {
+  store(current);
+  syncStorage.markSaved('version-1', saved);
+  return mount(current);
+}
+
+test('Sign out on a saved tab revokes the session, clears the browser tab and returns home', async () => {
+  const dock = signedInDock(summaryUser);
+  expect(dock.status()).toBe('Saved');
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  await dock.click('Sign out');
+  expect(calls).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
+  expect(storedKeys()).toEqual([]);
+  expect(dock.navigations).toEqual(['/']);
+  expect(dock.status()).toBe('Not saved');
+  expect(dock.button('Sign out')).toBeUndefined();
+});
+
+test('an anonymous builder has no Sign out', () => {
+  expect(mount().button('Sign out')).toBeUndefined();
+});
+
+test('Sign out with unsaved changes offers Retry save, discarding them, or Cancel', async () => {
+  const dock = signedInDock(summaryUser, EDITED);
+  expect(dock.status()).toBe('Unsaved changes');
+  await dock.click('Sign out');
+  const prompt = () => dock.view.$('[data-sign-out-prompt]');
+  expect(prompt()?.textContent).toContain('not saved yet');
+  for (const choice of [
+    'Retry save',
+    'Sign out and discard unsaved changes',
+    'Cancel',
+  ])
+    expect(dock.button(choice)).toBeDefined();
+  expect(calls).toEqual([]);
+
+  await dock.click('Cancel');
+  expect(prompt()).toBeNull();
+  expect(storedKeys()).toEqual([STORAGE_KEY, SYNC_KEY]);
+  expect(calls).toEqual([]);
+
+  await dock.click('Sign out');
+  replies['/api/timeline/versions'] = [
+    json({ latest: { ...VERSION, id: 'version-2' } }, 201),
+  ];
+  await dock.click('Retry save');
+  expect(calls.map(({ path }) => path)).toEqual(['/api/timeline/versions']);
+  expect(dock.status()).toBe('Saved');
+  expect(prompt()?.textContent).toContain('Your changes are saved.');
+  expect(dock.button('Sign out and discard unsaved changes')).toBeUndefined();
+  expect(storedKeys()).toEqual([STORAGE_KEY, SYNC_KEY]);
+});
+
+test('Sign out and discard unsaved changes signs out without saving them', async () => {
+  const dock = signedInDock(summaryUser, EDITED);
+  await dock.click('Sign out');
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
+  await dock.click('Sign out and discard unsaved changes');
+  expect(calls).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
+  expect(storedKeys()).toEqual([]);
+  expect(dock.navigations).toEqual(['/']);
 });
 
 const CHECK_FAILED = "Verification check couldn't load. Please try again.";

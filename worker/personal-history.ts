@@ -26,6 +26,8 @@ import { sendVerificationCode } from './services/resend.ts';
 export const SESSION_COOKIE = '__Host-scc-session';
 const SESSION_COOKIE_PATTERN =
   /(?:^|;\s*)__Host-scc-session=([a-f0-9]{64})\.([a-f0-9-]{36})\.([A-Za-z0-9_-]{43})(?:;|$)/;
+const SESSION_COOKIE_ATTRIBUTES = 'Path=/; Secure; HttpOnly; SameSite=Lax';
+const CLEAR_SESSION_COOKIE = `${SESSION_COOKIE}=; ${SESSION_COOKIE_ATTRIBUTES}; Max-Age=0`;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const ok = (body: unknown, init?: ResponseInit) =>
@@ -127,8 +129,15 @@ export function createPersonalHistory(env: object) {
   }
   const unauthorized = () =>
     apiError(401, 'Sign in to continue', undefined, NO_STORE);
-  // A clean tab checking for a newer Latest says so, and the check does not
-  // count as the owner being active.
+  const conflict = (latest: unknown) =>
+    Response.json(
+      { error: 'Base version is not Latest', latest },
+      { status: 412, headers: NO_STORE },
+    );
+  const signedOut = () =>
+    ok({ ok: true }, { headers: { 'Set-Cookie': CLEAR_SESSION_COOKIE } });
+  // A clean tab checking for a newer Latest, or a save retried on a timer,
+  // says so, and the request does not count as the owner being active.
   const readOptions = (request: Request) => ({
     foreground: !new URL(request.url).searchParams.has('background'),
   });
@@ -217,7 +226,7 @@ export function createPersonalHistory(env: object) {
         { latest: outcome.latest },
         {
           headers: {
-            'Set-Cookie': `${SESSION_COOKIE}=${ownerKey}.${id}.${secret}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+            'Set-Cookie': `${SESSION_COOKIE}=${ownerKey}.${id}.${secret}; ${SESSION_COOKIE_ATTRIBUTES}`,
           },
         },
       );
@@ -241,21 +250,17 @@ export function createPersonalHistory(env: object) {
     ) {
       const signedIn = sessionFor(request);
       const outcome = signedIn
-        ? await signedIn.owner.saveVersion(signedIn.session, {
-            resume,
-            saveId,
-            previousSaveId,
-            baseVersionId,
-          })
+        ? await signedIn.owner.saveVersion(
+            signedIn.session,
+            { resume, saveId, previousSaveId, baseVersionId },
+            readOptions(request),
+          )
         : ({ status: 'unauthorized' } as const);
       switch (outcome.status) {
         case 'unauthorized':
           return unauthorized();
         case 'conflict':
-          return Response.json(
-            { error: 'Base version is not Latest', latest: outcome.latest },
-            { status: 412, headers: NO_STORE },
-          );
+          return conflict(outcome.latest);
         case 'full':
           return apiError(409, 'Resume timeline is full', undefined, NO_STORE);
         default:
@@ -277,6 +282,53 @@ export function createPersonalHistory(env: object) {
       return outcome.status === 'found'
         ? ok({ versions: outcome.versions })
         : unauthorized();
+    },
+
+    // Ends this browser's session only. The answer is the same whether or
+    // not there was one, and always drops the cookie.
+    async signOut(_: object, request: Request) {
+      const signedIn = sessionFor(request);
+      if (signedIn) await signedIn.owner.signOut(signedIn.session);
+      return signedOut();
+    },
+
+    async deleteTimeline(request: Request) {
+      const signedIn = sessionFor(request);
+      const outcome = signedIn
+        ? await signedIn.owner.deleteTimeline(signedIn.session)
+        : ({ status: 'unauthorized' } as const);
+      return outcome.status === 'deleted' ? signedOut() : unauthorized();
+    },
+
+    async deleteVersion(request: Request, versionId: string) {
+      const signedIn = sessionFor(request);
+      if (!signedIn) return unauthorized();
+      const id = timelineIdSchema.safeParse(versionId);
+      const base = timelineIdSchema.safeParse(
+        new URL(request.url).searchParams.get('baseVersionId'),
+      );
+      const outcome = await signedIn.owner.deleteVersion(
+        signedIn.session,
+        id.success ? id.data : '',
+        base.success ? base.data : undefined,
+      );
+      switch (outcome.status) {
+        case 'unauthorized':
+          return unauthorized();
+        case 'missing':
+          return apiError(404, 'Resume version not found', undefined, NO_STORE);
+        case 'conflict':
+          return conflict(outcome.latest);
+        case 'last':
+          return apiError(
+            409,
+            'The only Resume version cannot be deleted on its own',
+            undefined,
+            NO_STORE,
+          );
+        default:
+          return ok({ latest: outcome.latest });
+      }
     },
 
     async readVersion(request: Request, versionId: string) {
