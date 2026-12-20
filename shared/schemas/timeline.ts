@@ -21,9 +21,12 @@ export const timelineIdSchema = z
   .string()
   .check(z.minLength(1), z.maxLength(TIMELINE_ID_MAX_LENGTH));
 
+export const SUPERSEDED_SAVE_ID_LIMIT = 8;
 export const saveIdsSchema = z.object({
   saveId: timelineIdSchema,
-  previousSaveId: z.optional(timelineIdSchema),
+  supersededSaveIds: z.optional(
+    z.array(timelineIdSchema).check(z.maxLength(SUPERSEDED_SAVE_ID_LIMIT)),
+  ),
   baseVersionId: z.optional(timelineIdSchema),
 });
 export type SaveIds = z.infer<typeof saveIdsSchema>;
@@ -182,6 +185,11 @@ const largestResumeStructure: User = {
 };
 
 export const SAVE_REQUEST_SIZE = {
-  stringLength: resumeStringLength + 3 * TIMELINE_ID_MAX_LENGTH,
-  structureBytes: JSON.stringify(largestResumeStructure).length,
+  stringLength:
+    resumeStringLength +
+    (2 + SUPERSEDED_SAVE_ID_LIMIT) * TIMELINE_ID_MAX_LENGTH,
+  structureBytes:
+    JSON.stringify(largestResumeStructure).length +
+    JSON.stringify(Array.from({ length: SUPERSEDED_SAVE_ID_LIMIT }, () => ''))
+      .length,
 } as const;

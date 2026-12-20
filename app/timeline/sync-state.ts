@@ -1,5 +1,8 @@
 import { resumeContent, submittedSections } from '../../shared/resumeDiff.ts';
-import { SESSION_IDLE_MS } from '../../shared/schemas/timeline.ts';
+import {
+  SESSION_IDLE_MS,
+  SUPERSEDED_SAVE_ID_LIMIT,
+} from '../../shared/schemas/timeline.ts';
 import type { User } from '../user.ts';
 
 export const SYNC_KEY = 'scc:sync';
@@ -8,7 +11,7 @@ export type SaveStatus = 'not-saved' | 'saved' | 'unsaved';
 
 interface ActiveSave {
   id: string;
-  previousId?: string;
+  supersededIds?: string[];
   content: string;
   revision: number;
 }
@@ -23,7 +26,7 @@ interface SyncState {
 
 export interface SavePlan {
   saveId: string;
-  previousSaveId?: string;
+  supersededSaveIds?: string[];
   baseVersionId?: string;
   content: string;
 }
@@ -37,12 +40,21 @@ const count = (value: unknown) =>
 
 function activeSave(value: unknown): ActiveSave | undefined {
   if (!value || typeof value !== 'object') return undefined;
-  const { id, previousId, content, revision } = value as Record<
+  const { id, supersededIds, content, revision } = value as Record<
     string,
     unknown
   >;
   return typeof id === 'string' && typeof content === 'string'
-    ? { id, previousId: text(previousId), content, revision: count(revision) }
+    ? {
+        id,
+        supersededIds: Array.isArray(supersededIds)
+          ? supersededIds
+              .filter((saveId) => typeof saveId === 'string')
+              .slice(0, SUPERSEDED_SAVE_ID_LIMIT)
+          : undefined,
+        content,
+        revision: count(revision),
+      }
     : undefined;
 }
 
@@ -148,12 +160,22 @@ export function createSyncStorage(
       }
       if (save?.content !== content) {
         const revision = state.localRevision + 1;
-        save = { id: newId(), previousId: save?.id, content, revision };
+        save = {
+          id: newId(),
+          supersededIds: save
+            ? [save.id, ...(save.supersededIds ?? [])].slice(
+                0,
+                SUPERSEDED_SAVE_ID_LIMIT,
+              )
+            : undefined,
+          content,
+          revision,
+        };
         write({ ...state, localRevision: revision, save });
       }
       return {
         saveId: save.id,
-        previousSaveId: save.previousId,
+        supersededSaveIds: save.supersededIds,
         baseVersionId: state.baseVersionId,
         content,
       };

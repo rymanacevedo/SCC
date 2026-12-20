@@ -1184,7 +1184,7 @@ test('a newer save after a timed-out save that did commit lands on top of it wit
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    previousSaveId: 'k1',
+    supersededSaveIds: ['k1'],
     resume: SKILLED,
   });
   expect(coalesced.status).toBe(201);
@@ -1200,7 +1200,7 @@ test('a newer save after a timed-out save that never arrived commits one version
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    previousSaveId: 'k1',
+    supersededSaveIds: ['k1'],
     baseVersionId: base.id,
     resume: SKILLED,
   });
@@ -1226,7 +1226,7 @@ test('an edit undone before its timed-out save arrived adds no version, even whe
 
   const undone = await save(cookie, {
     saveId: 'k2',
-    previousSaveId: 'k1',
+    supersededSaveIds: ['k1'],
     baseVersionId: base.id,
     resume: RESUME,
   });
@@ -1240,6 +1240,26 @@ test('an edit undone before its timed-out save arrived adds no version, even whe
   });
   expect(late.status).toBe(412);
   expect(versionCount()).toBe(1);
+});
+
+test("a save after two lost replies lands on the owner's own committed save without a conflict", async () => {
+  const { cookie } = await signIn();
+  const lost = await save(cookie, { saveId: 'k1', resume: RESUME });
+  expect(lost.status).toBe(201);
+
+  const coalesced = await save(cookie, {
+    saveId: 'k3',
+    supersededSaveIds: ['k2', 'k1'],
+    resume: SKILLED,
+  });
+  expect(coalesced.status).toBe(201);
+  const latest = await latestOf(coalesced);
+  expect(latest.description).toBe('Added Skills');
+
+  const late = await save(cookie, { saveId: 'k2', resume: REWRITTEN });
+  expect(late.status).toBe(412);
+  expect(await latestOf(late)).toEqual(latest);
+  expect(versionCount()).toBe(2);
 });
 
 test('a timed-out save that committed but is no longer Latest is a conflict for the newer save', async () => {
@@ -1257,7 +1277,7 @@ test('a timed-out save that committed but is no longer Latest is a conflict for 
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    previousSaveId: 'k1',
+    supersededSaveIds: ['k1'],
     resume: SKILLED,
   });
   expect(coalesced.status).toBe(412);
@@ -1312,7 +1332,7 @@ test('only the 500 most recent save ids are kept', async () => {
     now += 1;
     const noop = await save(cookie, {
       saveId: `noop-${index}`,
-      previousSaveId: `lost-${index}`,
+      supersededSaveIds: [`lost-${index}`],
       baseVersionId: first.id,
       resume: RESUME,
     });

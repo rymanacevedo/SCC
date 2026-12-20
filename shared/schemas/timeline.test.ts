@@ -3,6 +3,7 @@ import { dataFor } from '../../test/validation.ts';
 import { worstCaseResume } from '../../test/worst-case-resume.ts';
 import {
   SAVE_REQUEST_SIZE,
+  SUPERSEDED_SAVE_ID_LIMIT,
   saveIdsSchema,
   signInEmailSchema,
 } from './timeline.ts';
@@ -40,12 +41,30 @@ describe('Save identifiers', () => {
   const id = 'x'.repeat(64);
 
   test('hold at most 64 characters each', () => {
-    const ids = { saveId: id, previousSaveId: id, baseVersionId: id };
+    const ids = { saveId: id, supersededSaveIds: [id], baseVersionId: id };
     expect(dataFor(saveIdsSchema, ids)).toEqual(ids);
-    for (const field of ['saveId', 'previousSaveId', 'baseVersionId'])
-      expect(
-        saveIdsSchema.safeParse({ ...ids, [field]: `${id}x` }).success,
-      ).toBe(false);
+    for (const [field, value] of <[string, unknown][]>[
+      ['saveId', `${id}x`],
+      ['supersededSaveIds', [`${id}x`]],
+      ['baseVersionId', `${id}x`],
+    ])
+      expect(saveIdsSchema.safeParse({ ...ids, [field]: value }).success).toBe(
+        false,
+      );
+  });
+
+  test('name at most 8 superseded saves', () => {
+    expect(SUPERSEDED_SAVE_ID_LIMIT).toBe(8);
+    const ids = (count: number) =>
+      Array.from({ length: count }, (_, index) => `save-${index}`);
+    expect(
+      saveIdsSchema.safeParse({ saveId: 'k', supersededSaveIds: ids(8) })
+        .success,
+    ).toBe(true);
+    expect(
+      saveIdsSchema.safeParse({ saveId: 'k', supersededSaveIds: ids(9) })
+        .success,
+    ).toBe(false);
   });
 
   test('need a saveId; a first save has no previous save or base version', () => {
@@ -53,9 +72,13 @@ describe('Save identifiers', () => {
       saveId: 'save-1',
     });
     expect(saveIdsSchema.safeParse({}).success).toBe(false);
-    for (const field of ['saveId', 'previousSaveId', 'baseVersionId'])
+    for (const [field, value] of <[string, unknown][]>[
+      ['saveId', ''],
+      ['supersededSaveIds', ['']],
+      ['baseVersionId', ''],
+    ])
       expect(
-        saveIdsSchema.safeParse({ saveId: 'save-1', [field]: '' }).success,
+        saveIdsSchema.safeParse({ saveId: 'save-1', [field]: value }).success,
       ).toBe(false);
   });
 });
@@ -64,7 +87,7 @@ describe('Save request size', () => {
   test('counts every capped string in the largest valid Resume', () => {
     const resume = worstCaseResume();
     expect(UserSchema.safeParse(resume).success).toBe(true);
-    expect(SAVE_REQUEST_SIZE.stringLength).toBe(49_802 + 3 * 64);
+    expect(SAVE_REQUEST_SIZE.stringLength).toBe(49_802 + (2 + 8) * 64);
   });
 
   test('covers the JSON structure around those strings', () => {

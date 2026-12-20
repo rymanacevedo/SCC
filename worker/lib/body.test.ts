@@ -118,12 +118,12 @@ test('the save-request Body limit admits the largest valid Resume fully escaped,
     resume: worstCaseResume('\u00e9'),
     baseVersionId: id,
     saveId: id,
-    previousSaveId: id,
+    supersededSaveIds: Array.from({ length: 8 }, () => id),
   });
   const bytes = encode(body).byteLength;
   expect(bytes).toBeGreaterThan(300_000);
   expect(bytes).toBeLessThanOrEqual(saveRequestBodyLimit);
-  expect(saveRequestBodyLimit).toBeLessThan(310_000);
+  expect(saveRequestBodyLimit).toBeLessThan(312_000);
   const read = await readBoundedJson(post(body), saveRequestBodyLimit);
   if (!read.ok) throw Error('Expected the body to fit');
   expect(

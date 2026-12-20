@@ -73,7 +73,7 @@ export type VerifyOutcome =
 export type SaveInput = {
   resume: User;
   saveId: string;
-  previousSaveId?: string;
+  supersededSaveIds?: string[];
   baseVersionId?: string;
 };
 export type SaveOutcome =
@@ -356,7 +356,7 @@ export function createTimelineOwner(
 
     async saveVersion(
       session,
-      { resume, saveId, previousSaveId, baseVersionId },
+      { resume, saveId, supersededSaveIds = [], baseVersionId },
       { foreground } = { foreground: true },
     ) {
       const secretHash = await sha256Hex(session.secret);
@@ -383,19 +383,22 @@ export function createTimelineOwner(
             value: { status: 'confirmed', latest: saved.version },
           };
         if (saved) return conflict;
-        const timedOut = previousSaveId
-          ? (kv.get(`${SAVE_PREFIX}${previousSaveId}`) as
-              | SaveRecord
-              | undefined)
-          : undefined;
-        if (previousSaveId && !timedOut) {
-          kv.put(`${SAVE_PREFIX}${previousSaveId}`, {
-            savedAt: now,
-          } satisfies SaveRecord);
-          pruneSaveRecords(now);
-        }
+        const superseded = supersededSaveIds
+          .filter((id) => id !== saveId)
+          .map(
+            (id) =>
+              [
+                id,
+                kv.get(`${SAVE_PREFIX}${id}`) as SaveRecord | undefined,
+              ] as const,
+          );
+        const neverArrived = superseded.filter(([, record]) => !record);
+        for (const [id] of neverArrived)
+          kv.put(`${SAVE_PREFIX}${id}`, { savedAt: now } satisfies SaveRecord);
+        if (neverArrived.length) pruneSaveRecords(now);
         const continuesTimedOut =
-          latest !== undefined && timedOut?.version?.id === latest.id;
+          latest !== undefined &&
+          superseded.some(([, record]) => record?.version?.id === latest.id);
         if (!continuesTimedOut && baseVersionId !== latest?.id) return conflict;
         const previous = latest
           ? (kv.get(`${VERSION_PREFIX}${latest.sequence}`) as StoredVersion)
