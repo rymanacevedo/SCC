@@ -35,24 +35,27 @@ export function verificationEmail(code: string) {
   };
 }
 
-export async function sendVerificationCode({
-  apiKey,
-  baseUrl,
-  from,
-  to,
-  code,
-  challengeId,
-  signal,
-}: {
+type Delivery = {
   apiKey: string;
   baseUrl: string;
   from: string;
   to: string;
-  code: string;
   challengeId: string;
   signal: AbortSignal;
-}): Promise<SendOutcome> {
-  const body = JSON.stringify({ from, to: [to], ...verificationEmail(code) });
+};
+
+export function sendVerificationCode({
+  code,
+  ...delivery
+}: Delivery & { code: string }) {
+  return sendEmail(delivery, verificationEmail(code));
+}
+
+export async function sendEmail(
+  { apiKey, baseUrl, from, to, challengeId, signal }: Delivery,
+  message: { subject: string; text: string; html?: string },
+): Promise<SendOutcome> {
+  const body = JSON.stringify({ from, to: [to], ...message });
   let status: number | undefined;
   for (let attempts = 1; ; attempts += 1) {
     const last = attempts >= RESEND_MAX_ATTEMPTS;

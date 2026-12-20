@@ -2,6 +2,7 @@ import { FLAGS_PATH } from './flags.ts';
 
 export const APP_ROUTE_PATTERNS = [
   '/',
+  '/admin',
   '/education',
   '/education-entry',
   '/education-level',
@@ -18,6 +19,13 @@ export const APP_ROUTE_PATTERNS = [
   '/timeline',
 ] as const;
 
+export const ADMIN_PATHS = {
+  link: '/api/admin/link',
+  redeem: '/api/admin/redeem',
+  dashboard: '/api/admin/dashboard',
+  logout: '/api/admin/logout',
+} as const;
+
 export const AUTH_PATHS = {
   requestCode: '/api/auth/request-code',
   verifyCode: '/api/auth/verify-code',
@@ -32,6 +40,7 @@ export const timelineVersionPath = (versionId: string) =>
   `${TIMELINE_VERSIONS_PATH}/${encodeURIComponent(versionId)}`;
 
 export const API_ROUTE_PATTERNS = [
+  ...Object.values(ADMIN_PATHS),
   AUTH_PATHS.cancelCode,
   AUTH_PATHS.requestCode,
   AUTH_PATHS.signOut,

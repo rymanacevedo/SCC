@@ -70,6 +70,7 @@ export function createAppRouter(storage: UserStorage = userStorage) {
 
   const routes = route({
     home: get('/'),
+    admin: get('/admin'),
     privacy: get('/privacy'),
     timeline: get(TIMELINE_PAGE),
   });
@@ -77,6 +78,10 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     routes,
     createController(routes, {
       actions: {
+        async admin({ render }) {
+          const { AdminPage } = await import('./pages/admin.tsx');
+          return render(<AdminPage />);
+        },
         home({ render }) {
           return render(<HomePage />);
         },

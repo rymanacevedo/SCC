@@ -11,6 +11,10 @@ const topics = [
     text: 'If you choose to save online, we use your email address to verify your identity and help you return to your saved resumes. We use service providers to deliver sign-in codes and store your saved work.',
   },
   {
+    title: 'Monitoring the service',
+    text: 'We monitor new online saves and AI requests using the hour, section names, status and token counts. These records exclude resume text, prompts and account details. We clear records older than 30 days daily.',
+  },
+  {
     title: 'How long we keep your information',
     text: 'We delete saved resumes after a period of inactivity. If you sign in without saving, we delete your sign-in email when your last session ends.',
   },

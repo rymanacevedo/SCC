@@ -1,6 +1,7 @@
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { createApiRouter } from './router.ts';
 import { createWorker } from './worker.ts';
+export { AdminDashboard } from './admin-dashboard.ts';
 export { EmailSuppression } from './email-suppression.ts';
 export { ErrorDedup } from './error-dedup.ts';
 export { RequestBudget } from './request-budget.ts';
@@ -12,7 +13,7 @@ export default {
   fetch(request: Request) {
     if (!worker || cachedEnv !== env) {
       cachedEnv = env;
-      worker = createWorker(createApiRouter(env));
+      worker = createWorker(createApiRouter(env, { waitUntil }));
     }
     return worker.fetch(request);
   },
