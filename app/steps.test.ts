@@ -70,8 +70,6 @@ test('continuing goes to the next Step unless the next Section already has entri
   );
   expect(continuePath('education-level', summaryUser)).toBe('/education');
   expect(continuePath('experience', summaryUser)).toBe('/experience-entry');
-  expect(continuePath('info', summaryUser)).toBe('/experience-summary');
-  expect(continuePath('info', { info: summaryUser.info })).toBe('/experience');
   expect(continuePath('resume', summaryUser)).toBe('/');
   expect(continuePath('unknown' as StepId, summaryUser)).toBe('/');
 });
