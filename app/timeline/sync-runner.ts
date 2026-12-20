@@ -1,5 +1,5 @@
-import type { Result } from '../../shared/result.ts';
-import { saveVersion } from '../api.ts';
+import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
+import { type SaveVersionResult, saveVersion } from '../api.ts';
 import {
   type Section,
   type User,
@@ -13,12 +13,25 @@ export const RETRY_BASE_MS = 1_000;
 export const RETRY_CAP_MS = 60_000;
 export const RETRY_AFTER_CAP_MS = 60 * 60_000;
 
-export type SyncStatus = 'not-saved' | 'saving' | 'saved' | 'unsaved' | 'full';
+export type SyncStatus =
+  | 'not-saved'
+  | 'saving'
+  | 'saved'
+  | 'unsaved'
+  | 'full'
+  | 'conflict';
+
+// The Latest a save was refused against (`null` when the Worker named none),
+// and whether that save was already the owner's choice to save over a conflict.
+export interface SaveConflict {
+  latest: ResumeVersion | null;
+  again: boolean;
+}
 
 // Why automatic retries stopped: sending the same save again cannot succeed
 // until the owner does something.
 type Pause = 'conflict' | 'full' | 'signed-out' | 'rejected';
-type SaveFailure = Extract<Result<unknown>, { ok: false }>;
+type SaveFailure = Extract<SaveVersionResult, { ok: false }>;
 type Cancel = () => void;
 
 export interface SyncRunnerOptions {
@@ -85,6 +98,8 @@ export function createSyncRunner({
   let retryNotBefore = 0;
   let failures = 0;
   let paused: Pause | undefined;
+  let conflict: SaveConflict | undefined;
+  let overriding = false;
   let changedInFlight = false;
   let guarded = false;
   let started = false;
@@ -93,7 +108,7 @@ export function createSyncRunner({
     if (!sync.signedIn()) return 'not-saved';
     if (flight) return 'saving';
     if (user && sync.status(user) === 'saved') return 'saved';
-    return paused === 'full' ? 'full' : 'unsaved';
+    return paused === 'full' || paused === 'conflict' ? paused : 'unsaved';
   }
 
   function warn(event: Event) {
@@ -122,7 +137,9 @@ export function createSyncRunner({
 
   function settle(plan: SavePlan, result: Awaited<ReturnType<typeof save>>) {
     const changed = changedInFlight;
+    const again = overriding;
     changedInFlight = false;
+    overriding = false;
     if (result.ok) {
       failures = 0;
       sync.confirmSave(plan, result.value.latest.id);
@@ -132,6 +149,8 @@ export function createSyncRunner({
     const pause = pauseFor(result);
     if (pause && !changed) {
       paused = pause;
+      if (pause === 'conflict')
+        conflict = { latest: result.latest ?? null, again };
       announce();
       return;
     }
@@ -192,6 +211,7 @@ export function createSyncRunner({
   // asked for with `Retry-After`; otherwise it saves now.
   function trigger() {
     paused = undefined;
+    conflict = undefined;
     if (flight) {
       changedInFlight = true;
       return;
@@ -212,6 +232,17 @@ export function createSyncRunner({
     trigger,
     retry: trigger,
     refresh: announce,
+    // Set while a 412 has paused saving, until the owner chooses a copy.
+    conflict: () => conflict,
+    // The owner's choice to keep the local copy: it is sent again, checked
+    // against the Latest they reviewed, so that version stays on the Resume
+    // timeline right before it. A Latest newer than that is a conflict again.
+    saveOver(reviewed: ResumeVersion | null) {
+      if (flight || paused !== 'conflict') return;
+      sync.rebase(reviewed?.id);
+      overriding = true;
+      trigger();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -234,6 +265,8 @@ export function createSyncRunner({
       abortFlight = undefined;
       failures = 0;
       paused = undefined;
+      conflict = undefined;
+      overriding = false;
       changedInFlight = false;
       guard(false);
     },

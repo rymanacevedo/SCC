@@ -20,7 +20,9 @@ import {
 import {
   cancelCodeResponseSchema,
   requestCodeResponseSchema,
+  type ResumeVersion,
   resumeSnapshotResponseSchema,
+  saveConflictResponseSchema,
   type SaveVersionRequest,
   saveVersionResponseSchema,
   timelineResponseSchema,
@@ -115,8 +117,37 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
-export const saveVersion = (input: SaveVersionRequest, signal?: AbortSignal) =>
-  post(TIMELINE_VERSIONS_PATH, input, saveVersionResponseSchema, signal);
+// A 412 also carries the Latest the save was refused against (`null` when the
+// Worker named none), which is what the owner reviews before choosing a copy.
+export type SaveVersionResult = Result<
+  z.infer<typeof saveVersionResponseSchema>
+> & { latest?: ResumeVersion | null };
+export async function saveVersion(
+  input: SaveVersionRequest,
+  signal?: AbortSignal,
+): Promise<SaveVersionResult> {
+  const refused: { latest: ResumeVersion | null } = { latest: null };
+  const result = await post(
+    TIMELINE_VERSIONS_PATH,
+    input,
+    saveVersionResponseSchema,
+    signal,
+    async (path, init) => {
+      const response = await fetch(path, init);
+      if (response.status !== 412) return response;
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+      refused.latest =
+        saveConflictResponseSchema.safeParse(body).data?.latest ?? null;
+      return response;
+    },
+  );
+  return !result.ok && result.status === 412
+    ? { ...result, ...refused }
+    : result;
+}
 // A background read is a clean tab checking for a newer Latest; the Worker does
 // not count it as the owner being active.
 export const readTimeline = (
@@ -128,5 +159,13 @@ export const readTimeline = (
     timelineResponseSchema,
     signal,
   );
-export const readVersion = (versionId: string, signal?: AbortSignal) =>
-  get(timelineVersionPath(versionId), resumeSnapshotResponseSchema, signal);
+export const readVersion = (
+  versionId: string,
+  signal?: AbortSignal,
+  { background = false }: { background?: boolean } = {},
+) =>
+  get(
+    `${timelineVersionPath(versionId)}${background ? '?background=1' : ''}`,
+    resumeSnapshotResponseSchema,
+    signal,
+  );

@@ -279,3 +279,47 @@ test('a Resume version that cannot be loaded keeps the list and changes nothing 
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(page.navigations).toEqual([]);
 });
+
+test('a tab with a refused save inspects the newer version, keeps its edits, and decides there', async () => {
+  storeLocal(LOCAL);
+  syncStorage.signIn();
+  syncStorage.markSaved('version-1', FIRST_RESUME);
+  api.replies['/api/timeline/versions'] = [
+    jsonReply({ error: 'private', latest: LATEST }, 412),
+  ];
+  syncRunner.trigger();
+  await new Promise((done) => setTimeout(done, 0));
+  serve();
+  const page = await mount();
+
+  expect(page.view.$('[data-viewing]')?.textContent).toBe('Latest');
+  expect(page.preview()?.textContent).toContain(summary);
+  expect(local().user).toEqual(LOCAL);
+  expect(syncRunner.status()).toBe('conflict');
+  const prompt = page.view.$('[data-save-conflict]');
+  expect(prompt?.textContent).toContain('Added Summary');
+  expect(prompt?.querySelector('a')).toBeNull();
+  expect(page.text()).not.toContain('Restore');
+
+  const NEWEST = { ...LATEST, id: 'version-3', description: 'Updated Info' };
+  api.replies['/api/timeline/versions'] = [jsonReply({ latest: NEWEST }, 201)];
+  api.replies['/api/timeline'] = [
+    jsonReply({ versions: [FIRST, LATEST, NEWEST] }),
+  ];
+  api.replies['/api/timeline/versions/version-3'] = [
+    jsonReply({ version: NEWEST, resume: LOCAL }),
+  ];
+  await page.click('Save my local copy as Latest');
+  await page.settle();
+
+  expect(
+    api.calls.findLast(({ method }) => method === 'POST')?.body?.baseVersionId,
+  ).toBe('version-2');
+  expect(page.view.$('[data-save-conflict]')).toBeNull();
+  expect(page.versions().map((version) => version.dataset.version)).toEqual([
+    'version-3',
+    'version-2',
+    'version-1',
+  ]);
+  expect(local().user).toEqual(LOCAL);
+});
