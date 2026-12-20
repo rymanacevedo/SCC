@@ -19,7 +19,10 @@ export class ResumeTimeline extends DurableObject {
         transaction: (run) => storage.transactionSync(run),
         now: () => Date.now(),
         setAlarm: (at) => storage.setAlarm(at),
-        deleteAll: () => storage.deleteAll(),
+        deleteAll: async () => {
+          await storage.deleteAlarm();
+          await storage.deleteAll();
+        },
       },
       { pepper: emailHashPepper, retentionMs },
     );
