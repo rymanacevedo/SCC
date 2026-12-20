@@ -118,6 +118,7 @@ test('the save-request Body limit admits the largest valid Resume fully escaped,
     resume: worstCaseResume('\u00e9'),
     baseVersionId: id,
     saveId: id,
+    previousSaveId: id,
     supersededSaveIds: Array.from({ length: 8 }, () => id),
   });
   const bytes = encode(body).byteLength;

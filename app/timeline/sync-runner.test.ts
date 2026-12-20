@@ -272,9 +272,13 @@ test('a failed save retries with capped, jittered backoff and the same save id',
     1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000,
   ]);
   expect(new Set(calls.map(({ body }) => body.saveId)).size).toBe(1);
-  expect(calls.every(({ body }) => body.supersededSaveIds === undefined)).toBe(
-    true,
-  );
+  expect(
+    calls.every(
+      ({ body }) =>
+        body.previousSaveId === undefined &&
+        body.supersededSaveIds === undefined,
+    ),
+  ).toBe(true);
 
   replies = [saved('version-2')];
   await app.fireRetry();
@@ -404,7 +408,7 @@ test('edits after a timed-out save go out under a new save id that names the tim
   await settle();
   expect(calls[1].body).toEqual({
     saveId: expect.any(String),
-    supersededSaveIds: [k1],
+    previousSaveId: k1,
     baseVersionId: 'version-1',
     resume: { ...summaryUser, summary: { summary: longer('Newer.') } },
   });
@@ -417,7 +421,7 @@ test('edits after a timed-out save go out under a new save id that names the tim
   expect(JSON.parse(app.mock.getItem(SYNC_KEY)!).save).toBeUndefined();
 });
 
-test('edits after several lost saves name every save still unconfirmed, newest first, at most 8', async () => {
+test('edits after several lost saves name the newest as previous and up to 8 older ones, newest first', async () => {
   const app = setup();
   app.signedIn();
   replies = ['hang', 'offline', saved('version-3')];
@@ -429,7 +433,8 @@ test('edits after several lost saves name every save still unconfirmed, newest f
   await settle();
   expect(calls[2].body).toEqual({
     saveId: expect.any(String),
-    supersededSaveIds: [calls[1].body.saveId, calls[0].body.saveId],
+    previousSaveId: calls[1].body.saveId,
+    supersededSaveIds: [calls[0].body.saveId],
     baseVersionId: 'version-1',
     resume: { ...summaryUser, summary: { summary: longer('Third.') } },
   });
@@ -441,8 +446,12 @@ test('edits after several lost saves name every save still unconfirmed, newest f
     await settle();
   }
   const last = calls.at(-1)?.body;
-  const sent = calls.slice(-10, -1).map(({ body }) => body.saveId);
-  expect(last?.supersededSaveIds).toEqual(sent.reverse().slice(0, 8));
+  const sent = calls
+    .slice(-10, -1)
+    .map(({ body }) => body.saveId)
+    .reverse();
+  expect(last?.previousSaveId).toBe(sent[0]);
+  expect(last?.supersededSaveIds).toEqual(sent.slice(1, 9));
 });
 
 test('an edit undone after its save timed out is reconciled, and one undone before any save sends nothing', async () => {
@@ -455,7 +464,7 @@ test('an edit undone after its save timed out is reconciled, and one undone befo
   await settle();
   expect(calls[1].body).toEqual({
     saveId: expect.any(String),
-    supersededSaveIds: [calls[0].body.saveId],
+    previousSaveId: calls[0].body.saveId,
     baseVersionId: 'version-1',
     resume: { ...summaryUser, summary: { summary } },
   });

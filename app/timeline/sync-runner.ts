@@ -182,6 +182,7 @@ export function createSyncRunner({
     void save(
       {
         saveId: plan.saveId,
+        previousSaveId: plan.previousSaveId,
         supersededSaveIds: plan.supersededSaveIds,
         baseVersionId: plan.baseVersionId,
         resume: user,

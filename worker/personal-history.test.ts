@@ -1177,7 +1177,7 @@ test('a newer save after a timed-out save that did commit lands on top of it wit
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    supersededSaveIds: ['k1'],
+    previousSaveId: 'k1',
     resume: SKILLED,
   });
   expect(coalesced.status).toBe(201);
@@ -1193,7 +1193,7 @@ test('a newer save after a timed-out save that never arrived commits one version
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    supersededSaveIds: ['k1'],
+    previousSaveId: 'k1',
     baseVersionId: base.id,
     resume: SKILLED,
   });
@@ -1219,7 +1219,7 @@ test('an edit undone before its timed-out save arrived adds no version, even whe
 
   const undone = await save(cookie, {
     saveId: 'k2',
-    supersededSaveIds: ['k1'],
+    previousSaveId: 'k1',
     baseVersionId: base.id,
     resume: RESUME,
   });
@@ -1242,7 +1242,8 @@ test("a save after two lost replies lands on the owner's own committed save with
 
   const coalesced = await save(cookie, {
     saveId: 'k3',
-    supersededSaveIds: ['k2', 'k1'],
+    previousSaveId: 'k2',
+    supersededSaveIds: ['k1'],
     resume: SKILLED,
   });
   expect(coalesced.status).toBe(201);
@@ -1270,7 +1271,7 @@ test('a timed-out save that committed but is no longer Latest is a conflict for 
 
   const coalesced = await save(cookie, {
     saveId: 'k2',
-    supersededSaveIds: ['k1'],
+    previousSaveId: 'k1',
     resume: SKILLED,
   });
   expect(coalesced.status).toBe(412);
@@ -1325,7 +1326,7 @@ test('only the 500 most recent save ids are kept', async () => {
     now += 1;
     const noop = await save(cookie, {
       saveId: `noop-${index}`,
-      supersededSaveIds: [`lost-${index}`],
+      previousSaveId: `lost-${index}`,
       baseVersionId: first.id,
       resume: RESUME,
     });

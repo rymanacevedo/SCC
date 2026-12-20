@@ -24,8 +24,11 @@ interface SyncState {
   idleDeadline?: number;
 }
 
+const UNCONFIRMED_SAVE_ID_LIMIT = 1 + SUPERSEDED_SAVE_ID_LIMIT;
+
 export interface SavePlan {
   saveId: string;
+  previousSaveId?: string;
   supersededSaveIds?: string[];
   baseVersionId?: string;
   content: string;
@@ -50,7 +53,7 @@ function activeSave(value: unknown): ActiveSave | undefined {
         supersededIds: Array.isArray(supersededIds)
           ? supersededIds
               .filter((saveId) => typeof saveId === 'string')
-              .slice(0, SUPERSEDED_SAVE_ID_LIMIT)
+              .slice(0, UNCONFIRMED_SAVE_ID_LIMIT)
           : undefined,
         content,
         revision: count(revision),
@@ -165,7 +168,7 @@ export function createSyncStorage(
           supersededIds: save
             ? [save.id, ...(save.supersededIds ?? [])].slice(
                 0,
-                SUPERSEDED_SAVE_ID_LIMIT,
+                UNCONFIRMED_SAVE_ID_LIMIT,
               )
             : undefined,
           content,
@@ -173,9 +176,11 @@ export function createSyncStorage(
         };
         write({ ...state, localRevision: revision, save });
       }
+      const [previousSaveId, ...older] = save.supersededIds ?? [];
       return {
         saveId: save.id,
-        supersededSaveIds: save.supersededIds,
+        previousSaveId,
+        supersededSaveIds: older.length ? older : undefined,
         baseVersionId: state.baseVersionId,
         content,
       };

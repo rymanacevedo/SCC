@@ -73,6 +73,7 @@ export type VerifyOutcome =
 export type SaveInput = {
   resume: User;
   saveId: string;
+  previousSaveId?: string;
   supersededSaveIds?: string[];
   baseVersionId?: string;
 };
@@ -356,7 +357,7 @@ export function createTimelineOwner(
 
     async saveVersion(
       session,
-      { resume, saveId, supersededSaveIds = [], baseVersionId },
+      { resume, saveId, previousSaveId, supersededSaveIds = [], baseVersionId },
       { foreground } = { foreground: true },
     ) {
       const secretHash = await sha256Hex(session.secret);
@@ -383,7 +384,13 @@ export function createTimelineOwner(
             value: { status: 'confirmed', latest: saved.version },
           };
         if (saved) return conflict;
-        const superseded = supersededSaveIds
+        const superseded = [
+          ...new Set(
+            previousSaveId === undefined
+              ? supersededSaveIds
+              : [previousSaveId, ...supersededSaveIds],
+          ),
+        ]
           .filter((id) => id !== saveId)
           .map(
             (id) =>

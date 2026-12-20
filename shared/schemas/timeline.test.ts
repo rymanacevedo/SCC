@@ -41,10 +41,16 @@ describe('Save identifiers', () => {
   const id = 'x'.repeat(64);
 
   test('hold at most 64 characters each', () => {
-    const ids = { saveId: id, supersededSaveIds: [id], baseVersionId: id };
+    const ids = {
+      saveId: id,
+      previousSaveId: id,
+      supersededSaveIds: [id],
+      baseVersionId: id,
+    };
     expect(dataFor(saveIdsSchema, ids)).toEqual(ids);
     for (const [field, value] of <[string, unknown][]>[
       ['saveId', `${id}x`],
+      ['previousSaveId', `${id}x`],
       ['supersededSaveIds', [`${id}x`]],
       ['baseVersionId', `${id}x`],
     ])
@@ -53,13 +59,16 @@ describe('Save identifiers', () => {
       );
   });
 
-  test('name at most 8 superseded saves', () => {
+  test('name one previous save and at most 8 older superseded saves', () => {
     expect(SUPERSEDED_SAVE_ID_LIMIT).toBe(8);
     const ids = (count: number) =>
       Array.from({ length: count }, (_, index) => `save-${index}`);
     expect(
-      saveIdsSchema.safeParse({ saveId: 'k', supersededSaveIds: ids(8) })
-        .success,
+      saveIdsSchema.safeParse({
+        saveId: 'k',
+        previousSaveId: 'p',
+        supersededSaveIds: ids(8),
+      }).success,
     ).toBe(true);
     expect(
       saveIdsSchema.safeParse({ saveId: 'k', supersededSaveIds: ids(9) })
@@ -74,6 +83,8 @@ describe('Save identifiers', () => {
     expect(saveIdsSchema.safeParse({}).success).toBe(false);
     for (const [field, value] of <[string, unknown][]>[
       ['saveId', ''],
+      ['previousSaveId', ''],
+      ['previousSaveId', ['k1']],
       ['supersededSaveIds', ['']],
       ['baseVersionId', ''],
     ])
@@ -87,7 +98,7 @@ describe('Save request size', () => {
   test('counts every capped string in the largest valid Resume', () => {
     const resume = worstCaseResume();
     expect(UserSchema.safeParse(resume).success).toBe(true);
-    expect(SAVE_REQUEST_SIZE.stringLength).toBe(49_802 + (2 + 8) * 64);
+    expect(SAVE_REQUEST_SIZE.stringLength).toBe(49_802 + (3 + 8) * 64);
   });
 
   test('covers the JSON structure around those strings', () => {

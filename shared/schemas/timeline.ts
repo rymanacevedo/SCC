@@ -24,6 +24,7 @@ export const timelineIdSchema = z
 export const SUPERSEDED_SAVE_ID_LIMIT = 8;
 export const saveIdsSchema = z.object({
   saveId: timelineIdSchema,
+  previousSaveId: z.optional(timelineIdSchema),
   supersededSaveIds: z.optional(
     z.array(timelineIdSchema).check(z.maxLength(SUPERSEDED_SAVE_ID_LIMIT)),
   ),
@@ -187,7 +188,7 @@ const largestResumeStructure: User = {
 export const SAVE_REQUEST_SIZE = {
   stringLength:
     resumeStringLength +
-    (2 + SUPERSEDED_SAVE_ID_LIMIT) * TIMELINE_ID_MAX_LENGTH,
+    (3 + SUPERSEDED_SAVE_ID_LIMIT) * TIMELINE_ID_MAX_LENGTH,
   structureBytes:
     JSON.stringify(largestResumeStructure).length +
     JSON.stringify(Array.from({ length: SUPERSEDED_SAVE_ID_LIMIT }, () => ''))
