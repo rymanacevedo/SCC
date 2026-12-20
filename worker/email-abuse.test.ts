@@ -4,6 +4,7 @@ import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import {
   contractRequest,
   createMemoryEmailBudget,
+  createMemoryEmailSuppression,
   createMemoryResumeTimeline,
 } from '../test/contract-request.ts';
 import { createApiRouter } from './router.ts';
@@ -47,6 +48,7 @@ function api(overrides: Record<string, unknown> = {}) {
     TURNSTILE_SECRET_KEY: 'private',
     RESUME_TIMELINE: timelines,
     REQUEST_BUDGET: budget,
+    EMAIL_SUPPRESSION: createMemoryEmailSuppression(),
     ...overrides,
   });
 }

@@ -156,6 +156,19 @@ test('an address that is not an email, or a code that cannot be sent, stays on t
   expect(home.dialog.open).toBe(false);
 });
 
+test('a suppressed Sign-in email is asked for a different address on the card', async () => {
+  const home = mount();
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ error: 'private worker detail', code: 'suppressed' }, 422),
+  ];
+  await home.sendEmail('ada@example.com');
+  expect(home.alerts()).toEqual([
+    "We can't send verification codes to this email address. Try a different email address.",
+  ]);
+  expect(home.text()).not.toContain('private worker detail');
+  expect(home.dialog.open).toBe(false);
+});
+
 test('an unfamiliar Sign-in email goes through the same code popup before Start my resume is offered', async () => {
   const familiar = mount();
   api.replies['/api/auth/request-code'] = [

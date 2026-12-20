@@ -4,9 +4,11 @@ import {
   validateEnvironment,
   validateOpenAiEnvironment,
   validateTimelineEnvironment,
+  validateWebhookEnvironment,
 } from './environment.ts';
 
 const PEPPER = 'test-pepper-test-pepper-test-pepper-0001';
+const WEBHOOK_KEY = `whsec_${btoa('environment-test-key')}`;
 
 describe('environment validation', () => {
   test('does not surface GEMINI_API_KEY in the production openai scope', () => {
@@ -101,6 +103,32 @@ describe('environment validation', () => {
     ],
   ])('the timeline scope rejects %s', (_case, values) => {
     expect(() => validateTimelineEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
+  });
+
+  test('the webhook scope needs only the pepper and a Svix signing secret', () => {
+    expect(
+      validateWebhookEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_WEBHOOK_SECRET: WEBHOOK_KEY,
+      }),
+    ).toEqual({ emailHashPepper: PEPPER, webhookSecret: WEBHOOK_KEY });
+  });
+
+  test.each([
+    ['no signing secret', { EMAIL_HASH_PEPPER: PEPPER }],
+    ['no pepper', { RESEND_WEBHOOK_SECRET: WEBHOOK_KEY }],
+    [
+      'a signing secret without the whsec_ prefix',
+      { EMAIL_HASH_PEPPER: PEPPER, RESEND_WEBHOOK_SECRET: 'dGVzdA==' },
+    ],
+    [
+      'a signing secret that is not base64',
+      { EMAIL_HASH_PEPPER: PEPPER, RESEND_WEBHOOK_SECRET: 'whsec_not base64' },
+    ],
+  ])('the webhook scope rejects %s', (_case, values) => {
+    expect(() => validateWebhookEnvironment(values)).toThrow(
       EnvironmentValidationError,
     );
   });

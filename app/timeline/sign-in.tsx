@@ -28,6 +28,10 @@ export const EMAIL_INVALID =
   'Check that your email address is entered correctly.';
 const SEND_FAILED = "We couldn't send the code right now. Please try again.";
 const CHECK_FAILED = "Verification check couldn't load. Please try again.";
+// Says nothing of why: a bounce, a complaint and a Resume timeline all read
+// the same.
+const SUPPRESSED =
+  "We can't send verification codes to this email address. Try a different email address.";
 const ADDRESS_LIMITED = 'Too many codes sent to this email. Try again later.';
 const BUSY = 'Verification is temporarily busy. Please try again later.';
 const CODE_INCOMPLETE = 'Enter the 6-digit code.';
@@ -80,6 +84,7 @@ interface SendFailure {
 function sendFailure(result: Result<unknown> & { ok: false }): SendFailure {
   if (result.status === 401 || result.code === AUTH_REFUSALS.checkUnavailable)
     return { message: CHECK_FAILED };
+  if (result.code === AUTH_REFUSALS.suppressed) return { message: SUPPRESSED };
   if (result.status === 429 && result.code === AUTH_REFUSALS.cooldown) {
     const seconds = Number(result.retryAfter);
     const cooldown =

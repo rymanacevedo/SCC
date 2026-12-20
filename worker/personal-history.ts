@@ -10,6 +10,7 @@ import {
   EMAIL_BUDGET_POOL,
   type EmailBudgetNamespace,
 } from './lib/email-budget.ts';
+import type { EmailSuppressionNamespace } from './lib/email-suppression.ts';
 import { validateTimelineEnvironment } from './lib/environment.ts';
 import { emailHash } from './lib/hash.ts';
 import { lazy } from './lib/lazy.ts';
@@ -88,6 +89,14 @@ export function createPersonalHistory(env: object) {
     if (!namespace) throw new Error('Missing request budget binding');
     return namespace.getByName(EMAIL_BUDGET_POOL);
   }
+  // Fails closed: without the binding no code is sent to anyone.
+  function suppressions() {
+    const namespace: EmailSuppressionNamespace | undefined = (
+      env as Partial<Env>
+    ).EMAIL_SUPPRESSION;
+    if (!namespace) throw new Error('Missing Email suppression binding');
+    return namespace;
+  }
   // A fresh Managed Turnstile token for every code. An outage refuses the
   // request rather than letting unchecked email through.
   async function emailCheck(request: Request) {
@@ -156,6 +165,32 @@ export function createPersonalHistory(env: object) {
         address,
       });
       if (!admission.allowed) return limited(AUTH_PATHS.requestCode, admission);
+
+      // An address that bounced or complained gets no email, no challenge and
+      // no daily unit. Either way out, it gets its wait and its count back;
+      // only the network keeps its count.
+      let suppressed: boolean;
+      try {
+        suppressed = await suppressions()
+          .getByName(await emailHash(emailHashPepper, 'suppression', email))
+          .suppressed();
+      } catch (error) {
+        await budget.refundSend(address);
+        throw error;
+      }
+      if (suppressed) {
+        await budget.refundSend(address);
+        // oxlint-disable-next-line no-console
+        console.log({
+          category: 'email_suppressed_refused',
+          route: AUTH_PATHS.requestCode,
+        });
+        return refuse(
+          422,
+          AUTH_REFUSALS.suppressed,
+          'Verification codes cannot be sent to this email',
+        );
+      }
 
       const reservation = await budget.reserveDailySend(
         address,

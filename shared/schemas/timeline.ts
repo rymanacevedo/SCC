@@ -74,6 +74,7 @@ export const AUTH_REFUSALS = {
   addressLimit: 'address-limit',
   busy: 'busy',
   checkUnavailable: 'check-unavailable',
+  suppressed: 'suppressed',
 } as const;
 
 export const AUTH_REQUEST_STRING_LENGTH =

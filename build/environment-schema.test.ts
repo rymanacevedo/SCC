@@ -65,6 +65,7 @@ const OPTIONAL_WORKER_KEYS = [
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
   'RESEND_API_KEY',
+  'RESEND_WEBHOOK_SECRET',
   'EMAIL_FROM',
   'TIMELINE_RETENTION_DAYS',
   'EMAIL_DAILY_LIMIT',
@@ -205,7 +206,7 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the seven credentials as secrets and nothing else', () => {
+test('the environment schema marks the eight credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
@@ -213,6 +214,7 @@ test('the environment schema marks the seven credentials as secrets and nothing 
     'GITHUB_TOKEN',
     'OPENAI_API_KEY',
     'RESEND_API_KEY',
+    'RESEND_WEBHOOK_SECRET',
     'TURNSTILE_SECRET_KEY',
   ]);
 }, SPAWN_TIMEOUT);

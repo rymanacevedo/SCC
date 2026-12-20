@@ -7,7 +7,9 @@ What a person sets up before Save my progress works on a deployed Worker. Nothin
 - `EMAIL_HASH_PEPPER`: 32 or more random characters, for example `openssl rand -base64 48`. Set it once with `wrangler secret put EMAIL_HASH_PEPPER` and never rotate it: every Owner key is derived from it, so a new value orphans every Resume timeline.
 - `RESEND_API_KEY`: a Resend key with sending access only, scoped to `auth.avocadotechgroup.com`. Set it with `wrangler secret put RESEND_API_KEY`.
 
-For local work put both in `.dev.vars`.
+- `RESEND_WEBHOOK_SECRET`: the signing secret (`whsec_…`) Resend shows for the webhook below. Set it with `wrangler secret put RESEND_WEBHOOK_SECRET`. Until it is set the webhook answers `500` and Resend keeps retrying; code sending is unaffected.
+
+For local work put them in `.dev.vars`.
 
 ## Optional vars
 
@@ -32,6 +34,16 @@ Verification code limits are counted in the `REQUEST_BUDGET` pool `email-code` (
 - Verify `auth.avocadotechgroup.com` (DKIM, SPF, DMARC) and keep it for Verification codes only.
 - Turn open tracking and click tracking off on the domain. The API has no per-email switch, so the email contract depends on this setting.
 
-## Durable Object
+## Resend webhook
 
-`wrangler.jsonc` binds `RESUME_TIMELINE` and adds migration `v3`. The next deploy creates the class; there is nothing to create by hand.
+Bounces and spam complaints reach SCC through one Resend webhook (Worker ADR-0007).
+
+- In Resend, add a webhook for `https://<app host>/api/webhooks/resend` subscribed to `email.bounced` and `email.complained` only, then copy its signing secret into `RESEND_WEBHOOK_SECRET`.
+- The route skips the geo-restriction in the Worker. If a Cloudflare WAF or zone rule blocks by country or bot score, exempt this path, or Resend's deliveries never arrive.
+- Rotating the signing secret in Resend means setting the new value at once; deliveries signed with the old one are refused `401` and Resend retries them.
+- In Workers Logs: `email_suppressed` (with `reason` and a recipient count) marks a recorded event, `webhook_unsigned` a refused delivery, `email_suppressed_refused` a code request for a suppressed address. None carries an address.
+- A suppression is permanent and keyed by a hash, so it cannot be looked up or lifted by address from the dashboard. Lifting one means computing `HMAC-SHA256(EMAIL_HASH_PEPPER, "suppression:<canonical email>")` and deleting that `EmailSuppression` object's storage by hand.
+
+## Durable Objects
+
+`wrangler.jsonc` binds `RESUME_TIMELINE` (migration `v3`) and `EMAIL_SUPPRESSION` (migration `v4`). The next deploy creates the classes; there is nothing to create by hand.

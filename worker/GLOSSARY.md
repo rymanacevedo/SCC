@@ -67,7 +67,7 @@ Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **acce
 ## Personal history
 
 ### Email suppression
-The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint.
+The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint. One `EmailSuppression` Durable Object per address, named by its `suppression` hash and written only by the Resend webhook (see [ADR-0007](docs/adr/0007-email-suppression-per-hash-object.md)).
 _Avoid_: blocklist, bounce list, unsubscribe
 
 ### Owner key

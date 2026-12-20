@@ -724,6 +724,8 @@ const challengeReply: Reply = () =>
     { error: 'Verification required.' },
     { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
   );
+const SUPPRESSED =
+  "We can't send verification codes to this email address. Try a different email address.";
 const refusal =
   (status: number, code: string, retryAfter?: string): Reply =>
   () =>
@@ -920,6 +922,28 @@ test.each([
     expect(dock.button('Send a new code')?.disabled).toBe(false);
   },
 );
+
+test('a suppressed Sign-in email is asked for a different address in the drawer, and nothing is uploaded', async () => {
+  const dock = mount();
+  replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
+  await dock.click('Save my progress');
+  await dock.sendEmail();
+  expect(dock.alerts()).toEqual([SUPPRESSED]);
+  expect(dock.text()).not.toContain('private worker detail');
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Not saved');
+  expect(calls.map((call) => call.path)).toEqual(['/api/auth/request-code']);
+});
+
+test('a Sign-in email suppressed while its code popup is open says so on resend, with no countdown', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  await dock.tick(60_000);
+  replies['/api/auth/request-code'] = [refusal(422, 'suppressed')];
+  await dock.click('Send a new code');
+  expect(dock.alerts()).toEqual([SUPPRESSED]);
+  expect(dock.button('Send a new code')?.disabled).toBe(false);
+});
 
 test('too many code submissions from one network read as busy, and the code can be tried later', async () => {
   const dock = mount();

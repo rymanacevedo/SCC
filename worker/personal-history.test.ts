@@ -19,6 +19,7 @@ import {
   contractRequest as bareRequest,
   createMemoryResumeTimeline,
   unlimitedBudget,
+  createMemoryEmailSuppression,
 } from '../test/contract-request.ts';
 import { worstCaseResume } from '../test/worst-case-resume.ts';
 import { saveRequestBodyLimit } from './lib/body.ts';
@@ -77,6 +78,7 @@ function environment(overrides: Record<string, unknown> = {}) {
     TURNSTILE_SECRET_KEY: 'private',
     REQUEST_BUDGET: unlimitedBudget,
     RESUME_TIMELINE: timelines,
+    EMAIL_SUPPRESSION: createMemoryEmailSuppression(),
     ...overrides,
   };
 }
@@ -1038,6 +1040,7 @@ test('missing email configuration fails closed as a 500 without calling Resend',
     'EMAIL_HASH_PEPPER',
     'RESEND_API_KEY',
     'RESUME_TIMELINE',
+    'EMAIL_SUPPRESSION',
   ]) {
     const response = await api({ [missing]: undefined }).fetch(
       contractRequest(AUTH_PATHS.requestCode, { email: EMAIL }),
