@@ -234,7 +234,12 @@ test('an owner saves a Resume, returns to its Resume timeline and deletes it', a
 
     expect(apiCalls).toContain('GET /api/timeline?background=1');
 
+    const signedOut = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/auth/sign-out',
+      { timeout: WAIT },
+    );
     await clickLabel(page, 'Sign out');
+    await signedOut;
     await expectSignedOutHome(browser, page);
     await page.goto(new URL('/timeline', page.url()).href);
     await waitText(page, 'Sign in to see your Resume timeline.');
