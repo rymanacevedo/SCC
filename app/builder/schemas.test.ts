@@ -29,3 +29,28 @@ test('skills normalize repeated fields and cap the total at six', () => {
     }),
   ).toEqual({ other: ['You can add up to six skills.'] });
 });
+
+test('details and skills cap the length of each answer', () => {
+  expect(
+    errorsFor(detailsFormSchema, {
+      jobId: 'job-1',
+      details: ['fine', 'x'.repeat(401)],
+    }),
+  ).toEqual({ details: ['Each detail must be 400 characters or fewer.'] });
+  expect(
+    dataFor(detailsFormSchema, { jobId: 'job-1', details: 'x'.repeat(400) })
+      .details,
+  ).toEqual(['x'.repeat(400)]);
+  expect(
+    errorsFor(skillsFormSchema, {
+      expertRecommended: 'x'.repeat(101),
+      other: ['fine', 'y'.repeat(101)],
+    }),
+  ).toEqual({
+    expertRecommended: ['Each skill must be 100 characters or fewer.'],
+    other: ['Each skill must be 100 characters or fewer.'],
+  });
+  expect(
+    dataFor(skillsFormSchema, { expertRecommended: 'x'.repeat(100) }),
+  ).toEqual({ expertRecommended: ['x'.repeat(100)], other: [] });
+});

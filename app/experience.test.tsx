@@ -1,8 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
+import type { RemixNode } from 'remix/component/jsx-runtime';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import {
+  EXPERIENCE_CAP_ERROR,
+  experienceControllers,
+} from './builder/experience.tsx';
 import { ExperienceEntryPage } from './pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from './pages/experience-summary.tsx';
 import { ExperiencePage } from './pages/experience.tsx';
@@ -748,3 +753,74 @@ for (const [origin, destination] of [
     expect(await location(hub, {})).toBe(destination);
   });
 }
+test('a sixteenth job is refused with a Form error while the fifteen saved jobs stay editable', async () => {
+  const { storage, router } = setup();
+  const jobs = Array.from({ length: 15 }, (_, index) => ({
+    ...experience[0],
+    jobId: `job-${index + 1}`,
+  }));
+  storage.write('experience', jobs);
+  const [form, entry] = experienceControllers(storage);
+  async function formAlert(
+    controller: typeof form,
+    path: string,
+    values: Record<string, string>,
+  ) {
+    const action = controller?.controller.actions.action;
+    if (typeof action !== 'function') throw Error('Expected submit action');
+    const request = builderRequest(path, values);
+    let page: RemixNode = null;
+    let status: number | undefined;
+    await action({
+      request,
+      url: new URL(request.url),
+      render(node: RemixNode, init?: ResponseInit) {
+        page = node;
+        status = init?.status;
+        return new Response();
+      },
+    } as never);
+    const view = render(page);
+    try {
+      return [status, view.$('form > [role="alert"]')?.textContent];
+    } finally {
+      view.cleanup();
+    }
+  }
+  expect(EXPERIENCE_CAP_ERROR).toBe('You can add up to 15 jobs.');
+  expect(
+    await formAlert(form, '/experience', { ...jobForm, jobId: 'job-16' }),
+  ).toEqual([400, EXPERIENCE_CAP_ERROR]);
+  expect(storage.read()).toMatchObject({
+    value: { user: { experience: jobs }, drafts: {} },
+  });
+
+  storage.writeDraft('experience', { ...experience[0], jobId: 'job-16' });
+  expect(
+    await formAlert(entry, '/experience-entry?jobId=job-16', {
+      jobId: 'job-16',
+      details: 'Built software',
+    }),
+  ).toEqual([400, EXPERIENCE_CAP_ERROR]);
+  storage.clearDrafts();
+
+  const edited = await router.fetch(
+    builderRequest('/experience?jobId=job-15', {
+      ...jobForm,
+      jobId: 'job-15',
+      employer: 'Changed',
+    }),
+  );
+  expect(edited.status).toBe(303);
+  const saved = await router.fetch(
+    builderRequest('/experience-entry?jobId=job-15', {
+      jobId: 'job-15',
+      details: 'Built software',
+    }),
+  );
+  expect(saved.status).toBe(303);
+  const stored = storage.read();
+  if (!stored.ok) throw Error('Expected a readable User');
+  expect(stored.value.user.experience).toHaveLength(15);
+  expect(stored.value.user.experience?.[14]?.employer).toBe('Changed');
+});

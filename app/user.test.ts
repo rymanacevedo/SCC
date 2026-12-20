@@ -287,3 +287,18 @@ test('education Draft survives reload, keeps its identity on edit, and clears on
   ).toBe(false);
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
 });
+test('an entry commit past the Section cap is refused and preserves the User', () => {
+  const { storage } = setup();
+  const schools = ['a', 'b', 'c'].map((educationId) => ({ educationId }));
+  storage.write('education', schools);
+  expect(storage.writeEntry('education', { educationId: 'd' })).toEqual({
+    ok: false,
+    error: 'validation',
+  });
+  expect(storage.read()).toMatchObject({
+    value: { user: { education: schools } },
+  });
+  expect(
+    storage.writeEntry('education', { educationId: 'c', schoolName: 'C' }).ok,
+  ).toBe(true);
+});
