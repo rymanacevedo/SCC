@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { diffResume } from './resumeDiff.ts';
+import { diffResume, resumeContent, submittedSections } from './resumeDiff.ts';
 import type { User } from './schemas/user.ts';
 
 const info = {
@@ -138,5 +138,32 @@ describe('Resume version diff', () => {
       info: { ...info, firstName: 'Grace' },
     });
     expect(JSON.stringify(result)).not.toContain('Grace');
+  });
+});
+
+describe('submitted Sections', () => {
+  test('are the Sections with content, in Builder order', () => {
+    expect(
+      submittedSections({
+        summary,
+        skills: { expertRecommended: [], other: [] },
+        experience: [],
+        info,
+      }),
+    ).toEqual(['info', 'summary']);
+    expect(submittedSections({})).toEqual([]);
+  });
+
+  test('Resume content is equal exactly when the diff is empty', () => {
+    const reordered: User = {
+      summary,
+      info: { ...info, phone: undefined },
+      experience: [],
+    };
+    const original: User = { info, summary };
+    expect(resumeContent(reordered)).toBe(resumeContent(original));
+    expect(diffResume(original, reordered)).toEqual({ empty: true });
+    const edited: User = { ...original, summary: { summary: 'Changed.' } };
+    expect(resumeContent(edited)).not.toBe(resumeContent(original));
   });
 });

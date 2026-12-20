@@ -1,7 +1,7 @@
 import { z } from '../zod.ts';
 import { educationLevels } from './education.ts';
 import { USER_LIMITS } from './limits.ts';
-import type { User } from './user.ts';
+import { type User, UserSchema } from './user.ts';
 
 export const SIGN_IN_EMAIL_MAX_LENGTH = 254;
 
@@ -26,6 +26,60 @@ export const saveIdsSchema = z.object({
   baseVersionId: z.optional(timelineIdSchema),
 });
 export type SaveIds = z.infer<typeof saveIdsSchema>;
+
+export const saveVersionRequestSchema = z.extend(saveIdsSchema, {
+  resume: UserSchema,
+});
+export type SaveVersionRequest = z.infer<typeof saveVersionRequestSchema>;
+
+export const VERIFICATION_CODE_LENGTH = 6;
+const VERIFICATION_CODE_INPUT_MAX_LENGTH = 32;
+
+export function normalizeVerificationCode(input: string) {
+  return input.replace(/[\s-]/g, '');
+}
+
+export const verificationCodeSchema = z.pipe(
+  z.pipe(
+    z.string().check(z.maxLength(VERIFICATION_CODE_INPUT_MAX_LENGTH)),
+    z.transform(normalizeVerificationCode),
+  ),
+  z.string().check(z.regex(/^\d{6}$/, 'Enter the 6-digit code')),
+);
+
+export const requestCodeRequestSchema = z.object({ email: signInEmailSchema });
+export const verifyCodeRequestSchema = z.object({
+  email: signInEmailSchema,
+  challengeId: timelineIdSchema,
+  code: verificationCodeSchema,
+});
+export const cancelCodeRequestSchema = z.object({
+  email: signInEmailSchema,
+  challengeId: timelineIdSchema,
+});
+
+export const AUTH_REQUEST_STRING_LENGTH =
+  SIGN_IN_EMAIL_MAX_LENGTH +
+  TIMELINE_ID_MAX_LENGTH +
+  VERIFICATION_CODE_INPUT_MAX_LENGTH;
+
+export const resumeVersionSchema = z.object({
+  id: timelineIdSchema,
+  createdAt: z.iso.datetime(),
+  description: z.string(),
+});
+export type ResumeVersion = z.infer<typeof resumeVersionSchema>;
+
+export const requestCodeResponseSchema = z.object({
+  challengeId: timelineIdSchema,
+});
+export const verifyCodeResponseSchema = z.object({
+  latest: z.nullable(resumeVersionSchema),
+});
+export const cancelCodeResponseSchema = z.object({ ok: z.literal(true) });
+export const saveVersionResponseSchema = z.object({
+  latest: resumeVersionSchema,
+});
 
 const { id, info, experience, education, skills, summary } = USER_LIMITS;
 const longestEducationLevel = educationLevels.reduce((longest, level) =>

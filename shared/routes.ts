@@ -11,12 +11,23 @@ export const APP_ROUTE_PATTERNS = [
   '/experience-summary',
   '/finish-up',
   '/info',
+  '/privacy',
   '/resume',
   '/skills',
   '/summary',
 ] as const;
 
+export const AUTH_PATHS = {
+  requestCode: '/api/auth/request-code',
+  verifyCode: '/api/auth/verify-code',
+  cancelCode: '/api/auth/cancel-code',
+} as const;
+export const TIMELINE_VERSIONS_PATH = '/api/timeline/versions';
+
 export const API_ROUTE_PATTERNS = [
+  AUTH_PATHS.cancelCode,
+  AUTH_PATHS.requestCode,
+  AUTH_PATHS.verifyCode,
   '/api/csp-report',
   '/api/errors',
   '/api/experience',
@@ -24,6 +35,7 @@ export const API_ROUTE_PATTERNS = [
   '/api/report-issue',
   '/api/skills',
   '/api/summaries',
+  TIMELINE_VERSIONS_PATH,
 ] as const;
 
 export const UNKNOWN_ROUTE = '/[unknown-route]';

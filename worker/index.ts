@@ -3,6 +3,7 @@ import { createApiRouter } from './router.ts';
 import { createWorker } from './worker.ts';
 export { ErrorDedup } from './error-dedup.ts';
 export { RequestBudget } from './request-budget.ts';
+export { ResumeTimeline } from './resume-timeline.ts';
 
 let cachedEnv: Env | undefined;
 let worker: ReturnType<typeof createWorker> | undefined;

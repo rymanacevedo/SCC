@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  EnvironmentValidationError,
   validateEnvironment,
   validateOpenAiEnvironment,
+  validateTimelineEnvironment,
 } from './environment.ts';
+
+const PEPPER = 'test-pepper-test-pepper-test-pepper-0001';
 
 describe('environment validation', () => {
   test('does not surface GEMINI_API_KEY in the production openai scope', () => {
@@ -31,5 +35,62 @@ describe('environment validation', () => {
       GITHUB_TOKEN: 'github-test',
       OPENAI_API_KEY: 'openai-test',
     });
+  });
+
+  test('the timeline scope defaults the sender and a 180-day retention', () => {
+    expect(
+      validateTimelineEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+      }),
+    ).toEqual({
+      emailHashPepper: PEPPER,
+      resendApiKey: 're_test',
+      emailFrom: 'SCC Resume Builder <login@auth.avocadotechgroup.com>',
+      retentionMs: 15_552_000_000,
+    });
+  });
+
+  test('the timeline scope reads a configured sender and retention', () => {
+    expect(
+      validateTimelineEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        EMAIL_FROM: 'SCC <codes@example.com>',
+        TIMELINE_RETENTION_DAYS: '30',
+      }),
+    ).toMatchObject({
+      emailFrom: 'SCC <codes@example.com>',
+      retentionMs: 2_592_000_000,
+    });
+  });
+
+  test.each([
+    ['no pepper', { RESEND_API_KEY: 're_test' }],
+    [
+      'a short pepper',
+      { EMAIL_HASH_PEPPER: 'short', RESEND_API_KEY: 're_test' },
+    ],
+    ['no Resend key', { EMAIL_HASH_PEPPER: PEPPER }],
+    [
+      'a zero retention',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        TIMELINE_RETENTION_DAYS: '0',
+      },
+    ],
+    [
+      'a retention that is not a whole number of days',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        TIMELINE_RETENTION_DAYS: '1.5',
+      },
+    ],
+  ])('the timeline scope rejects %s', (_case, values) => {
+    expect(() => validateTimelineEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
   });
 });

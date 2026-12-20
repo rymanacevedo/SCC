@@ -2,13 +2,16 @@ import { type Handle, on } from 'remix/component';
 import { downloadDocument } from '../resume/download.ts';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
+import { SaveDock } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { PageHeading } from '../ui/heading.tsx';
+import type { User } from '../user.ts';
 
 export interface ResumeProps {
   outline: Outline;
+  user?: User;
   error?: string;
 }
 
@@ -75,6 +78,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         <div className={cardClass('outlined', 'p-8')}>
           <Preview outline={handle.props.outline} />
         </div>
+        {handle.props.user ? <SaveDock user={handle.props.user} /> : null}
       </div>
     );
   };

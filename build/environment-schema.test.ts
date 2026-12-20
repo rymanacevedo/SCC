@@ -63,6 +63,10 @@ const OPTIONAL_WORKER_KEYS = [
   'OPENAI_MODEL',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
+  'EMAIL_HASH_PEPPER',
+  'RESEND_API_KEY',
+  'EMAIL_FROM',
+  'TIMELINE_RETENTION_DAYS',
 ];
 
 test('the Worker environment schema declares the required and optional keys', () => {
@@ -200,12 +204,14 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the five credentials as secrets and nothing else', () => {
+test('the environment schema marks the seven credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
+    'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
     'GITHUB_TOKEN',
     'OPENAI_API_KEY',
+    'RESEND_API_KEY',
     'TURNSTILE_SECRET_KEY',
   ]);
 }, SPAWN_TIMEOUT);
@@ -311,6 +317,11 @@ const SCHEMA_CASES: SchemaCase[] = [
     true,
   ),
   changed('a model id with a slash', { OPENAI_MODEL: 'qwen/qwen3:8b' }, true),
+  changed('a retention in whole days', { TIMELINE_RETENTION_DAYS: '90' }, true),
+  changed('a zero retention', { TIMELINE_RETENTION_DAYS: '0' }, false, {
+    key: 'TIMELINE_RETENTION_DAYS',
+    reason: MATCH,
+  }),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {
     key: 'ALLOWED_COUNTRIES',
     reason: MATCH,

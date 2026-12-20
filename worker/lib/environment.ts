@@ -20,8 +20,23 @@ export const turnstileEnvironmentSchema = z.object({
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
 });
 
+export const DEFAULT_EMAIL_FROM =
+  'SCC Resume Builder <login@auth.avocadotechgroup.com>';
+export const DEFAULT_TIMELINE_RETENTION_DAYS = 180;
+
+export const timelineEnvironmentSchema = z.object({
+  EMAIL_HASH_PEPPER: z.string().min(32),
+  RESEND_API_KEY: z.string().min(1),
+  EMAIL_FROM: z.string().min(1).optional(),
+  TIMELINE_RETENTION_DAYS: z
+    .string()
+    .regex(/^[1-9]\d{0,4}$/)
+    .optional(),
+});
+
 export const environmentSchema = geoEnvironmentSchema
   .extend(turnstileEnvironmentSchema.shape)
+  .extend(timelineEnvironmentSchema.partial().shape)
   .extend(githubEnvironmentSchema.shape)
   .extend(openAiEnvironmentSchema.shape);
 
@@ -32,7 +47,14 @@ export type GithubEnvSchema = z.infer<typeof githubEnvironmentSchema>;
 export type OpenAiEnvSchema = z.infer<typeof openAiEnvironmentSchema>;
 export type EnvSchema = z.infer<typeof environmentSchema>;
 
-export type EnvScope = 'geo' | 'github' | 'openai' | 'all';
+export type TimelineEnvSchema = {
+  emailHashPepper: string;
+  resendApiKey: string;
+  emailFrom: string;
+  retentionMs: number;
+};
+
+export type EnvScope = 'geo' | 'github' | 'openai' | 'timeline' | 'all';
 
 export class EnvironmentValidationError extends Error {
   scope: EnvScope;
@@ -93,6 +115,25 @@ export function validateOpenAiEnvironment(
   envFromContext: object,
 ): OpenAiEnvSchema {
   return parseEnvironment(openAiEnvironmentSchema, envFromContext, 'openai');
+}
+
+export function validateTimelineEnvironment(
+  envFromContext: object,
+): TimelineEnvSchema {
+  const parsed = parseEnvironment(
+    timelineEnvironmentSchema,
+    envFromContext,
+    'timeline',
+  );
+  return {
+    emailHashPepper: parsed.EMAIL_HASH_PEPPER,
+    resendApiKey: parsed.RESEND_API_KEY,
+    emailFrom: parsed.EMAIL_FROM ?? DEFAULT_EMAIL_FROM,
+    retentionMs:
+      Number(
+        parsed.TIMELINE_RETENTION_DAYS ?? DEFAULT_TIMELINE_RETENTION_DAYS,
+      ) * 86_400_000,
+  };
 }
 
 export function validateEnvironment(envFromContext: object): EnvSchema {

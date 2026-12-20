@@ -4,7 +4,7 @@ export type ResumeDiff =
   | { empty: true }
   | { empty: false; description: string };
 
-const SECTION_LABELS: Record<Section, string> = {
+export const SECTION_LABELS: Record<Section, string> = {
   info: 'Info',
   experience: 'Experience',
   education: 'Education',
@@ -33,6 +33,21 @@ function hasContent(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   if (value === null || typeof value !== 'object') return false;
   return Object.values(value).some(hasContent);
+}
+
+export function submittedSections(user: User): Section[] {
+  return (Object.keys(SECTION_LABELS) as Section[]).filter((section) =>
+    hasContent(user[section]),
+  );
+}
+
+export function resumeContent(user: User): string {
+  return JSON.stringify(
+    submittedSections(user).map((section) => [
+      section,
+      canonical(user[section]),
+    ]),
+  );
 }
 
 function sectionChange(previous: unknown, next: unknown): Change | undefined {

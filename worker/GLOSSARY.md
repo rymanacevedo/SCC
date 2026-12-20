@@ -70,6 +70,18 @@ Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **acce
 The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint.
 _Avoid_: blocklist, bounce list, unsubscribe
 
+### Owner key
+The domain-separated HMAC-SHA256 of a canonical Sign-in email under `EMAIL_HASH_PEPPER`. It names the owner's `ResumeTimeline` Durable Object, so no raw address appears in a name or in routing.
+_Avoid_: email hash, user id
+
+### Verification challenge
+The one pending Verification code an Owner key can hold: a challenge id, a per-challenge salted hash of the code, the wrong-attempt count and a 15-minute expiry. A new one supersedes the last; it is deleted when used, cancelled, expired or guessed wrong five times.
+_Avoid_: login attempt, pending code
+
+### Owner session
+A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes.
+_Avoid_: login, token
+
 ## Quality measurement
 
 Test, Component test, Controller test, Contract test, Flow test, Eval, and Bake-off are system-wide terms; they live in the root [`GLOSSARY.md`](../GLOSSARY.md). The generation seam is the surface Tests and Evals drive.

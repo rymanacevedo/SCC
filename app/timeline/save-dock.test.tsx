@@ -1,0 +1,411 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import type { Handle } from 'remix/component';
+import { render } from 'remix/component/test';
+import { summaryUser } from '../../test/builder-fixtures.ts';
+import { STORAGE_KEY, type User } from '../user.ts';
+import { SaveDock } from './save-dock.tsx';
+import { SYNC_KEY } from './sync-state.ts';
+
+const VERSION = {
+  id: 'version-1',
+  createdAt: '2026-12-20T12:00:00.000Z',
+  description: 'First version',
+};
+const WRONG_CODE = "That code didn't work. Check the code and try again.";
+const INVALID_CODE = 'This code is no longer valid. Send a new code.';
+
+type Call = { path: string; body: Record<string, unknown> };
+type Reply = () => Response | Promise<Response>;
+
+let calls: Call[] = [];
+let replies: Record<string, Reply[]> = {};
+const original = globalThis.fetch;
+const cleanups: (() => void)[] = [];
+
+const json =
+  (body: unknown, status = 200) =>
+  () =>
+    Response.json(body, { status });
+
+beforeEach(() => {
+  calls = [];
+  replies = {};
+  window.sessionStorage.clear();
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    calls.push({ path, body: JSON.parse(String(init?.body)) });
+    const reply = replies[path]?.shift();
+    if (!reply) throw new Error(`Unexpected request to ${path}`);
+    return reply();
+  }) as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  globalThis.fetch = original;
+  window.sessionStorage.clear();
+});
+
+function mount(initial: User = summaryUser) {
+  let current = initial;
+  let update = async () => {};
+  function Harness(handle: Handle) {
+    update = async () => {
+      await handle.update();
+    };
+    return () => <SaveDock user={current} />;
+  }
+  const view = render(<Harness />);
+  cleanups.push(view.cleanup);
+  const dialog = view.$('dialog') as HTMLDialogElement;
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  const button = (label: string) =>
+    [...view.container.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent?.trim() === label,
+    ) as HTMLButtonElement | undefined;
+  async function click(label: string) {
+    const target = button(label);
+    if (!target) throw new Error(`No "${label}" button`);
+    await view.act(async () => {
+      target.click();
+      await settle();
+    });
+  }
+  async function submit(form: string, field: string, value?: string) {
+    const element = view.$(form) as HTMLFormElement;
+    if (value !== undefined)
+      (element.querySelector(`[name="${field}"]`) as HTMLInputElement).value =
+        value;
+    await view.act(async () => {
+      element.dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+      await settle();
+    });
+  }
+  return {
+    view,
+    dialog,
+    button,
+    click,
+    status: () => view.$('[data-save-status]')?.textContent,
+    text: () => view.container.textContent ?? '',
+    alerts: () =>
+      [...view.container.querySelectorAll('[role="alert"]')].map(
+        (alert) => alert.textContent,
+      ),
+    sendEmail: (email?: string) =>
+      submit('form[data-save-email]', 'email', email),
+    enterCode: (code: string) => submit('dialog form', 'code', code),
+    async edit(next: User) {
+      current = next;
+      await view.act(update);
+    },
+  };
+}
+
+async function openPopup(dock: ReturnType<typeof mount>, email?: string) {
+  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-1' })];
+  await dock.click('Save my progress');
+  await dock.sendEmail(email);
+}
+
+test('an anonymous builder sees Not saved and Save my progress, and nothing is sent', () => {
+  const dock = mount();
+  expect(dock.status()).toBe('Not saved');
+  expect(dock.button('Save my progress')).toBeDefined();
+  expect(dock.view.$('input[name="email"]')).toBeNull();
+  expect(dock.dialog.open).toBe(false);
+  expect(calls).toEqual([]);
+  expect(document.querySelector('script[src]')).toBeNull();
+});
+
+test('the email drawer prefills the contact email, lists the Sections, and discloses before submit', async () => {
+  const dock = mount();
+  await dock.click('Save my progress');
+  const form = dock.view.$('form[data-save-email]') as HTMLFormElement;
+  const input = form.querySelector('input[name="email"]') as HTMLInputElement;
+  expect(input.value).toBe('ada@example.com');
+  expect(input.type).toBe('email');
+  expect(input.getAttribute('autocomplete')).toBe('email');
+  expect(form.querySelector('[data-save-sections]')?.textContent).toBe(
+    'Includes: Info, Experience, Education, Skills',
+  );
+
+  const disclosure = form.querySelector('[data-save-disclosure]') as Element;
+  expect(disclosure.textContent).toContain(
+    'Nothing uploads until you enter your code.',
+  );
+  expect(disclosure.textContent).toContain('6 months');
+  expect(disclosure.textContent).toContain('delete');
+  const privacy = disclosure.querySelector('a') as HTMLAnchorElement;
+  expect(privacy.textContent).toBe('Privacy');
+  expect(privacy.getAttribute('href')).toBe('/privacy');
+  const submit = form.querySelector('button[type="submit"]') as Element;
+  expect(
+    disclosure.compareDocumentPosition(submit) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(submit.previousElementSibling).toBe(disclosure);
+  expect(calls).toEqual([]);
+});
+
+test('before Info is submitted the email starts empty', async () => {
+  const dock = mount({ summary: { summary: 'A short summary of my work.' } });
+  await dock.click('Save my progress');
+  expect((dock.view.$('input[name="email"]') as HTMLInputElement).value).toBe(
+    '',
+  );
+  expect(dock.view.$('[data-save-sections]')?.textContent).toBe(
+    'Includes: Summary',
+  );
+});
+
+test('with no submitted Section there is nothing to save yet', async () => {
+  const dock = mount({});
+  await dock.click('Save my progress');
+  expect(dock.text()).toContain('Finish a Section to save your progress.');
+  expect(dock.view.$('form[data-save-email]')).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+test('submitting a Sign-in email sends only the email and opens the code popup', async () => {
+  const dock = mount();
+  await openPopup(dock, 'ada.signin@example.com');
+  expect(calls).toEqual([
+    {
+      path: '/api/auth/request-code',
+      body: { email: 'ada.signin@example.com' },
+    },
+  ]);
+  expect(dock.dialog.open).toBe(true);
+  const code = dock.dialog.querySelector(
+    'input[name="code"]',
+  ) as HTMLInputElement;
+  expect(code.getAttribute('inputmode')).toBe('numeric');
+  expect(code.getAttribute('autocomplete')).toBe('one-time-code');
+  expect(dock.dialog.textContent).toContain('ada.signin@example.com');
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+  expect(dock.status()).toBe('Not saved');
+});
+
+test('an email that is not an address is refused in the drawer without a request', async () => {
+  const dock = mount();
+  await dock.click('Save my progress');
+  await dock.sendEmail('ada at example');
+  expect(calls).toEqual([]);
+  expect(dock.alerts()).toEqual([
+    'Check that your email address is entered correctly.',
+  ]);
+  expect(dock.dialog.open).toBe(false);
+});
+
+test.each([
+  [400, 'Check that your email address is entered correctly.'],
+  [502, "We couldn't send the code right now. Please try again."],
+  [503, "We couldn't send the code right now. Please try again."],
+])(
+  'a %i from request-code shows safe copy and keeps the drawer',
+  async (status, message) => {
+    const dock = mount();
+    replies['/api/auth/request-code'] = [
+      json({ error: 'private provider detail' }, status),
+    ];
+    await dock.click('Save my progress');
+    await dock.sendEmail();
+    expect(dock.alerts()).toEqual([message]);
+    expect(dock.text()).not.toContain('private provider detail');
+    expect(dock.dialog.open).toBe(false);
+    expect(dock.status()).toBe('Not saved');
+  },
+);
+
+test('a verified code uploads the submitted Sections as the first version and shows Saved', async () => {
+  window.sessionStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ drafts: { experience: { jobTitle: 'Unfinished' } } }),
+  );
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode(' 123-456 ');
+
+  expect(calls.slice(1)).toEqual([
+    {
+      path: '/api/auth/verify-code',
+      body: {
+        email: 'ada@example.com',
+        challengeId: 'challenge-1',
+        code: '123456',
+      },
+    },
+    {
+      path: '/api/timeline/versions',
+      body: { saveId: expect.any(String), resume: summaryUser },
+    },
+  ]);
+  expect(JSON.stringify(calls)).not.toContain('Unfinished');
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Saved');
+  expect(dock.button('Save my progress')).toBeUndefined();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+});
+
+test('a Section edited while verifying leaves Unsaved changes after the first version', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  const edited: User = {
+    ...summaryUser,
+    summary: { summary: 'Written while the code was on its way.' },
+  };
+  await dock.edit(edited);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode('123456');
+
+  expect(calls.at(-1)?.body.resume).toEqual(summaryUser);
+  expect(dock.status()).toBe('Unsaved changes');
+  await dock.edit(summaryUser);
+  expect(dock.status()).toBe('Saved');
+});
+
+test('a code that is not six digits is refused in the popup without a request', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  await dock.enterCode('12345');
+  expect(calls).toHaveLength(1);
+  expect(dock.alerts()).toEqual(['Enter the 6-digit code.']);
+  expect(dock.dialog.open).toBe(true);
+});
+
+test('a wrong code can be tried again', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [
+    json({ error: 'Verification code did not match' }, 400),
+    json({ latest: null }),
+  ];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode('111111');
+  expect(dock.alerts()).toEqual([WRONG_CODE]);
+  expect(dock.dialog.open).toBe(true);
+  expect(dock.status()).toBe('Not saved');
+  await dock.enterCode('123456');
+  expect(dock.status()).toBe('Saved');
+});
+
+test('a code that is no longer valid can only be replaced, and the new code verifies', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [
+    json({ error: 'gone' }, 410),
+    json({ latest: null }),
+  ];
+  await dock.enterCode('111111');
+  expect(dock.alerts()).toEqual([INVALID_CODE]);
+  expect(
+    dock.dialog
+      .querySelector('button[type="submit"]')
+      ?.hasAttribute('disabled'),
+  ).toBe(true);
+
+  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-2' })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.click('Send a new code');
+  expect(calls.at(-1)).toEqual({
+    path: '/api/auth/request-code',
+    body: { email: 'ada@example.com' },
+  });
+  expect(dock.alerts()).toEqual([]);
+  await dock.enterCode('654321');
+  expect(calls.at(-2)?.body).toEqual({
+    email: 'ada@example.com',
+    challengeId: 'challenge-2',
+    code: '654321',
+  });
+  expect(dock.status()).toBe('Saved');
+});
+
+test('a verification the Worker cannot complete keeps the popup and the local work', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ error: 'private' }, 500)];
+  await dock.enterCode('123456');
+  expect(dock.alerts()).toEqual([
+    "We couldn't check the code right now. Please try again.",
+  ]);
+  expect(dock.dialog.open).toBe(true);
+  expect(dock.status()).toBe('Not saved');
+});
+
+test('cancelling the popup discards the challenge on the Worker and stays local', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  await dock.click('Cancel');
+  expect(calls.at(-1)).toEqual({
+    path: '/api/auth/cancel-code',
+    body: { email: 'ada@example.com', challengeId: 'challenge-1' },
+  });
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Not saved');
+  expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
+});
+
+test('dismissing the popup with Escape cancels the challenge too', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  await dock.view.act(async () => {
+    dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(calls.at(-1)?.path).toBe('/api/auth/cancel-code');
+  expect(dock.dialog.open).toBe(false);
+});
+
+test('a first version that fails to upload leaves Unsaved changes and the local work', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ error: 'private' }, 500)];
+  await dock.enterCode('123456');
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Unsaved changes');
+  expect(dock.alerts()).toEqual([
+    "We couldn't save your progress yet. Your work is still on this device.",
+  ]);
+});
+
+test('an email that already owns a Resume timeline uploads nothing', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: VERSION })];
+  await dock.enterCode('123456');
+  expect(calls.map(({ path }) => path)).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+  ]);
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Unsaved changes');
+  expect(dock.alerts()).toEqual([
+    'This email already has saved progress. Nothing here was uploaded.',
+  ]);
+});
+
+test('a signed-in tab reads its status from session storage on the next page', async () => {
+  const first = mount();
+  await openPopup(first);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await first.enterCode('123456');
+
+  const next = mount();
+  expect(next.status()).toBe('Saved');
+  const later = mount({ ...summaryUser, education: [] });
+  expect(later.status()).toBe('Unsaved changes');
+});

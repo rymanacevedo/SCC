@@ -5,6 +5,10 @@ import {
   type ErrorDedupNamespace,
   releaseEntry,
 } from '../worker/lib/error-dedup.ts';
+import {
+  createTimelineOwner,
+  type ResumeTimelineNamespace,
+} from '../worker/lib/resume-timeline.ts';
 
 export function contractRequest(
   path: string,
@@ -67,5 +71,64 @@ export function createMemoryErrorDedup(
       stores.clear();
     },
     keys: () => [...stores.keys()],
+  };
+}
+
+export function createMemoryResumeTimeline({
+  clock = () => Date.now(),
+  pepper,
+  retentionMs,
+}: {
+  clock?: () => number;
+  pepper: string;
+  retentionMs: () => number;
+}): ResumeTimelineNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+  alarmAt: (name: string) => number | undefined;
+  runAlarm: (name: string) => Promise<void>;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  const alarms = new Map<string, number>();
+  const ownerFor = (name: string) => {
+    let entries = stores.get(name);
+    if (!entries) {
+      entries = new Map<string, unknown>();
+      stores.set(name, entries);
+    }
+    const store = entries;
+    return createTimelineOwner(
+      {
+        kv: {
+          get: (key) => structuredClone(store.get(key)),
+          put: (key, value) => {
+            store.set(key, structuredClone(value));
+          },
+          delete: (key) => store.delete(key),
+          list: ({ prefix = '' } = {}) =>
+            [...store]
+              .filter(([key]) => key.startsWith(prefix))
+              .sort(([a], [b]) => (a < b ? -1 : 1))
+              .map(([key, value]) => [key, structuredClone(value)]),
+        },
+        transaction: (run) => run(),
+        now: clock,
+        setAlarm: async (at) => {
+          alarms.set(name, at);
+        },
+        deleteAll: async () => {
+          stores.delete(name);
+          alarms.delete(name);
+        },
+      },
+      { pepper, retentionMs: retentionMs() },
+    );
+  };
+  return {
+    getByName: ownerFor,
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+    alarmAt: (name) => alarms.get(name),
+    runAlarm: (name) => ownerFor(name).alarm(),
   };
 }

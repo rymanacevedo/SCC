@@ -1,0 +1,33 @@
+# ADR-0005: One Durable Object per owner holds the Verification challenge, Owner sessions and Resume timeline
+
+- **Status:** Accepted
+- **Date:** 2026-12-20
+- **Context scope:** Worker (`worker`)
+
+## Context
+
+Saving progress is optional and keyed by a Sign-in email the Worker must verify before it stores any Resume content. The Worker has no database and no session store, and it must not keep a raw address anywhere an unverified request can create one.
+
+## Decision
+
+**1. Everything about one owner lives in one SQLite-backed `ResumeTimeline` Durable Object, named by the Owner key.** The name is `HMAC-SHA256(EMAIL_HASH_PEPPER, "timeline:<canonical email>")`. Later hashes of the same address use other prefixes (`suppression:`, `rate:`), so one pepper serves every index and none can be joined to another by name. The pepper is its own secret because rotating it orphans every Resume timeline.
+
+**2. The object's rules are a plain module, `worker/lib/resume-timeline.ts`, behind a small host interface.** The Durable Object class supplies the real storage, clock and alarm; Contract tests supply a map and a controllable clock (`createMemoryResumeTimeline`). Every operation runs its reads and writes in one `transactionSync`, after the hashing it needs, and first applies expiry, so a dropped alarm never leaves expired data readable. The alarm is always the earliest of the challenge expiry, the earliest Owner session expiry and the timeline expiry.
+
+**3. An unverified address leaves nothing behind.** Before verification the object holds only the Verification challenge. When that challenge is used up, cancelled, expired or its email cannot be sent, the object is emptied with `deleteAll()` unless an owner record exists. The Sign-in email itself is stored only once its code is verified.
+
+**4. The code is hashed with the pepper and a per-challenge salt, and a verify request names its challenge id.** A storage leak alone cannot be searched for the six digits. A request that names a superseded challenge is answered as no longer valid without spending an attempt on the current one.
+
+**5. The session cookie routes itself.** `__Host-scc-session` carries `<Owner key>.<session id>.<secret>` with `HttpOnly; Secure; SameSite=Lax` and no expiry, so an authenticated route reaches the owner's object in one hop with no global session index. The object stores `SHA-256(secret)` and compares in constant time.
+
+**6. Retention only grows.** `timelineExpiresAt` becomes `max(existing, now + TIMELINE_RETENTION_DAYS)` on each sign-in and save, so lowering the setting never shortens a period already promised.
+
+**7. Resend is a bounded upstream like the others ([ADR-0003](0003-upstream-bounds-and-cancellation.md)).** Each `POST /emails` attempt has an 8 second deadline. A timeout, network failure or `5xx` is retried once under the same `Idempotency-Key` (the challenge id), so a retry cannot send a second email. A `4xx` is never retried. A client disconnect aborts the call and leaves the challenge in place, because the email may already be on its way.
+
+## Consequences
+
+- The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.
+- A verified owner with no Resume version still holds a record until its retention period ends.
+- A code typed into a tab other than the one that asked for it cannot verify, because that tab has no challenge id.
+
+Decided in https://github.com/rymanacevedo/SCC/issues/361.

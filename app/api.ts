@@ -4,6 +4,7 @@ import {
   type SanitizedUserIssueReport,
 } from '../shared/errorReporting.ts';
 import type { FailureCode, Result } from '../shared/result.ts';
+import { AUTH_PATHS, TIMELINE_VERSIONS_PATH } from '../shared/routes.ts';
 import {
   ExperienceSchema,
   type GenerationRequest,
@@ -11,6 +12,13 @@ import {
   type SummaryRequest,
   SummarySchema,
 } from '../shared/schemas/generation.ts';
+import {
+  cancelCodeResponseSchema,
+  requestCodeResponseSchema,
+  type SaveVersionRequest,
+  saveVersionResponseSchema,
+  verifyCodeResponseSchema,
+} from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
 import { fetchSuggestions } from './visitor.ts';
 
@@ -72,3 +80,15 @@ export const reportIssue = (
   input: SanitizedUserIssueReport,
   signal?: AbortSignal,
 ) => post('/api/report-issue', input, reportAcknowledgementSchema, signal);
+export const requestCode = (input: { email: string }, signal?: AbortSignal) =>
+  post(AUTH_PATHS.requestCode, input, requestCodeResponseSchema, signal);
+export const verifyCode = (
+  input: { email: string; challengeId: string; code: string },
+  signal?: AbortSignal,
+) => post(AUTH_PATHS.verifyCode, input, verifyCodeResponseSchema, signal);
+export const cancelCode = (
+  input: { email: string; challengeId: string },
+  signal?: AbortSignal,
+) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
+export const saveVersion = (input: SaveVersionRequest, signal?: AbortSignal) =>
+  post(TIMELINE_VERSIONS_PATH, input, saveVersionResponseSchema, signal);

@@ -18,6 +18,7 @@ import { isNotFoundResponse, reportErrorTelemetry } from './error-reporting.ts';
 import { ErrorPage, NotFoundPage } from './pages/error.tsx';
 import { HomePage } from './pages/home.tsx';
 import { InfoPage } from './pages/info.tsx';
+import { PrivacyPage } from './pages/privacy.tsx';
 import { Shell } from './pages/shell.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { SummaryPage } from './pages/summary.tsx';
@@ -64,13 +65,16 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     },
   });
 
-  const routes = route({ home: get('/') });
+  const routes = route({ home: get('/'), privacy: get('/privacy') });
   router.map(
     routes,
     createController(routes, {
       actions: {
         home({ render }) {
           return render(<HomePage />);
+        },
+        privacy({ render }) {
+          return render(<PrivacyPage />);
         },
       },
     }),

@@ -10,6 +10,7 @@ import {
   USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
+import { AUTH_PATHS, TIMELINE_VERSIONS_PATH } from '../shared/routes.ts';
 import {
   GENERATED_OUTPUT_LIMITS,
   generationRequestSchema,
@@ -17,9 +18,16 @@ import {
   type SummaryRequest,
   summaryRequestSchema,
 } from '../shared/schemas/generation.ts';
+import {
+  AUTH_REQUEST_STRING_LENGTH,
+  cancelCodeRequestSchema,
+  requestCodeRequestSchema,
+  saveVersionRequestSchema,
+  verifyCodeRequestSchema,
+} from '../shared/schemas/timeline.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
-import { jsonBodyLimit } from './lib/body.ts';
+import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
   validateGeoEnvironment,
@@ -40,6 +48,7 @@ import {
   createProfanityFilter,
   sameOriginGuard,
 } from './middleware/guards.ts';
+import { createPersonalHistory } from './personal-history.ts';
 import {
   createExperience,
   createSkills,
@@ -65,6 +74,12 @@ const summaryBodyLimit =
     JSON.stringify({ title: '', text: '' }).length;
 const errorTelemetryBodyLimit = jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH);
 const userIssueReportBodyLimit = jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH);
+const authBodyLimit = jsonBodyLimit(AUTH_REQUEST_STRING_LENGTH);
+const AUTH_ERROR_POLICY: RouteErrorPolicy = {
+  unknownErrorStatus: 500,
+  logReportMetadata: false,
+  errorMessage: 'Failed to verify Sign-in email',
+};
 const ERROR_TELEMETRY_BUDGET: BudgetPolicy = {
   pool: 'errors',
   dailyUnits: 50,
@@ -220,6 +235,39 @@ export function createApiRouter(
     () => [
       createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
     ],
+  );
+  const personalHistory = createPersonalHistory(env);
+  register(
+    AUTH_PATHS.requestCode,
+    requestCodeRequestSchema,
+    authBodyLimit,
+    personalHistory.requestCode,
+    AUTH_ERROR_POLICY,
+  );
+  register(
+    AUTH_PATHS.verifyCode,
+    verifyCodeRequestSchema,
+    authBodyLimit,
+    personalHistory.verifyCode,
+    AUTH_ERROR_POLICY,
+  );
+  register(
+    AUTH_PATHS.cancelCode,
+    cancelCodeRequestSchema,
+    authBodyLimit,
+    personalHistory.cancelCode,
+    AUTH_ERROR_POLICY,
+  );
+  register(
+    TIMELINE_VERSIONS_PATH,
+    saveVersionRequestSchema,
+    saveRequestBodyLimit,
+    personalHistory.saveVersion,
+    {
+      unknownErrorStatus: 500,
+      logReportMetadata: false,
+      errorMessage: 'Failed to save Resume version',
+    },
   );
   return router;
 }
