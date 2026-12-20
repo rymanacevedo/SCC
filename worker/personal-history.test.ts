@@ -779,7 +779,7 @@ test('timeline reads sit behind the cross-site check, geo-restriction and GET', 
     expect((await request({ country: 'FR' })).status).toBe(403);
     const put = await request({ method: 'PUT', body: '{}' });
     expect(put.status).toBe(405);
-    expect(put.headers.get('Allow')).toBe('GET');
+    expect(put.headers.get('Allow')).toBe('GET, DELETE');
   }
 });
 
@@ -1216,4 +1216,302 @@ test('at 200 Resume versions a save is refused with 409 and nothing is pruned', 
     resume: SKILLED,
   });
   expect(confirmed.status).toBe(200);
+});
+
+function remove(cookie: string | undefined, path: string, router = api()) {
+  return router.fetch(
+    contractRequest(path, undefined, {
+      method: 'DELETE',
+      headers: cookie ? { Cookie: cookie } : {},
+    }),
+  );
+}
+
+const deleteVersionPath = (versionId: string, baseVersionId?: string) =>
+  baseVersionId
+    ? `${timelineVersionPath(versionId)}?baseVersionId=${baseVersionId}`
+    : timelineVersionPath(versionId);
+
+async function listed(cookie: string) {
+  const response = await read(cookie, `${TIMELINE_PATH}?background=1`);
+  const { versions } = (await response.json()) as {
+    versions: { id: string }[];
+  };
+  return versions.map(({ id }) => id);
+}
+
+const RETITLED = { ...SKILLED, summary: { summary: 'Engine analyst.' } };
+
+async function threeVersions(cookie: string) {
+  const first = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const second = await saved(cookie, {
+    saveId: 'save-2',
+    baseVersionId: first.id,
+    resume: SKILLED,
+  });
+  const third = await saved(cookie, {
+    saveId: 'save-3',
+    baseVersionId: second.id,
+    resume: RETITLED,
+  });
+  return { first, second, third };
+}
+
+test('deleting an older Resume version leaves Latest and the rest of the timeline as they were', async () => {
+  const { cookie } = await signIn();
+  const { first, second, third } = await threeVersions(cookie);
+
+  const response = await remove(cookie, deleteVersionPath(second.id));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ latest: third });
+
+  expect(await listed(cookie)).toEqual([first.id, third.id]);
+  expect((await read(cookie, timelineVersionPath(second.id))).status).toBe(404);
+  const [name] = timelines.names();
+  expect(JSON.stringify(timelines.stored(name))).not.toContain(second.id);
+
+  const next = await save(cookie, {
+    saveId: 'save-4',
+    baseVersionId: third.id,
+    resume: { ...RETITLED, summary: { summary: 'Engine analyst, retired.' } },
+  });
+  expect(next.status).toBe(201);
+  expect((await remove(cookie, deleteVersionPath(second.id))).status).toBe(404);
+});
+
+test('deleting Latest needs its id as the base and promotes the version before it', async () => {
+  const { cookie } = await signIn();
+  const { first, second, third } = await threeVersions(cookie);
+
+  for (const path of [
+    deleteVersionPath(third.id),
+    deleteVersionPath(third.id, second.id),
+  ]) {
+    const stale = await remove(cookie, path);
+    expect(stale.status).toBe(412);
+    expect(await stale.json()).toEqual({
+      error: 'Base version is not Latest',
+      latest: third,
+    });
+  }
+  expect(await listed(cookie)).toEqual([first.id, second.id, third.id]);
+
+  const response = await remove(cookie, deleteVersionPath(third.id, third.id));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ latest: second });
+  expect(await listed(cookie)).toEqual([first.id, second.id]);
+  expect((await signIn()).body).toEqual({ latest: second });
+
+  // A late copy of the deleted version's save cannot bring it back.
+  const lateCopy = await save(cookie, {
+    saveId: 'save-3',
+    baseVersionId: second.id,
+    resume: RETITLED,
+  });
+  expect(lateCopy.status).toBe(412);
+  expect(await listed(cookie)).toEqual([first.id, second.id]);
+});
+
+test('the only remaining Resume version is not deleted on its own', async () => {
+  const { cookie } = await signIn();
+  const first = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const response = await remove(cookie, deleteVersionPath(first.id, first.id));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    error: 'The only Resume version cannot be deleted on its own',
+  });
+  expect(await listed(cookie)).toEqual([first.id]);
+});
+
+test('deleting a Resume version needs the session cookie, and one owner never deletes from another', async () => {
+  const owner = await signIn();
+  const { first } = await threeVersions(owner.cookie);
+  const other = await signIn('grace@example.com');
+  await saved(other.cookie, { saveId: 'save-1', resume: RESUME });
+
+  expect((await remove(undefined, deleteVersionPath(first.id))).status).toBe(
+    401,
+  );
+  expect((await remove(other.cookie, deleteVersionPath(first.id))).status).toBe(
+    404,
+  );
+  expect(
+    (await remove(owner.cookie, deleteVersionPath('v'.repeat(65)))).status,
+  ).toBe(404);
+  expect(await listed(owner.cookie)).toHaveLength(3);
+});
+
+test('deletions sit behind the cross-site check and geo-restriction', async () => {
+  const { cookie } = await signIn();
+  const { first } = await threeVersions(cookie);
+  for (const path of [TIMELINE_PATH, deleteVersionPath(first.id)]) {
+    const request = (init: Parameters<typeof contractRequest>[2]) =>
+      api().fetch(
+        contractRequest(path, undefined, {
+          method: 'DELETE',
+          ...init,
+          headers: { Cookie: cookie, ...init?.headers },
+        }),
+      );
+    expect(
+      (await request({ headers: { 'Sec-Fetch-Site': 'cross-site' } })).status,
+    ).toBe(403);
+    expect((await request({ country: 'FR' })).status).toBe(403);
+    const put = await request({ method: 'PUT', body: '{}' });
+    expect(put.status).toBe(405);
+    expect(put.headers.get('Allow')).toBe('GET, DELETE');
+  }
+  expect(await listed(cookie)).toHaveLength(3);
+});
+
+const clearsCookie = (response: Response) =>
+  expect(response.headers.get('Set-Cookie')).toBe(
+    '__Host-scc-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+  );
+
+test('Delete all saved data empties the owner at once and ends every session', async () => {
+  const here = await signIn();
+  await threeVersions(here.cookie);
+  const elsewhere = await signIn();
+  await requestCode();
+  const [name] = timelines.names();
+  expect(timelines.alarmAt(name)).toBeDefined();
+
+  expect((await remove(undefined, TIMELINE_PATH)).status).toBe(401);
+  expect(timelines.names()).toEqual([name]);
+
+  const response = await remove(here.cookie, TIMELINE_PATH);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ ok: true });
+  clearsCookie(response);
+  expect(timelines.names()).toEqual([]);
+  expect(timelines.alarmAt(name)).toBeUndefined();
+
+  expect((await read(elsewhere.cookie, TIMELINE_PATH)).status).toBe(401);
+  expect(
+    (await read(elsewhere.cookie, `${TIMELINE_PATH}?background=1`)).status,
+  ).toBe(401);
+  expect(
+    (await save(elsewhere.cookie, { saveId: 'save-9', resume: RESUME })).status,
+  ).toBe(401);
+  expect((await remove(here.cookie, TIMELINE_PATH)).status).toBe(401);
+  expect(timelines.names()).toEqual([]);
+  expect((await signIn()).body).toEqual({ latest: null });
+});
+
+function signOut(cookie: string | undefined, router = api()) {
+  return router.fetch(
+    contractRequest(
+      AUTH_PATHS.signOut,
+      {},
+      { headers: cookie ? { Cookie: cookie } : {} },
+    ),
+  );
+}
+
+test('Sign out revokes this browser session and leaves other devices signed in', async () => {
+  const here = await signIn();
+  const first = await saved(here.cookie, { saveId: 'save-1', resume: RESUME });
+  const elsewhere = await signIn();
+
+  const response = await signOut(here.cookie);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ ok: true });
+  clearsCookie(response);
+
+  expect((await read(here.cookie, TIMELINE_PATH)).status).toBe(401);
+  expect(await listed(elsewhere.cookie)).toEqual([first.id]);
+
+  // Signing out is always answered the same way, signed in or not.
+  for (const cookie of [here.cookie, undefined]) {
+    const again = await signOut(cookie);
+    expect(again.status).toBe(200);
+    clearsCookie(again);
+  }
+  const forged = elsewhere.cookie.replace(/[^.]+$/, 'A'.repeat(43));
+  await signOut(forged);
+  expect(await listed(elsewhere.cookie)).toEqual([first.id]);
+});
+
+test('Sign out sits behind the Same-origin guard, geo-restriction and POST', async () => {
+  const { cookie } = await signIn();
+  const request = (init: Parameters<typeof contractRequest>[2]) =>
+    api().fetch(
+      contractRequest(
+        AUTH_PATHS.signOut,
+        {},
+        { ...init, headers: { Cookie: cookie, ...init?.headers } },
+      ),
+    );
+  expect(
+    (await request({ headers: { 'Sec-Fetch-Site': 'cross-site' } })).status,
+  ).toBe(403);
+  expect(
+    (await request({ headers: { 'Content-Type': 'text/plain' } })).status,
+  ).toBe(415);
+  expect((await request({ country: 'FR' })).status).toBe(403);
+  expect((await request({ method: 'GET' })).status).toBe(405);
+  expect((await read(cookie, TIMELINE_PATH)).status).toBe(200);
+});
+
+function backgroundSave(cookie: string, body: Record<string, unknown>) {
+  return api().fetch(
+    contractRequest(`${TIMELINE_VERSIONS_PATH}?background=1`, body, {
+      headers: { Cookie: cookie },
+    }),
+  );
+}
+
+test('a background save retry commits its version without keeping the session active', async () => {
+  const { cookie } = await signIn();
+  const [name] = timelines.names();
+  now = START + 70 * MINUTE_MS;
+  const retried = await backgroundSave(cookie, {
+    saveId: 'save-1',
+    resume: RESUME,
+  });
+  expect(retried.status).toBe(201);
+  expect(timelines.alarmAt(name)).toBe(START + 80 * MINUTE_MS);
+  now = START + 80 * MINUTE_MS;
+  expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
+  expect(
+    (await backgroundSave(cookie, { saveId: 'save-1', resume: RESUME })).status,
+  ).toBe(401);
+
+  // The save still counts as activity on the Resume timeline itself.
+  now = START + 70 * MINUTE_MS + 180 * DAY_MS - 1;
+  expect((await signIn()).body).not.toEqual({ latest: null });
+});
+
+test('the alarm follows the earliest of the challenge, session and timeline expiries', async () => {
+  const { cookie } = await signIn();
+  await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  const [name] = timelines.names();
+  expect(timelines.alarmAt(name)).toBe(START + 80 * MINUTE_MS);
+
+  now = START + 10 * MINUTE_MS;
+  await requestCode();
+  expect(timelines.alarmAt(name)).toBe(START + 25 * MINUTE_MS);
+
+  // The challenge ends without taking the owner's timeline with it.
+  now = START + 25 * MINUTE_MS;
+  await timelines.runAlarm(name);
+  expect(Object.keys(timelines.stored(name))).not.toContain('challenge');
+  expect(timelines.alarmAt(name)).toBe(START + 80 * MINUTE_MS);
+
+  now = START + 80 * MINUTE_MS;
+  await timelines.runAlarm(name);
+  expect(
+    Object.keys(timelines.stored(name)).filter((key) =>
+      key.startsWith('session:'),
+    ),
+  ).toEqual([]);
+  expect(timelines.alarmAt(name)).toBe(START + DAY_MS);
+  now = START + DAY_MS;
+  await timelines.runAlarm(name);
+  expect(timelines.alarmAt(name)).toBe(START + 180 * DAY_MS);
+  expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
 });

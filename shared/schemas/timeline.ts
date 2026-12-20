@@ -76,7 +76,14 @@ export const requestCodeResponseSchema = z.object({
 export const verifyCodeResponseSchema = z.object({
   latest: z.nullable(resumeVersionSchema),
 });
-export const cancelCodeResponseSchema = z.object({ ok: z.literal(true) });
+export const signOutRequestSchema = z.object({});
+const acknowledgedSchema = z.object({ ok: z.literal(true) });
+export const cancelCodeResponseSchema = acknowledgedSchema;
+export const signOutResponseSchema = acknowledgedSchema;
+export const deleteTimelineResponseSchema = acknowledgedSchema;
+export const deleteVersionResponseSchema = z.object({
+  latest: resumeVersionSchema,
+});
 export const saveVersionResponseSchema = z.object({
   latest: resumeVersionSchema,
 });

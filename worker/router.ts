@@ -28,6 +28,7 @@ import {
   cancelCodeRequestSchema,
   requestCodeRequestSchema,
   saveVersionRequestSchema,
+  signOutRequestSchema,
   verifyCodeRequestSchema,
 } from '../shared/schemas/timeline.ts';
 import { handleCspReport } from './csp-report.ts';
@@ -150,15 +151,25 @@ export function createApiRouter(
       },
     });
   }
-  function registerRead(
+  // Routes whose requests carry no body: a read, and a deletion of what the
+  // same path reads.
+  function registerBodiless(
     path: string,
-    handler: (context: RequestContext) => Promise<Response>,
+    handlers: Partial<
+      Record<'GET' | 'DELETE', (context: RequestContext) => Promise<Response>>
+    >,
     errorPolicy: RouteErrorPolicy,
   ) {
+    const handlerFor = (method: string) =>
+      Object.hasOwn(handlers, method)
+        ? handlers[method as keyof typeof handlers]
+        : undefined;
     const methodGuard: Middleware = ({ request }, next) =>
-      request.method === 'GET'
+      handlerFor(request.method)
         ? next()
-        : apiError(405, 'Method not allowed', undefined, { Allow: 'GET' });
+        : apiError(405, 'Method not allowed', undefined, {
+            Allow: Object.keys(handlers).join(', '),
+          });
     router.route('ANY', path, {
       middleware: [
         methodGuard,
@@ -166,7 +177,11 @@ export function createApiRouter(
         crossSiteGuard,
         geoGuard,
       ],
-      handler,
+      handler: (context: RequestContext) => {
+        const handler = handlerFor(context.request.method);
+        if (!handler) throw new Error('Missing method handler');
+        return handler(context);
+      },
     });
   }
   function generationRoute(
@@ -284,6 +299,17 @@ export function createApiRouter(
     AUTH_ERROR_POLICY,
   );
   register(
+    AUTH_PATHS.signOut,
+    signOutRequestSchema,
+    authBodyLimit,
+    personalHistory.signOut,
+    {
+      unknownErrorStatus: 500,
+      logReportMetadata: false,
+      errorMessage: 'Failed to sign out',
+    },
+  );
+  register(
     TIMELINE_VERSIONS_PATH,
     saveVersionRequestSchema,
     saveRequestBodyLimit,
@@ -299,18 +325,24 @@ export function createApiRouter(
     logReportMetadata: false,
     errorMessage: 'Failed to read Resume timeline',
   };
-  registerRead(
+  const versionId = ({ params }: RequestContext) =>
+    (params as { versionId?: string }).versionId ?? '';
+  registerBodiless(
     TIMELINE_PATH,
-    ({ request }) => personalHistory.readTimeline(request),
+    {
+      GET: ({ request }) => personalHistory.readTimeline(request),
+      DELETE: ({ request }) => personalHistory.deleteTimeline(request),
+    },
     timelineReadErrors,
   );
-  registerRead(
+  registerBodiless(
     TIMELINE_VERSION_PATTERN,
-    ({ request, params }) =>
-      personalHistory.readVersion(
-        request,
-        (params as { versionId?: string }).versionId ?? '',
-      ),
+    {
+      GET: (context) =>
+        personalHistory.readVersion(context.request, versionId(context)),
+      DELETE: (context) =>
+        personalHistory.deleteVersion(context.request, versionId(context)),
+    },
     timelineReadErrors,
   );
   return router;
