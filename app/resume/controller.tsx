@@ -10,15 +10,18 @@ export function createResumeController(storage: UserStorage) {
   const routes = route({ index: get('/resume') });
   const controller = createController(routes, {
     actions: {
-      index({ render }) {
+      index({ render, url }) {
         const stored = storage.read();
         if (!stored.ok)
-          return render(<ResumePage outline={[]} error={SAVE_ERROR} />, {
-            status: 500,
-          });
+          return render(
+            <ResumePage outline={[]} url={url} error={SAVE_ERROR} />,
+            {
+              status: 500,
+            },
+          );
         if (!Object.keys(stored.value.user).length) return redirect('/', 303);
         return render(
-          <ResumePage outline={createOutline(stored.value.user)} />,
+          <ResumePage outline={createOutline(stored.value.user)} url={url} />,
         );
       },
     },

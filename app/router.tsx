@@ -21,7 +21,12 @@ import { InfoPage } from './pages/info.tsx';
 import { Shell } from './pages/shell.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { SummaryPage } from './pages/summary.tsx';
+import {
+  PERSONAL_HISTORY_VARIANTS,
+  PrototypeTimelinePage,
+} from './personal-history-prototype-ui.tsx';
 import { createResumeController } from './resume/controller.tsx';
+import { resolvePrototypeVariant } from './ui/prototype-switcher.tsx';
 import { type UserStorage, userStorage } from './user.ts';
 
 export const builderPageIds = {
@@ -64,13 +69,23 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     },
   });
 
-  const routes = route({ home: get('/') });
+  const routes = route({
+    home: get('/'),
+    prototypeTimeline: get('/prototype/timeline'),
+  });
   router.map(
     routes,
     createController(routes, {
       actions: {
-        home({ render }) {
-          return render(<HomePage />);
+        home({ render, url }) {
+          return render(<HomePage url={url} />);
+        },
+        prototypeTimeline({ render, url }) {
+          const variant = resolvePrototypeVariant(
+            url,
+            PERSONAL_HISTORY_VARIANTS,
+          );
+          return render(<PrototypeTimelinePage variant={variant} />);
         },
       },
     }),

@@ -1,11 +1,16 @@
 import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import type { FieldErrors } from '../../shared/fieldErrors.ts';
+import {
+  PERSONAL_HISTORY_VARIANTS,
+  SaveProgressChrome,
+} from '../personal-history-prototype-ui.tsx';
 import { builderNav, type StepId, steps } from '../steps.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { Field, type FieldProps as UiFieldProps } from '../ui/field.tsx';
 import { PageHeading } from '../ui/heading.tsx';
+import { resolvePrototypeVariant } from '../ui/prototype-switcher.tsx';
 import { type FormValues, formPending } from './form.ts';
 export interface BuilderPageProps {
   url: URL;
@@ -54,64 +59,67 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
     } else if (nav.returnUrl) {
       submitLabel = 'Resubmit';
     }
+    const variant = resolvePrototypeVariant(url, PERSONAL_HISTORY_VARIANTS);
     return (
-      <section className="mx-auto max-w-4xl">
-        <PageHeading title={title} subtitle={subtitle} />
-        {handle.props.beforeForm}
-        <div
-          className={
-            suggestions ? 'grid grid-cols-1 gap-8 md:grid-cols-2' : undefined
-          }
-        >
-          <form
-            method="post"
-            action={`${url.pathname}${url.search}`}
-            data-rmx-history="push"
-            data-rmx-reset-scroll="false"
-            noValidate
-            className="space-y-6"
-            aria-busy={pending.pending}
-            mix={[
-              ref((node) => {
-                form = node;
-              }),
-              on('submit', (event) => pending.submit(event)),
-            ]}
+      <SaveProgressChrome variant={variant} surface="builder">
+        <section className="mx-auto max-w-4xl">
+          <PageHeading title={title} subtitle={subtitle} />
+          {handle.props.beforeForm}
+          <div
+            className={
+              suggestions ? 'grid grid-cols-1 gap-8 md:grid-cols-2' : undefined
+            }
           >
-            {children}
-            {errors?._form?.map((message) => (
-              <Alert tone="error">{message}</Alert>
-            ))}
-            <nav className="flex items-center justify-between gap-4 pt-4">
-              {!nav.returnUrl ? (
-                <ButtonLink href={nav.previous} variant="secondary">
-                  Previous
-                </ButtonLink>
-              ) : null}
-              {handle.props.hideSubmit ? null : (
-                <Button
-                  type="submit"
-                  disabled={pending.pending}
-                  className="ml-auto"
-                >
-                  {submitLabel}
-                </Button>
-              )}
-            </nav>
-          </form>
-          {suggestions ? (
-            <aside
-              aria-label="Suggestions"
-              className={
-                handle.props.suggestionsOnLeft ? 'md:order-first' : undefined
-              }
-              style={{ minHeight: '24rem' }}
+            <form
+              method="post"
+              action={`${url.pathname}${url.search}`}
+              data-rmx-history="push"
+              data-rmx-reset-scroll="false"
+              noValidate
+              className="space-y-6"
+              aria-busy={pending.pending}
+              mix={[
+                ref((node) => {
+                  form = node;
+                }),
+                on('submit', (event) => pending.submit(event)),
+              ]}
             >
-              {suggestions}
-            </aside>
-          ) : null}
-        </div>
-      </section>
+              {children}
+              {errors?._form?.map((message) => (
+                <Alert tone="error">{message}</Alert>
+              ))}
+              <nav className="flex items-center justify-between gap-4 pt-4">
+                {!nav.returnUrl ? (
+                  <ButtonLink href={nav.previous} variant="secondary">
+                    Previous
+                  </ButtonLink>
+                ) : null}
+                {handle.props.hideSubmit ? null : (
+                  <Button
+                    type="submit"
+                    disabled={pending.pending}
+                    className="ml-auto"
+                  >
+                    {submitLabel}
+                  </Button>
+                )}
+              </nav>
+            </form>
+            {suggestions ? (
+              <aside
+                aria-label="Suggestions"
+                className={
+                  handle.props.suggestionsOnLeft ? 'md:order-first' : undefined
+                }
+                style={{ minHeight: '24rem' }}
+              >
+                {suggestions}
+              </aside>
+            ) : null}
+          </div>
+        </section>
+      </SaveProgressChrome>
     );
   };
 }
