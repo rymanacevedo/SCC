@@ -67,7 +67,12 @@ function educationFields(handle: Handle<BuilderPageProps>, details: boolean) {
       {...handle.props}
       errors={
         saveError
-          ? { ...handle.props.errors, _form: [saveError] }
+          ? {
+              ...handle.props.errors,
+              _form: [
+                ...new Set([...(handle.props.errors?._form ?? []), saveError]),
+              ],
+            }
           : handle.props.errors
       }
       step={details ? 'education-entry' : 'education'}
@@ -93,11 +98,6 @@ function educationFields(handle: Handle<BuilderPageProps>, details: boolean) {
         />
         {details ? (
           <>
-            {handle.props.errors?.schoolName ? (
-              <Alert tone="error">
-                {handle.props.errors.schoolName.join(' ')}
-              </Alert>
-            ) : null}
             {fixedDegree ? (
               <input type="hidden" name="degree" value={fixedDegree} />
             ) : (

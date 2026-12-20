@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
+import type { RemixNode } from 'remix/component/jsx-runtime';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { BaseEducationSchema } from '../shared/schemas/education.ts';
 import { UserSchema } from '../shared/schemas/user.ts';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { SAVE_ERROR } from './builder/controller.tsx';
 import {
   EDUCATION_CAP_ERROR,
   educationControllers,
@@ -331,7 +333,7 @@ test('education helpers normalize degrees, trim certificate location, sort witho
       }).success,
     ).toBe(true);
 });
-test('education Component tests render inline year and cap errors and retain typed fields', async () => {
+test('education Component tests render inline year errors and retain typed fields', async () => {
   const html = await renderToString(
     <EducationEntryPage
       user={{}}
@@ -351,16 +353,61 @@ test('education Component tests render inline year and cap errors and retain typ
   expect(html).toContain('value="98"');
   expect(html).toContain('aria-invalid="true"');
   expect(html).toMatch(/id="currentlyEnrolled"[^>]*checked/);
-  const cap = await renderToString(
-    <EducationPage
-      user={{}}
-      url={new URL('https://scc.example/education')}
-      values={{ schoolName: 'Fourth' }}
-      errors={{ schoolName: [EDUCATION_CAP_ERROR] }}
-    />,
+});
+test('both Education Steps show the school cap as a form error even when Draft saving fails', async () => {
+  const { storage, mock } = setupEducation();
+  storage.write(
+    'education',
+    ['First', 'Second', 'Third'].map((schoolName) => ({
+      educationId: schoolName,
+      schoolName,
+    })),
   );
-  expect(cap).toContain(EDUCATION_CAP_ERROR);
-  expect(cap).toContain('value="Fourth"');
+  storage.writeDraft('education', {
+    educationId: 'fourth',
+    schoolName: 'Fourth',
+    educationLevel: 'Certificate',
+  });
+  const [, school, entry] = educationControllers(storage);
+  for (const [controller, path, field, value] of [
+    [school, '/education', 'schoolName', 'Fourth'],
+    [entry, '/education-entry', 'graduationDate', '2020'],
+  ] as const) {
+    const action = controller?.controller.actions.action;
+    if (typeof action !== 'function') throw Error('Expected submit action');
+    const request = builderRequest(path + '?educationId=fourth', {
+      [field]: value,
+    });
+    let page: RemixNode = null;
+    await action({
+      request,
+      url: new URL(request.url),
+      render(node: RemixNode) {
+        page = node;
+        return new Response();
+      },
+    } as never);
+    const view = render(page);
+    try {
+      const input = view.$(`[name="${field}"]`) as HTMLInputElement;
+      expect(input.value).toBe(value);
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      expect(view.$('form > [role="alert"]')?.textContent).toBe(
+        EDUCATION_CAP_ERROR,
+      );
+      mock.setItem = () => {
+        throw Error('quota');
+      };
+      await view.act(() => {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(
+        Array.from(view.$$('[role="alert"]'), (alert) => alert.textContent),
+      ).toEqual([EDUCATION_CAP_ERROR, SAVE_ERROR]);
+    } finally {
+      view.cleanup();
+    }
+  }
 });
 test('typing a half-finished school persists its Draft through the real page callback', async () => {
   const { mock, storage, router } = setupEducation();
