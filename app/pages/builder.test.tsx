@@ -62,7 +62,9 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   );
 });
 test('Info Phone field formats the stored phone and a rejected digits-only value, shows a value with letters as submitted, with no placeholder', async () => {
-  const html = await renderToString(<InfoPage url={url} values={info} />);
+  const html = await renderToString(
+    <InfoPage url={url} user={{}} values={info} />,
+  );
   const phone = new DOMParser()
     .parseFromString(html, 'text/html')
     .querySelector('#phone') as HTMLInputElement;
@@ -71,6 +73,7 @@ test('Info Phone field formats the stored phone and a rejected digits-only value
   const errored = await renderToString(
     <InfoPage
       url={url}
+      user={{}}
       values={{ ...info, phone: '72077' }}
       errors={{ phone: ['Phone number must be 10 digits'] }}
     />,
@@ -80,6 +83,7 @@ test('Info Phone field formats the stored phone and a rejected digits-only value
   const lettered = await renderToString(
     <InfoPage
       url={url}
+      user={{}}
       values={{ ...info, phone: 'abc7207755473' }}
       errors={{ phone: ['Phone number must be 10 digits'] }}
     />,
@@ -89,13 +93,15 @@ test('Info Phone field formats the stored phone and a rejected digits-only value
 test('Info Phone field shows a stored legacy value that is not 10 digits as stored', async () => {
   for (const phone of ['17207755473', '555-12']) {
     const html = await renderToString(
-      <InfoPage url={url} values={{ ...info, phone }} />,
+      <InfoPage url={url} user={{}} values={{ ...info, phone }} />,
     );
     expect(html).toContain(`value="${phone}"`);
   }
 });
 test('Info masks typing in the Phone field only', async () => {
-  const view = render(<InfoPage url={url} values={{ ...info, phone: '' }} />);
+  const view = render(
+    <InfoPage url={url} user={{}} values={{ ...info, phone: '' }} />,
+  );
   cleanups.push(view.cleanup);
   const type = async (input: HTMLInputElement, value: string) => {
     input.value = value;

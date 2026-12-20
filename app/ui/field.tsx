@@ -60,7 +60,7 @@ export function controlClass(
 
 const SELECTABLE_TYPES = new Set(['text', 'tel', 'search', 'url', 'password']);
 
-function inputMaskMixins(mask: InputMask) {
+function inputMaskMixins(currentMask: () => InputMask | undefined) {
   let previous = '';
   let hadSelection: boolean | undefined;
   const capture = (input: HTMLInputElement) => {
@@ -68,6 +68,12 @@ function inputMaskMixins(mask: InputMask) {
     hadSelection = input.selectionStart !== input.selectionEnd;
   };
   const apply = (input: HTMLInputElement, inputType: string) => {
+    const mask = currentMask();
+    if (!mask) {
+      previous = input.value;
+      hadSelection = undefined;
+      return;
+    }
     const edit = mask.edit({
       previous,
       next: input.value,
@@ -103,10 +109,10 @@ function inputMaskMixins(mask: InputMask) {
 }
 
 export function Field(handle: Handle<FieldProps>) {
-  const { mask } = handle.props;
-  const maskMixins = mask ? inputMaskMixins(mask) : undefined;
+  const maskMixins = inputMaskMixins(() => handle.props.mask);
   return () => {
     const {
+      mask,
       name,
       label,
       value = '',
