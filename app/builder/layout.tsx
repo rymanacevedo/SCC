@@ -14,7 +14,7 @@ export interface BuilderPageProps {
   errors?: FieldErrors;
   prompt?: string;
   saveDraft?: (values: FormValues) => string | undefined;
-  user?: User;
+  user: User;
 }
 interface LayoutProps extends BuilderPageProps {
   step: StepId;
@@ -42,7 +42,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
         });
       });
     }
-    const nav = builderNav(step, url, handle.props.user ?? {});
+    const nav = builderNav(step, url, handle.props.user);
     let submitLabel = 'Next Step';
     if (step === 'finish-up') submitLabel = 'Preview Resume';
     else if (step.endsWith('-summary')) {

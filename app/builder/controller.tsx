@@ -68,6 +68,7 @@ export function createBuilderController<T>({
               url={url}
               values={{}}
               errors={{ _form: [SAVE_ERROR] }}
+              user={{}}
             />,
             { status: 500 },
           );
@@ -95,6 +96,7 @@ export function createBuilderController<T>({
               url={url}
               values={values}
               errors={{ _form: [SAVE_ERROR] }}
+              user={{}}
             />,
             { status: 500 },
           );

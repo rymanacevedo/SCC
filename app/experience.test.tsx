@@ -214,6 +214,7 @@ test('detail rows preserve identity, DOM nodes and focus while typing, adding an
   }) as unknown as typeof fetch;
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', details: ['First', 'Second'], prompt: 'job' }}
       saveDraft={(values) => {
@@ -279,6 +280,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
     )) as unknown as typeof fetch;
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', details: ['Typed'], prompt: 'job' }}
     />,
@@ -294,6 +296,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
   expect(view.$('nav a')?.getAttribute('href')).toBe('/experience?jobId=job-1');
   const html = await renderToString(
     <ExperienceSummaryPage
+      user={{}}
       url={new URL('https://scc.example/experience-summary')}
       values={{}}
       entries={experience}
@@ -328,6 +331,7 @@ test('partially answered Experience fields survive reload through the Draft enve
   const { mock, storage } = setup();
   const view = render(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
       values={{ jobId: 'partial-job' }}
       saveDraft={(typed) => {
@@ -362,6 +366,7 @@ test('partially answered Experience fields survive reload through the Draft enve
 test('Experience lays out month dates and a State select, with stored values preloaded', async () => {
   const html = await renderToString(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience?jobId=job-1')}
       values={{
         jobId: 'job-1',
@@ -386,6 +391,7 @@ test('Experience lays out month dates and a State select, with stored values pre
 test('"I currently work here" disables End date, and unticking enables it again', async () => {
   const stored = await renderToString(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
       values={{ jobId: 'job-1', currentlyEmployed: 'true' }}
     />,
@@ -394,6 +400,7 @@ test('"I currently work here" disables End date, and unticking enables it again'
   expect(stored).toMatch(/id="currentlyEmployed"[^>]*checked/);
   const view = render(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
       values={{ jobId: 'job-1' }}
     />,
@@ -414,7 +421,9 @@ test('"I currently work here" disables End date, and unticking enables it again'
 test('"I currently work here" toggle persists for the same values and resets when new values render', async () => {
   const url = new URL('https://scc.example/experience');
   const firstValues = { jobId: 'job-1' };
-  const view = render(<ExperiencePage url={url} values={firstValues} />);
+  const view = render(
+    <ExperiencePage user={{}} url={url} values={firstValues} />,
+  );
   cleanups.push(view.cleanup);
   const endDate = () => view.$('#endDate') as HTMLInputElement;
   const box = view.$('#currentlyEmployed') as HTMLInputElement;
@@ -430,22 +439,29 @@ test('"I currently work here" toggle persists for the same values and resets whe
   expect(endDate().disabled).toBe(true);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={firstValues} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={firstValues} />,
+    );
   });
   expect(endDate().disabled).toBe(true);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={{ jobId: 'job-2' }} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={{ jobId: 'job-2' }} />,
+    );
   });
   expect(endDate().disabled).toBe(false);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={firstValues} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={firstValues} />,
+    );
   });
   expect(endDate().disabled).toBe(false);
 
   const currentView = render(
     <ExperiencePage
+      user={{}}
       url={url}
       values={{ jobId: 'job-3', currentlyEmployed: 'true' }}
     />,
@@ -459,6 +475,7 @@ test('"I currently work here" toggle persists for the same values and resets whe
   await currentView.act(() => {
     currentView.root.render(
       <ExperiencePage
+        user={{}}
         url={url}
         values={{ jobId: 'job-4', currentlyEmployed: 'true' }}
       />,
@@ -487,6 +504,7 @@ test('a picked Suggestion becomes a detail row; six details show the cap notice,
   });
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{
         jobId: 'job-1',
@@ -539,6 +557,7 @@ test('a picked Suggestion becomes a detail row; six details show the cap notice,
 test('an Experience entry without details shows the empty state and asks with the right article', async () => {
   const html = await renderToString(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', jobTitle: 'Engineer' }}
       errors={{ details: ['You can add up to six details.'] }}
@@ -579,6 +598,7 @@ test('submitted details drop blanks and duplicates and refuse more than six', as
 test('Experience Hub Revisited from the Preview keeps the Preview as the target of card Edit, Delete and Add', async () => {
   const html = await renderToString(
     <ExperienceSummaryPage
+      user={{}}
       url={
         new URL('https://scc.example/experience-summary?returnUrl=%2Fresume')
       }
@@ -606,6 +626,7 @@ test('Experience Hub Revisited from the Preview keeps the Preview as the target 
   const offOrigin = new DOMParser().parseFromString(
     await renderToString(
       <ExperienceSummaryPage
+        user={{}}
         url={
           new URL(
             'https://scc.example/experience-summary?returnUrl=%2F%2Fevil.example',
@@ -636,6 +657,7 @@ test('Experience Hub Delete posts back to the same Hub URL, keeping other query 
       .parseFromString(
         await renderToString(
           <ExperienceSummaryPage
+            user={{}}
             url={new URL(`https://scc.example/experience-summary${search}`)}
             values={{}}
             entries={experience}
@@ -656,6 +678,7 @@ test('Experience Hub outside a Revisit sends Add into the ordinary Builder flow 
   const hub = new DOMParser().parseFromString(
     await renderToString(
       <ExperienceSummaryPage
+        user={{}}
         url={new URL('https://scc.example/experience-summary')}
         values={{}}
         entries={experience}

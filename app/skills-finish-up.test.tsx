@@ -129,6 +129,7 @@ afterEach(() => {
 test('Skills markup carries values and errors; finish-up lists completed Sections and discloses tab storage', async () => {
   const html = await renderToString(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{ other: ['Typed skill'] }}
       errors={{ other: ['Field error'], _form: ['Form error'] }}
@@ -140,7 +141,11 @@ test('Skills markup carries values and errors; finish-up lists completed Section
   expect(html).toContain('Form error');
   expect(html).not.toContain('No skills added yet.');
   const empty = await renderToString(
-    <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+    <SkillsPage
+      user={{}}
+      url={new URL('https://scc.example/skills')}
+      values={{}}
+    />,
   );
   expect(empty).toContain('No skills added yet.');
   expect(empty).toContain('6 of 6 remaining');
@@ -191,7 +196,11 @@ test('Skills without employment history shows ten ordered choices without fetchi
     return Response.error();
   }) as unknown as typeof fetch;
   const view = render(
-    <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+    <SkillsPage
+      user={{}}
+      url={new URL('https://scc.example/skills')}
+      values={{}}
+    />,
   );
   cleanups.push(view.cleanup);
   expect(Array.from(view.$$('aside h3'), (node) => node.textContent)).toEqual([
@@ -234,6 +243,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
   }) as unknown as typeof fetch;
   const view = render(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       prompt="job"
@@ -285,6 +295,7 @@ test('Skills failed Suggestions show fixed unavailable copy and still allow answ
     )) as unknown as typeof fetch;
   const view = render(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       prompt="job"
