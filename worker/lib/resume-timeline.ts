@@ -1,11 +1,13 @@
 import { diffResume } from '../../shared/resumeDiff.ts';
-import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
+import {
+  type ResumeVersion,
+  SESSION_IDLE_MS,
+} from '../../shared/schemas/timeline.ts';
 import type { User } from '../../shared/schemas/user.ts';
 import { constantTimeEqual, hmacHex, randomToken, sha256Hex } from './hash.ts';
 
 export const CHALLENGE_TTL_MS = 15 * 60_000;
 export const CHALLENGE_MAX_FAILED_ATTEMPTS = 5;
-export const SESSION_IDLE_MS = 80 * 60_000;
 export const SESSION_LIMIT = 10;
 export const VERSION_LIMIT = 200;
 export const SAVE_RECORD_TTL_MS = 24 * 60 * 60_000;

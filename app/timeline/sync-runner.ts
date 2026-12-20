@@ -86,6 +86,10 @@ export function createSyncRunner({
   let failures = 0;
   let paused: Pause | undefined;
   let changedInFlight = false;
+  // Whether the owner asked for the next save (a submission, Retry). A save
+  // the runner starts on its own is a background one, which the Worker does
+  // not count as the owner being active.
+  let ownerAsked = false;
   let guarded = false;
   let started = false;
 
@@ -171,6 +175,8 @@ export function createSyncRunner({
       controller.abort();
     };
     announce();
+    const background = !ownerAsked;
+    ownerAsked = false;
     void save(
       {
         saveId: plan.saveId,
@@ -179,6 +185,7 @@ export function createSyncRunner({
         resume: user,
       },
       controller.signal,
+      { background },
     ).then((result) => {
       cancelTimeout();
       if (flight !== current) return;
@@ -191,6 +198,11 @@ export function createSyncRunner({
   // A new reason to save. It joins the save in flight, or a wait the Worker
   // asked for with `Retry-After`; otherwise it saves now.
   function trigger() {
+    ownerAsked = true;
+    join();
+  }
+
+  function join() {
     paused = undefined;
     if (flight) {
       changedInFlight = true;
@@ -204,7 +216,7 @@ export function createSyncRunner({
   }
 
   function online() {
-    if (cancelRetry) trigger();
+    if (cancelRetry) join();
   }
 
   return {
@@ -235,6 +247,7 @@ export function createSyncRunner({
       failures = 0;
       paused = undefined;
       changedInFlight = false;
+      ownerAsked = false;
       guard(false);
     },
   };

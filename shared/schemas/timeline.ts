@@ -15,6 +15,12 @@ export const signInEmailSchema = z.pipe(
   z.email('Invalid email address').check(z.maxLength(SIGN_IN_EMAIL_MAX_LENGTH)),
 );
 
+// An Owner session ends after this long without the owner doing anything.
+// The Worker enforces it; a signed-in tab warns shortly before and enforces
+// it locally too, so a shared computer is wiped even while offline.
+export const SESSION_IDLE_MS = 80 * 60_000;
+export const SESSION_IDLE_WARNING_MS = 78 * 60_000;
+
 export const TIMELINE_ID_MAX_LENGTH = 64;
 export const timelineIdSchema = z
   .string()

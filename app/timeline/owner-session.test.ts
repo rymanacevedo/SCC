@@ -1,0 +1,400 @@
+import { expect, test } from 'bun:test';
+import { summary, summaryUser } from '../../test/builder-fixtures.ts';
+import { createSessionStorageMock } from '../../test/storage.ts';
+import { BACKUP_KEY, createUserStorage, STORAGE_KEY } from '../user.ts';
+import {
+  createOwnerSession,
+  SESSION_ENDED,
+  type SessionChannel,
+} from './owner-session.ts';
+import { createSyncRunner } from './sync-runner.ts';
+import { createSyncStorage, SYNC_KEY } from './sync-state.ts';
+
+const MINUTE_MS = 60_000;
+const START = Date.UTC(2026, 11, 20, 12);
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+// One browser: a shared clock and a channel that reaches every other tab.
+function browser() {
+  const clock = { now: START };
+  let timers: { run: () => void; at: number }[] = [];
+  let links: SessionChannel[] = [];
+
+  function tab() {
+    const mock = createSessionStorageMock();
+    const storage = createUserStorage(
+      () => mock,
+      () => {},
+    );
+    const sync = createSyncStorage(
+      () => mock,
+      () => clock.now,
+    );
+    const target = new EventTarget();
+    const requests = { signOut: 0, deleteTimeline: 0, keepAlive: 0 };
+    const replies = { deleteTimeline: true };
+    let saves: ((result: unknown) => void)[] = [];
+    let navigations: string[] = [];
+    let ended: (() => void)[] = [];
+    const runner = createSyncRunner({
+      sync,
+      user: () => {
+        const stored = storage.read();
+        return stored.ok ? stored.value.user : undefined;
+      },
+      save: () =>
+        new Promise((resolve) => {
+          saves = [...saves, resolve as (result: unknown) => void];
+        }),
+      schedule: () => () => {},
+      now: () => clock.now,
+      target: () => target,
+    });
+    const session = createOwnerSession({
+      sync,
+      runner,
+      user: storage,
+      api: {
+        signOut: async () => {
+          requests.signOut += 1;
+        },
+        deleteTimeline: async () => {
+          requests.deleteTimeline += 1;
+          return { ok: replies.deleteTimeline };
+        },
+        keepAlive: async () => {
+          requests.keepAlive += 1;
+        },
+      },
+      sessionEnded(listener) {
+        ended = [...ended, listener];
+        return () => {
+          ended = ended.filter((candidate) => candidate !== listener);
+        };
+      },
+      schedule(run, delayMs) {
+        const timer = { run, at: clock.now + delayMs };
+        timers = [...timers, timer];
+        return () => {
+          timers = timers.filter((candidate) => candidate !== timer);
+        };
+      },
+      now: () => clock.now,
+      target: () => target,
+      channel() {
+        const link: SessionChannel = {
+          onmessage: null,
+          postMessage(message) {
+            for (const other of links)
+              if (other !== link)
+                other.onmessage?.({ data: structuredClone(message) });
+          },
+          close() {
+            links = links.filter((candidate) => candidate !== link);
+          },
+        };
+        links = [...links, link];
+        return link;
+      },
+      navigate: async (path) => {
+        navigations = [...navigations, path];
+      },
+    });
+    return {
+      mock,
+      storage,
+      sync,
+      runner,
+      session,
+      target,
+      requests,
+      replies,
+      get navigations() {
+        return navigations;
+      },
+      get saves() {
+        return saves;
+      },
+      // Local work: a User, a Draft and a backup of an unreadable envelope.
+      work() {
+        for (const section of ['info', 'experience'] as const)
+          storage.write(section, summaryUser[section]!);
+        storage.writeDraft('education', { schoolName: 'Draft School' });
+        mock.setItem(BACKUP_KEY, '{"user":"unreadable"}');
+      },
+      signIn() {
+        const stored = storage.read();
+        sync.markSaved('version-1', stored.ok ? stored.value.user : {});
+        runner.trigger();
+      },
+      unauthorized() {
+        for (const listener of ended) listener();
+      },
+      press: () => target.dispatchEvent(new Event('keydown')),
+      wake: () => target.dispatchEvent(new Event('visibilitychange')),
+      keys: () =>
+        [STORAGE_KEY, BACKUP_KEY, SYNC_KEY].filter(
+          (key) => mock.getItem(key) !== null,
+        ),
+    };
+  }
+
+  return {
+    clock,
+    tab,
+    // Moves the clock, running each timer as its time comes.
+    async advance(ms: number) {
+      const until = clock.now + ms;
+      for (;;) {
+        const next = timers
+          .filter(({ at }) => at <= until)
+          .sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        timers = timers.filter((candidate) => candidate !== next);
+        clock.now = next.at;
+        next.run();
+      }
+      clock.now = until;
+      await settle();
+    },
+    // The computer slept: time passes and no timer runs.
+    sleep(ms: number) {
+      clock.now += ms;
+    },
+  };
+}
+
+function signedInTab(shared = browser()) {
+  const tab = shared.tab();
+  tab.work();
+  expect(tab.session.start()).toEqual({ expired: false });
+  tab.signIn();
+  return { shared, tab };
+}
+
+const ALL = [STORAGE_KEY, BACKUP_KEY, SYNC_KEY];
+
+test('Sign out revokes the session, clears every signed-in tab of the browser and returns home', async () => {
+  const { shared, tab } = signedInTab();
+  const { tab: other } = signedInTab(shared);
+  const anonymous = shared.tab();
+  anonymous.work();
+  anonymous.session.start();
+  expect(tab.keys()).toEqual(ALL);
+
+  await tab.session.signOut();
+  await settle();
+
+  expect(tab.requests.signOut).toBe(1);
+  expect(tab.keys()).toEqual([]);
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.takeNotice()).toBeUndefined();
+  expect(tab.runner.status()).toBe('not-saved');
+
+  expect(other.keys()).toEqual([]);
+  expect(other.navigations).toEqual(['/']);
+  expect(other.requests.signOut).toBe(0);
+
+  expect(anonymous.keys()).toEqual([STORAGE_KEY, BACKUP_KEY]);
+  expect(anonymous.navigations).toEqual([]);
+});
+
+test('Sign out clears the tab even when the Worker cannot be reached', async () => {
+  const shared = browser();
+  const tab = shared.tab();
+  tab.work();
+  const session = createOwnerSession({
+    sync: tab.sync,
+    runner: tab.runner,
+    user: tab.storage,
+    api: {
+      signOut: () => Promise.reject(new TypeError('offline')),
+      deleteTimeline: async () => ({ ok: false }),
+      keepAlive: async () => {},
+    },
+    channel: () => undefined,
+    navigate: async () => {},
+    target: () => tab.target,
+    sessionEnded: () => () => {},
+  });
+  tab.signIn();
+  await session.signOut();
+  expect(tab.keys()).toEqual([]);
+});
+
+test('a 401 cancels saving, ignores the late reply, wipes the tab and returns home with the reason', async () => {
+  const { shared, tab } = signedInTab();
+  const { tab: other } = signedInTab(shared);
+  tab.storage.write('summary', { summary });
+  tab.runner.trigger();
+  expect(tab.runner.status()).toBe('saving');
+  expect(tab.session.unsaved()).toBe(true);
+
+  tab.unauthorized();
+  await settle();
+
+  expect(tab.keys()).toEqual([]);
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.runner.status()).toBe('not-saved');
+  tab.saves[0]({
+    ok: true,
+    value: {
+      latest: { id: 'version-2', createdAt: '', description: 'Late' },
+    },
+  });
+  await settle();
+  expect(tab.keys()).toEqual([]);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+  expect(tab.session.takeNotice()).toBeUndefined();
+
+  expect(other.keys()).toEqual([]);
+  expect(other.session.takeNotice()).toBe(SESSION_ENDED);
+});
+
+test('a 401 in a tab that is not signed in leaves its local work alone', async () => {
+  const tab = browser().tab();
+  tab.work();
+  tab.session.start();
+  tab.unauthorized();
+  await settle();
+  expect(tab.keys()).toEqual([STORAGE_KEY, BACKUP_KEY]);
+  expect(tab.navigations).toEqual([]);
+});
+
+test('an idle tab warns at 78 minutes and signs out at 80', async () => {
+  const { shared, tab } = signedInTab();
+  let announced = 0;
+  tab.session.subscribe(() => {
+    announced += 1;
+  });
+
+  await shared.advance(78 * MINUTE_MS - 1);
+  expect(tab.session.warning()).toBe(false);
+  await shared.advance(1);
+  expect(tab.session.warning()).toBe(true);
+  expect(tab.session.unsaved()).toBe(false);
+  expect(announced).toBe(1);
+  expect(tab.keys()).toEqual(ALL);
+
+  await shared.advance(2 * MINUTE_MS - 1);
+  expect(tab.keys()).toEqual(ALL);
+  await shared.advance(1);
+  expect(tab.keys()).toEqual([]);
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.warning()).toBe(false);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+  // The Worker ends an idle session itself; other devices are not touched.
+  expect(tab.requests.signOut).toBe(0);
+});
+
+test('the warning says when there are unsaved changes, and staying signed in dismisses it', async () => {
+  const { shared, tab } = signedInTab();
+  tab.storage.write('summary', { summary });
+  await shared.advance(78 * MINUTE_MS);
+  expect(tab.session.warning()).toBe(true);
+  expect(tab.session.unsaved()).toBe(true);
+
+  tab.session.staySignedIn();
+  expect(tab.session.warning()).toBe(false);
+  expect(tab.requests.keepAlive).toBe(1);
+  await shared.advance(78 * MINUTE_MS - 1);
+  expect(tab.session.warning()).toBe(false);
+  expect(tab.keys()).toEqual(ALL);
+});
+
+test('the owner typing or clicking keeps the tab signed in and tells the Worker at most once a minute', async () => {
+  const { shared, tab } = signedInTab();
+  await shared.advance(50 * MINUTE_MS);
+  tab.press();
+  tab.target.dispatchEvent(new Event('pointerdown'));
+  expect(tab.requests.keepAlive).toBe(1);
+  await shared.advance(30_000);
+  tab.press();
+  expect(tab.requests.keepAlive).toBe(1);
+  await shared.advance(30_000);
+  tab.press();
+  expect(tab.requests.keepAlive).toBe(2);
+
+  await shared.advance(78 * MINUTE_MS - 1);
+  expect(tab.session.warning()).toBe(false);
+  await shared.advance(1);
+  expect(tab.session.warning()).toBe(true);
+});
+
+test('a background save is not the owner being active', async () => {
+  const { shared, tab } = signedInTab();
+  await shared.advance(79 * MINUTE_MS);
+  tab.storage.write('summary', { summary });
+  tab.runner.start();
+  expect(tab.runner.status()).toBe('saving');
+  await shared.advance(MINUTE_MS);
+  expect(tab.keys()).toEqual([]);
+});
+
+test('activity in one tab keeps the other tabs of the browser signed in', async () => {
+  const { shared, tab } = signedInTab();
+  const { tab: other } = signedInTab(shared);
+  await shared.advance(70 * MINUTE_MS);
+  tab.press();
+  await shared.advance(70 * MINUTE_MS);
+  expect(other.keys()).toEqual(ALL);
+  expect(other.session.warning()).toBe(false);
+  await shared.advance(10 * MINUTE_MS);
+  expect(other.keys()).toEqual([]);
+  expect(tab.keys()).toEqual([]);
+});
+
+test('a tab opened past its deadline is wiped before anything stored is read', () => {
+  const shared = browser();
+  const { tab } = signedInTab(shared);
+  tab.session.stop();
+  shared.sleep(80 * MINUTE_MS);
+
+  expect(tab.session.start()).toEqual({ expired: true });
+  expect(tab.keys()).toEqual([]);
+  expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+  expect(tab.requests.keepAlive).toBe(0);
+});
+
+test('signed-in metadata without a deadline is treated as expired', () => {
+  const tab = browser().tab();
+  tab.work();
+  tab.mock.setItem(SYNC_KEY, JSON.stringify({ localRevision: 0 }));
+  expect(tab.session.start()).toEqual({ expired: true });
+  expect(tab.keys()).toEqual([]);
+});
+
+test('a tab that wakes past its deadline signs out before a key press can revive it', async () => {
+  for (const act of ['wake', 'press'] as const) {
+    const { shared, tab } = signedInTab();
+    tab.storage.write('summary', { summary });
+    shared.sleep(80 * MINUTE_MS);
+    tab[act]();
+    await settle();
+    expect(tab.keys()).toEqual([]);
+    expect(tab.requests.keepAlive).toBe(0);
+    expect(tab.navigations).toEqual(['/']);
+    expect(tab.session.takeNotice()).toBe(SESSION_ENDED);
+  }
+});
+
+test('Delete all saved data wipes every signed-in tab once the Worker confirms', async () => {
+  const { shared, tab } = signedInTab();
+  const { tab: other } = signedInTab(shared);
+
+  tab.replies.deleteTimeline = false;
+  expect(await tab.session.deleteAll()).toBe(false);
+  expect(tab.keys()).toEqual(ALL);
+  expect(other.keys()).toEqual(ALL);
+  expect(tab.navigations).toEqual([]);
+
+  tab.replies.deleteTimeline = true;
+  expect(await tab.session.deleteAll()).toBe(true);
+  await settle();
+  expect(tab.requests.deleteTimeline).toBe(2);
+  expect(tab.keys()).toEqual([]);
+  expect(tab.navigations).toEqual(['/']);
+  expect(tab.session.takeNotice()).toBeUndefined();
+  expect(other.keys()).toEqual([]);
+  expect(other.navigations).toEqual(['/']);
+});

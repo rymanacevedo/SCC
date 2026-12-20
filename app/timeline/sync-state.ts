@@ -1,4 +1,5 @@
 import { resumeContent, submittedSections } from '../../shared/resumeDiff.ts';
+import { SESSION_IDLE_MS } from '../../shared/schemas/timeline.ts';
 import type { User } from '../user.ts';
 
 export const SYNC_KEY = 'scc:sync';
@@ -19,6 +20,8 @@ interface SyncState {
   savedContent?: string;
   localRevision: number;
   save?: ActiveSave;
+  // When this tab signs itself out unless the owner does something first.
+  idleDeadline?: number;
 }
 
 export interface SavePlan {
@@ -66,6 +69,7 @@ function contentDigest(user: User) {
 
 export function createSyncStorage(
   storage: () => Storage = () => window.sessionStorage,
+  now: () => number = Date.now,
 ) {
   function read(): SyncState | undefined {
     try {
@@ -79,6 +83,10 @@ export function createSyncStorage(
         savedContent: text(state.savedContent),
         localRevision: count(state.localRevision),
         save: activeSave(state.save),
+        idleDeadline:
+          typeof state.idleDeadline === 'number'
+            ? state.idleDeadline
+            : undefined,
       };
     } catch {
       return undefined;
@@ -95,13 +103,32 @@ export function createSyncStorage(
   return {
     signedIn: () => read() !== undefined,
     baseVersionId: () => read()?.baseVersionId,
-    signIn: () => write(read() ?? { localRevision: 0 }),
-    markSaved: (versionId: string, user: User) =>
-      write({
+    signIn: () =>
+      write(
+        read() ?? { localRevision: 0, idleDeadline: now() + SESSION_IDLE_MS },
+      ),
+    markSaved(versionId: string, user: User) {
+      const state = read();
+      return write({
         baseVersionId: versionId,
         savedContent: contentDigest(user),
-        localRevision: read()?.localRevision ?? 0,
-      }),
+        localRevision: state?.localRevision ?? 0,
+        idleDeadline: state ? state.idleDeadline : now() + SESSION_IDLE_MS,
+      });
+    },
+    idleDeadline: () => read()?.idleDeadline,
+    // The owner did something: the tab stays signed in until this time.
+    keepActive(idleDeadline: number) {
+      const state = read();
+      return state ? write({ ...state, idleDeadline }) : false;
+    },
+    clear() {
+      try {
+        storage().removeItem(SYNC_KEY);
+      } catch {
+        // Storage that cannot be reached holds nothing to remove.
+      }
+    },
     status(user: User): SaveStatus {
       const state = read();
       if (!state) return 'not-saved';
@@ -143,6 +170,7 @@ export function createSyncStorage(
         savedContent: plan.content,
         localRevision: state.localRevision,
         save: state.save?.id === plan.saveId ? undefined : state.save,
+        idleDeadline: state.idleDeadline,
       });
     },
   };

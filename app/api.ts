@@ -19,10 +19,13 @@ import {
 } from '../shared/schemas/generation.ts';
 import {
   cancelCodeResponseSchema,
+  deleteTimelineResponseSchema,
+  deleteVersionResponseSchema,
   requestCodeResponseSchema,
   resumeSnapshotResponseSchema,
   type SaveVersionRequest,
   saveVersionResponseSchema,
+  signOutResponseSchema,
   timelineResponseSchema,
   verifyCodeResponseSchema,
 } from '../shared/schemas/timeline.ts';
@@ -115,18 +118,72 @@ export const cancelCode = (
   input: { email: string; challengeId: string },
   signal?: AbortSignal,
 ) => post(AUTH_PATHS.cancelCode, input, cancelCodeResponseSchema, signal);
-export const saveVersion = (input: SaveVersionRequest, signal?: AbortSignal) =>
-  post(TIMELINE_VERSIONS_PATH, input, saveVersionResponseSchema, signal);
-// A background read is a clean tab checking for a newer Latest; the Worker does
-// not count it as the owner being active.
-export const readTimeline = (
-  { background = false }: { background?: boolean } = {},
+// Every request made as the signed-in owner goes through here, so a tab
+// learns that its session ended (idle expiry, Delete all saved data on another
+// device) from whichever request meets the 401 first.
+const sessionEndListeners = new Set<() => void>();
+export function onSessionEnded(listener: () => void) {
+  sessionEndListeners.add(listener);
+  return () => {
+    sessionEndListeners.delete(listener);
+  };
+}
+async function asOwner<T>(request: Promise<Result<T>>) {
+  const result = await request;
+  if (!result.ok && result.status === 401)
+    for (const listener of sessionEndListeners) listener();
+  return result;
+}
+// A background request is a clean tab checking for a newer Latest or a save
+// retried on a timer; the Worker does not count it as the owner being active.
+type Activity = { background?: boolean };
+const withActivity = (path: string, { background = false }: Activity) =>
+  background ? `${path}?background=1` : path;
+
+export const saveVersion = (
+  input: SaveVersionRequest,
   signal?: AbortSignal,
+  activity: Activity = {},
 ) =>
-  get(
-    background ? `${TIMELINE_PATH}?background=1` : TIMELINE_PATH,
-    timelineResponseSchema,
-    signal,
+  asOwner(
+    post(
+      withActivity(TIMELINE_VERSIONS_PATH, activity),
+      input,
+      saveVersionResponseSchema,
+      signal,
+    ),
+  );
+export const readTimeline = (activity: Activity = {}, signal?: AbortSignal) =>
+  asOwner(
+    get(withActivity(TIMELINE_PATH, activity), timelineResponseSchema, signal),
   );
 export const readVersion = (versionId: string, signal?: AbortSignal) =>
-  get(timelineVersionPath(versionId), resumeSnapshotResponseSchema, signal);
+  asOwner(
+    get(timelineVersionPath(versionId), resumeSnapshotResponseSchema, signal),
+  );
+// Deleting Latest names it as the base, so a Latest that moved on another
+// device is not the one deleted.
+export const deleteVersion = (
+  versionId: string,
+  baseVersionId: string,
+  signal?: AbortSignal,
+) =>
+  asOwner(
+    call(
+      `${timelineVersionPath(versionId)}?baseVersionId=${encodeURIComponent(baseVersionId)}`,
+      { method: 'DELETE' },
+      deleteVersionResponseSchema,
+      signal,
+    ),
+  );
+export const deleteTimeline = (signal?: AbortSignal) =>
+  asOwner(
+    call(
+      TIMELINE_PATH,
+      { method: 'DELETE' },
+      deleteTimelineResponseSchema,
+      signal,
+    ),
+  );
+export const signOut = (signal?: AbortSignal) =>
+  post(AUTH_PATHS.signOut, {}, signOutResponseSchema, signal);

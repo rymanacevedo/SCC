@@ -7,6 +7,7 @@ import { TextLink } from '../ui/link.tsx';
 import type { User } from '../user.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { createSignIn, EMAIL_INVALID } from './sign-in.tsx';
+import { SignOut } from './sign-out.tsx';
 import { type SyncStatus, syncRunner } from './sync-runner.ts';
 
 const STATUS_LABELS: Record<SyncStatus, string> = {
@@ -95,6 +96,9 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
               Retry
             </Button>
           ) : null}
+          {status === 'not-saved' ? null : (
+            <SignOut navigate={handle.props.navigate} />
+          )}
           {status === 'not-saved' && !drawerOpen ? (
             <Button
               variant="dark"

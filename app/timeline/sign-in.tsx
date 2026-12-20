@@ -11,6 +11,7 @@ import {
   readVersion,
   requestCode,
   saveVersion,
+  signOut,
   verifyCode,
 } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
@@ -138,10 +139,14 @@ export function createSignIn(
   async function cancel(event?: Event) {
     event?.preventDefault();
     const abandoned = challenge;
-    if (pending && conflict) return;
+    const declined = conflict;
+    if (pending && declined) return;
     await close();
     if (abandoned)
       await cancelCode({ email: abandoned.email, challengeId: abandoned.id });
+    // Verifying opened a session; a tab that keeps working on its own copy
+    // stays anonymous, so that session is ended instead of left in the cookie.
+    if (declined) await signOut();
   }
 
   async function useSaved() {

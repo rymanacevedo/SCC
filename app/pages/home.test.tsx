@@ -225,9 +225,10 @@ test('returning over unsaved local work asks first, and keeping it changes nothi
     expect(home.button(choice)).toBeDefined();
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
 
+  api.replies['/api/auth/sign-out'] = [jsonReply({ ok: true })];
   await home.click('Keep working here');
   expect(home.dialog.open).toBe(false);
-  expect(api.calls).toHaveLength(2);
+  expect(api.paths().slice(2)).toEqual(['/api/auth/sign-out']);
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
   expect(home.navigations).toEqual([]);

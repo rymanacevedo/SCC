@@ -483,8 +483,14 @@ test('an email that already owns a Resume timeline asks before either copy chang
 test('keeping the local Resume closes the prompt with nothing uploaded or replaced', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.click('Keep working here');
-  expect(calls).toHaveLength(2);
+  // The tab stays anonymous, so the session its code opened is ended.
+  expect(calls.map(({ path }) => path)).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/verify-code',
+    '/api/auth/sign-out',
+  ]);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
   expect(window.sessionStorage.getItem(SYNC_KEY)).toBeNull();
@@ -587,14 +593,16 @@ test('switching to the saved Latest replaces the local Resume only after confirm
   );
 });
 
-test('dismissing the conflict prompt with Escape keeps the local Resume and cancels nothing', async () => {
+test('dismissing the conflict prompt with Escape keeps the local Resume and ends the session', async () => {
   const dock = mount();
   await verifyIntoHistory(dock);
+  replies['/api/auth/sign-out'] = [json({ ok: true })];
   await dock.view.act(async () => {
     dock.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(calls).toHaveLength(2);
+  expect(calls.at(-1)?.path).toBe('/api/auth/sign-out');
+  expect(calls).toHaveLength(3);
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Not saved');
 });

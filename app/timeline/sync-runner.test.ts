@@ -15,7 +15,11 @@ const SAVE_PATH = '/api/timeline/versions';
 const TIMEOUT_MS = 15_000;
 const START = Date.UTC(2026, 11, 20, 12);
 
-type Call = { body: Record<string, unknown>; signal?: AbortSignal | null };
+type Call = {
+  path?: string;
+  body: Record<string, unknown>;
+  signal?: AbortSignal | null;
+};
 type Reply = Response | 'hang' | 'offline';
 
 let calls: Call[] = [];
@@ -37,10 +41,11 @@ beforeEach(() => {
   replies = [];
   hanging = [];
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    expect(String(input)).toBe(SAVE_PATH);
+    const path = String(input);
+    expect(path.split('?')[0]).toBe(SAVE_PATH);
     calls = [
       ...calls,
-      { body: JSON.parse(String(init?.body)), signal: init?.signal },
+      { path, body: JSON.parse(String(init?.body)), signal: init?.signal },
     ];
     const reply = replies.shift();
     if (reply === undefined) throw new Error('Unexpected save request');
@@ -244,6 +249,7 @@ test('one User snapshot and compact sync metadata are all that session storage h
       content: expect.any(String),
       revision: 1,
     },
+    idleDeadline: expect.any(Number),
   });
   expect(app.mock.getItem(SYNC_KEY)!.length).toBeLessThan(300);
   expect(app.mock.getItem(SYNC_KEY)).not.toContain('Lovelace');
@@ -505,4 +511,48 @@ test('subscribers hear every change of save status', async () => {
   await app.submitSummary(longer('Quiet.'));
   await settle();
   expect(seen).toHaveLength(2);
+});
+
+test('only a submission or Retry is sent as the owner being active; timers, reconnects and reloads are background saves', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = ['offline', 'offline', 'offline', 'offline', saved('version-2')];
+
+  await app.submitSummary(summary);
+  await settle();
+  await app.fireRetry();
+  app.target.dispatchEvent(new Event('online'));
+  await settle();
+  app.runner.retry();
+  await settle();
+  app.runner.stop();
+  app.runner.start();
+  await settle();
+
+  expect(calls.map(({ path }) => path)).toEqual([
+    SAVE_PATH,
+    `${SAVE_PATH}?background=1`,
+    `${SAVE_PATH}?background=1`,
+    SAVE_PATH,
+    `${SAVE_PATH}?background=1`,
+  ]);
+  expect(app.runner.status()).toBe('saved');
+});
+
+test('a submission that joins a background save is followed by a foreground one', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = ['offline', 'hang', saved('version-3')];
+  await app.submitSummary(summary);
+  await settle();
+  void app.fireRetry();
+  await settle();
+  await app.submitSummary(longer('More.'));
+  hanging[0](saved('version-2'));
+  await settle();
+  expect(calls.map(({ path }) => path)).toEqual([
+    SAVE_PATH,
+    `${SAVE_PATH}?background=1`,
+    SAVE_PATH,
+  ]);
 });

@@ -3,10 +3,15 @@ import { installErrorReporting } from './error-runtime.tsx';
 import './app.css';
 import { builderPageIds, router } from './router.tsx';
 import { guardInitialUrl } from './steps.ts';
+import { HOME_PAGE, ownerSession } from './timeline/owner-session.ts';
 import { syncRunner } from './timeline/sync-runner.ts';
 import { userStorage } from './user.ts';
 
 function start() {
+  // Before anything stored is read: a tab that sat past its idle deadline is
+  // wiped and opens on the homepage.
+  if (ownerSession.start().expired)
+    window.history.replaceState(window.history.state, '', HOME_PAGE);
   const stored = userStorage.read();
   if (stored.ok) {
     const target = guardInitialUrl(
