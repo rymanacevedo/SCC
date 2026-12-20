@@ -171,7 +171,21 @@ test('viewing an earlier Resume version is read-only and leaves the local work a
   expect(page.navigations).toEqual([]);
 });
 
-test('Continue editing latest loads Latest into the tab and opens the Preview', async () => {
+test('an Info-only save continues at Experience without resubmitting Info', async () => {
+  api.replies['/api/timeline'] = [FIRST, FIRST].map(() =>
+    jsonReply({ versions: [FIRST] }),
+  );
+  api.replies['/api/timeline/versions/version-1'] = [
+    jsonReply({ version: FIRST, resume: LOCAL }),
+  ];
+  const page = await mount();
+  await page.click('Continue editing latest');
+  expect(local().user).toEqual(LOCAL);
+  expect(page.navigations).toEqual(['/experience']);
+  expect(api.calls.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test('Continue editing latest loads Latest into the tab and opens the review page', async () => {
   serve();
   const page = await mount();
   await page.select('version-1');
@@ -180,7 +194,7 @@ test('Continue editing latest loads Latest into the tab and opens the Preview', 
   expect(local().user).toEqual(LATEST_RESUME);
   expect(syncStorage.baseVersionId()).toBe('version-2');
   expect(syncStorage.status(LATEST_RESUME)).toBe('saved');
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
   expect(api.calls.every(({ method }) => method === 'GET')).toBe(true);
 });
 
@@ -204,7 +218,7 @@ test('Continue editing latest asks before replacing unsaved local work', async (
   await page.click('Replace and continue');
   expect(local().user).toEqual(LATEST_RESUME);
   expect(syncStorage.baseVersionId()).toBe('version-2');
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('Continue editing latest during a save waits for it, then asks before replacing the refused edits', async () => {
@@ -239,7 +253,7 @@ test('Continue editing latest during a save waits for it, then asks before repla
   expect(
     api.calls.filter(({ method }) => method === 'POST').map(({ body }) => body),
   ).toEqual([expect.objectContaining({ baseVersionId: 'version-1' })]);
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('a save that lands after the list loaded is the Latest Continue editing latest keeps, with no replacing', async () => {
@@ -271,7 +285,7 @@ test('a save that lands after the list loaded is the Latest Continue editing lat
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
   expect(local().user).toEqual(LOCAL);
   expect(syncStorage.baseVersionId()).toBe('version-3');
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/experience']);
 });
 
 test('Continue editing latest refreshes Latest first and rechecks the tab before replacing it', async () => {
@@ -308,7 +322,7 @@ test('Continue editing latest refreshes Latest first and rechecks the tab before
   await page.settle();
   expect(local().user).toEqual(NEWEST_RESUME);
   expect(syncStorage.baseVersionId()).toBe('version-3');
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('a tab already editing the saved Latest continues without being replaced', async () => {
@@ -320,7 +334,7 @@ test('a tab already editing the saved Latest continues without being replaced', 
 
   await page.click('Continue editing latest');
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('a tab whose saved copy is behind Latest is brought up to date without asking', async () => {
@@ -332,7 +346,7 @@ test('a tab whose saved copy is behind Latest is brought up to date without aski
   await page.click('Continue editing latest');
   expect(local().user).toEqual(LATEST_RESUME);
   expect(syncStorage.baseVersionId()).toBe('version-2');
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('a tab whose saved copy is behind Latest asks before its unfinished Drafts are discarded', async () => {
@@ -349,7 +363,7 @@ test('a tab whose saved copy is behind Latest asks before its unfinished Drafts 
 
   await page.click('Replace and continue');
   expect(local().user).toEqual(LATEST_RESUME);
-  expect(page.navigations).toEqual(['/resume']);
+  expect(page.navigations).toEqual(['/finish-up']);
 });
 
 test('without a session the Resume timeline shows nothing and points home to sign in', async () => {

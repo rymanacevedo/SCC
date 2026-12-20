@@ -1,7 +1,7 @@
 import { type Handle, navigate as navigateTo, on } from 'remix/component';
 import { submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
-import { stepPath } from '../steps.ts';
+import { editingPath, stepPath } from '../steps.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { readLocalWork } from './local-work.ts';
@@ -29,7 +29,7 @@ export function ContinueResume(handle: Handle<ContinueResumeProps>) {
       if (result.kind !== 'new') await go(TIMELINE_PAGE);
       else if (submittedSections(result.resume).length) {
         syncRunner.trigger();
-        await go(stepPath('resume'));
+        await go(editingPath(result.resume));
       } else noHistory = true;
     },
     () => handle.props.clock,
