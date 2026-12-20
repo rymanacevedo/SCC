@@ -154,21 +154,40 @@ function stepNeighbours(id: StepId): {
     next: steps[index + 1],
   };
 }
+function populatedHubPath(section: Section, user: User): string | undefined {
+  const hub = hubSteps[section];
+  const entries = user[section];
+  return hub && Array.isArray(entries) && entries.length > 0
+    ? stepPath(hub)
+    : undefined;
+}
+function entersSection(
+  from: Step,
+  to: Step,
+): to is Step & { section: Section } {
+  return to.section !== null && to.section !== from.section;
+}
 export function continuePath(id: StepId, user: User): string {
   const { step, next } = stepNeighbours(id);
   if (!step || !next) return '/';
-  const section = next.section;
-  if (section && section !== step.section) {
-    const hub = hubSteps[section];
-    const entries = user[section];
-    if (hub && Array.isArray(entries) && entries.length > 0)
-      return stepPath(hub);
-  }
+  if (entersSection(step, next))
+    return populatedHubPath(next.section, user) ?? next.path;
   return next.path;
 }
-export function builderNav(id: StepId, url: URL) {
-  const neighbours = stepNeighbours(id);
-  let previous: string = neighbours.previous?.path ?? '/';
+function previousPath(id: StepId, user: User): string {
+  const { step, previous } = stepNeighbours(id);
+  if (!step || !previous) return '/';
+  if (step.section && hubSteps[step.section] === id)
+    return (
+      steps[steps.findIndex(({ section }) => section === step.section) - 1]
+        ?.path ?? '/'
+    );
+  if (entersSection(previous, step))
+    return populatedHubPath(step.section, user) ?? previous.path;
+  return previous.path;
+}
+export function builderNav(id: StepId, url: URL, user: User) {
+  let previous = previousPath(id, user);
   if (
     (id === 'education' || id === 'education-entry') &&
     url.searchParams.has('educationId')
@@ -185,7 +204,7 @@ export function builderNav(id: StepId, url: URL) {
   }
   return {
     previous,
-    next: neighbours.next?.path ?? '/',
+    next: stepNeighbours(id).next?.path ?? '/',
     returnUrl: validatedReturnUrl(url),
   };
 }

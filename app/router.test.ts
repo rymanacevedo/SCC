@@ -64,6 +64,21 @@ test('Summary validates, saves, and continues through the shared controller', as
     value: { user: { summary: { summary } } },
   });
 });
+test('Info continues to the Experience Hub page once the User has Experience entries', async () => {
+  const { storage, router } = setup();
+  storage.write('info', info);
+  storage.write('experience', []);
+  let result = await router.fetch(builderRequest('/info', info));
+  expect(result.headers.get('Location')).toBe('/experience');
+  storage.write('experience', summaryUser.experience!);
+  result = await router.fetch(builderRequest('/info', info));
+  expect(result.status).toBe(303);
+  expect(result.headers.get('Location')).toBe('/experience-summary');
+  result = await router.fetch(
+    builderRequest('/info?returnUrl=%2Fresume', info),
+  );
+  expect(result.headers.get('Location')).toBe('/resume');
+});
 for (const [returnUrl, target] of [
   ['/finish-up?edit=1', '/finish-up?edit=1'],
   ['//evil.example', '/experience'],

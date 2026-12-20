@@ -7,7 +7,7 @@ import { ExperienceEntryPage } from './pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from './pages/experience-summary.tsx';
 import { ExperiencePage } from './pages/experience.tsx';
 import { createAppRouter } from './router.tsx';
-import { createUserStorage, STORAGE_KEY } from './user.ts';
+import { createUserStorage, STORAGE_KEY, type User } from './user.ts';
 
 function setup() {
   const mock = createSessionStorageMock();
@@ -136,6 +136,24 @@ test('continuing from the Experience Hub page with saved education opens the Edu
       )
     ).headers.get('Location'),
   ).toBe('/resume');
+});
+test('Previous from a new job goes to the Experience Hub page once the User has entries', async () => {
+  const previousHref = async (user: User) =>
+    new DOMParser()
+      .parseFromString(
+        await renderToString(
+          <ExperiencePage
+            url={new URL('https://scc.example/experience')}
+            values={{}}
+            user={user}
+          />,
+        ),
+        'text/html',
+      )
+      .querySelector('form nav a')
+      ?.getAttribute('href');
+  expect(await previousHref({ info })).toBe('/info');
+  expect(await previousHref({ info, experience })).toBe('/experience-summary');
 });
 test('unknown ids redirect to Hub; landing on Hub clears Draft; invalid and failed writes preserve User', async () => {
   const { mock, storage, router } = setup();

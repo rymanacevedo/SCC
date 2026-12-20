@@ -55,6 +55,11 @@ export async function submit(
   await page.click(button);
   await waitPath(page, path);
 }
+export async function previous(page: Page, path: string) {
+  await page.waitForSelector('form nav a');
+  await page.click('form nav a');
+  await waitPath(page, path);
+}
 export const levelButton = (level: string) =>
   `button[name="educationLevel"][value="${level}"]`;
 export async function type(page: Page, name: string, value: string) {

@@ -238,8 +238,11 @@ test('education Draft reload, guard redirects, Hub clearing and failed commit pr
   ).toBe(500);
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
   expect(
-    builderNav('education-entry', new URL(`https://scc.example${entryPath}`))
-      .previous,
+    builderNav(
+      'education-entry',
+      new URL(`https://scc.example${entryPath}`),
+      {},
+    ).previous,
   ).toBe(`/education?educationId=${id}`);
 });
 test('stored User with four schools parses, reloads and renders, while Hub clears only education Draft', async () => {

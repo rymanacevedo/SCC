@@ -46,6 +46,7 @@ export function createEntryHub<K extends keyof Drafts>(
             url={url}
             values={{}}
             entries={(stored.value.user[section] ?? []) as NonNullable<User[K]>}
+            user={stored.value.user}
           />,
         );
       },
