@@ -77,6 +77,16 @@ _Avoid_: editor, resume editor, rich-text editor
 A PDF or DOCX rendering of the Outline, produced on demand when the user asks for it.
 _Avoid_: download, generate
 
+## Personal history
+
+**Resume version**:
+The full Resume as it stood at a particular point in the owner's saved history, even if some Sections were incomplete.
+_Avoid_: Draft, Export, submission
+
+**Resume timeline**:
+The owner's chronological history of dated Resume versions, each with a short description of what changed.
+_Avoid_: activity log, case history
+
 ## API
 
 **API client**:
