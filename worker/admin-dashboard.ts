@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { AdminEvent, DashboardQuery } from '../shared/admin.ts';
+import type { GenerationEvent, DashboardQuery } from '../shared/admin.ts';
+import type { ExportReport } from '../shared/exports.ts';
 import { AdminStore } from './lib/admin-store.ts';
 
 export class AdminDashboard extends DurableObject {
@@ -14,7 +15,10 @@ export class AdminDashboard extends DurableObject {
   revoke(digest: string) {
     return this.store.revoke(digest);
   }
-  record(event: AdminEvent) {
+  recordExport(report: ExportReport) {
+    return this.store.recordExport(report);
+  }
+  record(event: GenerationEvent) {
     return this.store.record(event);
   }
   read(session: string, query: DashboardQuery) {

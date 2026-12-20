@@ -68,7 +68,12 @@ function list(labels: string[]) {
   return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`;
 }
 
-export function diffResume(previous: User | undefined, next: User): ResumeDiff {
+type Sections = User | Partial<Record<Section, string>>;
+
+export function diffResume(
+  previous: Sections | undefined,
+  next: Sections,
+): ResumeDiff {
   if (!previous)
     return { empty: false, description: FIRST_VERSION_DESCRIPTION };
   const changed: Record<Change, string[]> = {

@@ -4,6 +4,7 @@ import {
   ADMIN_SESSION_SECONDS,
   type DashboardQuery,
 } from '../shared/admin.ts';
+import type { ExportReport } from '../shared/exports.ts';
 import { ADMIN_PATHS } from '../shared/routes.ts';
 import { validateTimelineEnvironment } from './lib/environment.ts';
 import { randomToken, sha256Hex } from './lib/hash.ts';
@@ -31,6 +32,10 @@ export const dashboardSchema = z.object({
   days: z.literal(ADMIN_DAYS),
   filter: z.enum(['All', 'Submissions', 'Failures']),
   before: z.int().positive().optional(),
+  visitor: z
+    .string()
+    .regex(/^[0-9a-f]{16}$/)
+    .optional(),
 });
 
 export function createAdmin(
@@ -45,6 +50,11 @@ export function createAdmin(
     return env.ADMIN.getByName('dashboard');
   }
   return {
+    async recordExport(report: ExportReport) {
+      const visitor = (await sha256Hex(report.visitor)).slice(0, 16);
+      await store().recordExport({ ...report, visitor });
+      return accepted();
+    },
     async link({ email }: { email: string }, request: Request) {
       const check = await history.emailCheck(request);
       if (check) return check;
