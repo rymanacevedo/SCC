@@ -122,7 +122,7 @@ export function createPersonalHistory(env: object) {
     },
 
     async saveVersion(
-      { resume, saveId, baseVersionId }: SaveVersionRequest,
+      { resume, saveId, previousSaveId, baseVersionId }: SaveVersionRequest,
       request: Request,
     ) {
       const signedIn = sessionFor(request);
@@ -130,6 +130,7 @@ export function createPersonalHistory(env: object) {
         ? await signedIn.owner.saveVersion(signedIn.session, {
             resume,
             saveId,
+            previousSaveId,
             baseVersionId,
           })
         : ({ status: 'unauthorized' } as const);

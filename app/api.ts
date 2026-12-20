@@ -44,12 +44,15 @@ async function post<T>(
       body: JSON.stringify(body),
       signal,
     });
-    if (!response.ok)
+    if (!response.ok) {
+      const retryAfter = response.headers.get('Retry-After');
       return {
         ok: false,
         error: failureCodeByStatus[response.status] ?? 'server',
         status: response.status,
+        ...(retryAfter === null ? {} : { retryAfter }),
       };
+    }
     let output: unknown;
     try {
       output = await response.json();

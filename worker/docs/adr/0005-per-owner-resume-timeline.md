@@ -24,6 +24,8 @@ Saving progress is optional and keyed by a Sign-in email the Worker must verify 
 
 **7. Resend is a bounded upstream like the others ([ADR-0003](0003-upstream-bounds-and-cancellation.md)).** Each `POST /emails` attempt has an 8 second deadline. A timeout, network failure or `5xx` is retried once under the same `Idempotency-Key` (the challenge id), so a retry cannot send a second email. A `4xx` is never retried. A client disconnect aborts the call and leaves the challenge in place, because the email may already be on its way.
 
+**8. A save id is remembered for 24 hours, so a lost reply never costs a duplicate or a false conflict.** Each save writes `save:<saveId>` with the Resume version it committed; sending that id again confirms the same version. A save that names a `previousSaveId` is the sender saying "that one timed out and I have newer edits". If the earlier save committed and is still Latest, the new one lands on top of it whatever base it names. If the earlier save never arrived it is recorded as superseded, so a late copy of it is answered `412` instead of committing edits the newer save already carries. Records are dropped after 24 hours and beyond the 500 most recent, on every request and on the alarm, which also wakes for the oldest record. At 200 Resume versions a save is refused with `409`; nothing is pruned to make room.
+
 ## Consequences
 
 - The four personal-history routes fail closed with a `500` when `EMAIL_HASH_PEPPER`, `RESEND_API_KEY` or the `RESUME_TIMELINE` binding is missing; the rest of the Worker does not need them.

@@ -23,6 +23,7 @@ import { Shell } from './pages/shell.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { SummaryPage } from './pages/summary.tsx';
 import { createResumeController } from './resume/controller.tsx';
+import { syncRunner, withSync } from './timeline/sync-runner.ts';
 import { type UserStorage, userStorage } from './user.ts';
 
 export const builderPageIds = {
@@ -115,7 +116,7 @@ export function createAppRouter(storage: UserStorage = userStorage) {
   router.map(summary.routes, summary.controller);
   return router;
 }
-export const router = createAppRouter();
+export const router = createAppRouter(withSync(userStorage, syncRunner));
 type AppContext = RouterContext<typeof router>;
 declare module 'remix' {
   interface RouterTypes {

@@ -5,26 +5,29 @@ import {
   signInEmailSchema,
   VERIFICATION_CODE_LENGTH,
 } from '../../shared/schemas/timeline.ts';
-import { cancelCode, requestCode, saveVersion, verifyCode } from '../api.ts';
+import { cancelCode, requestCode, verifyCode } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
 import type { User } from '../user.ts';
-import { type SaveStatus, syncStorage } from './sync-state.ts';
+import { type SyncStatus, syncRunner } from './sync-runner.ts';
+import { syncStorage } from './sync-state.ts';
 
-const STATUS_LABELS: Record<SaveStatus, string> = {
+const STATUS_LABELS: Record<SyncStatus, string> = {
   'not-saved': 'Not saved',
+  saving: 'Saving…',
   saved: 'Saved',
   unsaved: 'Unsaved changes',
+  full: 'Unsaved changes',
 };
+const TIMELINE_FULL =
+  'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.';
 const EMAIL_INVALID = 'Check that your email address is entered correctly.';
 const SEND_FAILED = "We couldn't send the code right now. Please try again.";
 const CODE_INCOMPLETE = 'Enter the 6-digit code.';
 const CODE_WRONG = "That code didn't work. Check the code and try again.";
 const CODE_INVALID = 'This code is no longer valid. Send a new code.';
 const VERIFY_FAILED = "We couldn't check the code right now. Please try again.";
-const SAVE_FAILED =
-  "We couldn't save your progress yet. Your work is still on this device.";
 const HISTORY_EXISTS =
   'This email already has saved progress. Nothing here was uploaded.';
 
@@ -46,6 +49,14 @@ export function SaveDock(handle: Handle<{ user: User }>) {
   let challenge: Challenge | undefined;
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
+  handle.queueTask(() => {
+    handle.signal.addEventListener(
+      'abort',
+      syncRunner.subscribe(() => {
+        if (!handle.signal.aborted) void handle.update().catch(() => {});
+      }),
+    );
+  });
 
   async function send(email: string, resume: User) {
     const result = await requestCode({ email }, handle.signal);
@@ -138,24 +149,17 @@ export function SaveDock(handle: Handle<{ user: User }>) {
       return;
     }
     syncStorage.signIn();
-    if (verified.value.latest) notice = HISTORY_EXISTS;
-    else {
-      const saved = await saveVersion(
-        { saveId: crypto.randomUUID(), resume: current.resume },
-        handle.signal,
-      );
-      if (handle.signal.aborted) return;
-      if (saved.ok)
-        syncStorage.markSaved(saved.value.latest.id, current.resume);
-      else notice = SAVE_FAILED;
-    }
+    if (verified.value.latest) {
+      notice = HISTORY_EXISTS;
+      syncRunner.refresh();
+    } else syncRunner.trigger();
     pending = false;
     await closePopup();
   }
 
   return () => {
     const { user } = handle.props;
-    const status = syncStorage.status(user);
+    const status = syncRunner.status(user);
     const sections = submittedSections(user);
     return (
       <div
@@ -173,6 +177,11 @@ export function SaveDock(handle: Handle<{ user: User }>) {
             />
             <span data-save-status>{STATUS_LABELS[status]}</span>
           </p>
+          {status === 'unsaved' || status === 'full' ? (
+            <Button variant="outline" mix={on('click', syncRunner.retry)}>
+              Retry
+            </Button>
+          ) : null}
           {status === 'not-saved' && !drawerOpen ? (
             <Button
               variant="dark"
@@ -186,6 +195,11 @@ export function SaveDock(handle: Handle<{ user: User }>) {
             </Button>
           ) : null}
         </div>
+        {status === 'full' ? (
+          <p data-save-full className="mt-3 text-sm text-slate-800">
+            {TIMELINE_FULL}
+          </p>
+        ) : null}
         {notice ? (
           <div className="mt-3">
             <Alert tone="error">{notice}</Alert>
