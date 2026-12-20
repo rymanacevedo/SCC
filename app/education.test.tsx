@@ -249,9 +249,9 @@ test('education Draft reload, guard redirects, Hub clearing and failed commit pr
     ).previous,
   ).toBe(`/education?educationId=${id}`);
 });
-test('stored User with four schools parses, reloads and renders, while Hub clears only education Draft', async () => {
+test('stored User with three schools parses, reloads and renders, while Hub clears only education Draft', async () => {
   const { storage, router } = setupEducation();
-  const entries = Array.from({ length: 4 }, (_, index) => ({
+  const entries = Array.from({ length: 3 }, (_, index) => ({
     educationId: `school-${index}`,
     schoolName: `School ${index}`,
     graduationDate: String(2020 + index),
@@ -281,21 +281,21 @@ test('stored User with four schools parses, reloads and renders, while Hub clear
     />,
   );
   for (const entry of entries) expect(html).toContain(entry.schoolName);
-  expect(html.indexOf('School 3')).toBeLessThan(html.indexOf('School 0'));
+  expect(html.indexOf('School 2')).toBeLessThan(html.indexOf('School 0'));
   expect(html).toContain(
-    'educationId=school-3&amp;returnUrl=%2Feducation-summary',
+    'educationId=school-2&amp;returnUrl=%2Feducation-summary',
   );
   const hub = new DOMParser().parseFromString(html, 'text/html');
   expect(
     Array.from(hub.querySelectorAll('article > span')).map(
       (badge) => badge.textContent,
     ),
-  ).toEqual(['1', '2', '3', '4']);
+  ).toEqual(['1', '2', '3']);
   expect(
     hub
       .querySelector('article input[name="educationId"]')
       ?.getAttribute('value'),
-  ).toBe('school-3');
+  ).toBe('school-2');
   expect(html).toContain('+ Add another education entry');
   expect(
     hub.querySelector('nav button[type="submit"]')?.textContent?.trim(),

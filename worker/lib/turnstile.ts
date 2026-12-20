@@ -1,4 +1,8 @@
-import { CHALLENGE_ACTION, CHALLENGE_HEADER } from '../../shared/visitor.ts';
+import {
+  CHALLENGE_ACTION,
+  CHALLENGE_HEADER,
+  EMAIL_CODE_ACTION,
+} from '../../shared/visitor.ts';
 import { withDeadline } from './deadline.ts';
 import { type EnvSchema, turnstileEnvironmentSchema } from './environment.ts';
 import { apiError } from './response.ts';
@@ -14,13 +18,27 @@ export function challenge(env: object) {
   });
 }
 
-export async function verifyVisitor(env: Partial<EnvSchema>, request: Request) {
-  // The offline Flow test uses a loopback model stub and cannot spend provider credit.
-  if (
-    env.OPENAI_BASE_URL === 'http://127.0.0.1:8788/v1' &&
-    env.OPENAI_API_KEY === 'flow-stub'
-  )
-    return true;
+const FLOW_STUB = 'http://127.0.0.1:8788';
+const FLOW_STUB_KEY = 'flow-stub';
+
+function flowStubbed(env: Partial<EnvSchema>, action: string) {
+  const model =
+    env.OPENAI_BASE_URL === `${FLOW_STUB}/v1` &&
+    env.OPENAI_API_KEY === FLOW_STUB_KEY;
+  if (action !== EMAIL_CODE_ACTION) return model;
+  return (
+    model &&
+    env.RESEND_BASE_URL?.replace(/\/+$/, '') === FLOW_STUB &&
+    env.RESEND_API_KEY === FLOW_STUB_KEY
+  );
+}
+
+export async function verifyVisitor(
+  env: Partial<EnvSchema>,
+  request: Request,
+  action: string = CHALLENGE_ACTION,
+) {
+  if (flowStubbed(env, action)) return true;
   const token = request.headers.get(CHALLENGE_HEADER);
   if (!token || token.length > 2048) return false;
   const { TURNSTILE_SECRET_KEY: secret, TURNSTILE_SITE_KEY } =
@@ -47,7 +65,7 @@ export async function verifyVisitor(env: Partial<EnvSchema>, request: Request) {
       return (
         result.success === true &&
         result.hostname === new URL(request.url).hostname &&
-        result.action === CHALLENGE_ACTION
+        result.action === action
       );
     },
   );

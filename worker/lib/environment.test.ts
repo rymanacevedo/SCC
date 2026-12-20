@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  EnvironmentValidationError,
   validateEnvironment,
   validateOpenAiEnvironment,
+  validateTimelineEnvironment,
+  validateWebhookEnvironment,
 } from './environment.ts';
+
+const PEPPER = 'test-pepper-test-pepper-test-pepper-0001';
+const WEBHOOK_KEY = `whsec_${btoa('environment-test-key')}`;
 
 describe('environment validation', () => {
   test('does not surface GEMINI_API_KEY in the production openai scope', () => {
@@ -31,5 +37,105 @@ describe('environment validation', () => {
       GITHUB_TOKEN: 'github-test',
       OPENAI_API_KEY: 'openai-test',
     });
+  });
+
+  test('the timeline scope defaults the sender, a 180-day retention, 100 emails a day and a 60-second resend wait', () => {
+    expect(
+      validateTimelineEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+      }),
+    ).toEqual({
+      emailHashPepper: PEPPER,
+      resendApiKey: 're_test',
+      emailFrom: 'SCC Resume Builder <login@auth.avocadotechgroup.com>',
+      resendBaseUrl: 'https://api.resend.com',
+      retentionMs: 15_552_000_000,
+      emailDailyLimit: 100,
+      resendCooldownMs: 60_000,
+    });
+  });
+
+  test('the timeline scope reads a configured sender and retention', () => {
+    expect(
+      validateTimelineEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        EMAIL_FROM: 'SCC <codes@example.com>',
+        TIMELINE_RETENTION_DAYS: '30',
+        EMAIL_DAILY_LIMIT: '250',
+        RESEND_BASE_URL: 'http://127.0.0.1:8788/',
+        RESEND_COOLDOWN_SECONDS: '5',
+      }),
+    ).toMatchObject({
+      resendCooldownMs: 5_000,
+      resendBaseUrl: 'http://127.0.0.1:8788',
+      emailFrom: 'SCC <codes@example.com>',
+      retentionMs: 2_592_000_000,
+      emailDailyLimit: 250,
+    });
+  });
+
+  test.each([
+    ['no pepper', { RESEND_API_KEY: 're_test' }],
+    [
+      'a short pepper',
+      { EMAIL_HASH_PEPPER: 'short', RESEND_API_KEY: 're_test' },
+    ],
+    ['no Resend key', { EMAIL_HASH_PEPPER: PEPPER }],
+    [
+      'a zero retention',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        TIMELINE_RETENTION_DAYS: '0',
+      },
+    ],
+    [
+      'a retention that is not a whole number of days',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        TIMELINE_RETENTION_DAYS: '1.5',
+      },
+    ],
+    [
+      'a zero daily email limit',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        EMAIL_DAILY_LIMIT: '0',
+      },
+    ],
+  ])('the timeline scope rejects %s', (_case, values) => {
+    expect(() => validateTimelineEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
+  });
+
+  test('the webhook scope needs only the pepper and a Svix signing secret', () => {
+    expect(
+      validateWebhookEnvironment({
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_WEBHOOK_SECRET: WEBHOOK_KEY,
+      }),
+    ).toEqual({ emailHashPepper: PEPPER, webhookSecret: WEBHOOK_KEY });
+  });
+
+  test.each([
+    ['no signing secret', { EMAIL_HASH_PEPPER: PEPPER }],
+    ['no pepper', { RESEND_WEBHOOK_SECRET: WEBHOOK_KEY }],
+    [
+      'a signing secret without the whsec_ prefix',
+      { EMAIL_HASH_PEPPER: PEPPER, RESEND_WEBHOOK_SECRET: 'dGVzdA==' },
+    ],
+    [
+      'a signing secret that is not base64',
+      { EMAIL_HASH_PEPPER: PEPPER, RESEND_WEBHOOK_SECRET: 'whsec_not base64' },
+    ],
+  ])('the webhook scope rejects %s', (_case, values) => {
+    expect(() => validateWebhookEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
   });
 });

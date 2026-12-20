@@ -1,5 +1,6 @@
 import type { Handle } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
+import { IdleWarning } from '../timeline/idle-warning.tsx';
 import { ReportIssue } from './report-issue.tsx';
 
 export function Shell(handle: Handle<{ children?: RemixNode }>) {
@@ -21,6 +22,7 @@ export function Shell(handle: Handle<{ children?: RemixNode }>) {
 
   return () => (
     <div className="flex min-h-screen flex-col font-sans text-gray-900">
+      <IdleWarning />
       {loading ? (
         <div
           role="progressbar"

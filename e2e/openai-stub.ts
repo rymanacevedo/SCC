@@ -1,4 +1,5 @@
 import { summaries, summaryResponse } from './fixtures.ts';
+import { createResendStub } from './resend-stub.ts';
 
 export { summaryResponse };
 
@@ -29,11 +30,15 @@ function completionResponse(value: unknown) {
 }
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8788);
+  const resend = createResendStub();
   Bun.serve({
     port,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const url = new URL(req.url);
       if (url.pathname === '/health') return new Response('ready');
+      const email = resend.handle(req, url);
+      if (email) return email;
       if (req.method === 'POST' && url.pathname.endsWith('/responses')) {
         const request = (await req.json()) as {
           text?: {
@@ -50,5 +55,5 @@ if (import.meta.main) {
       return new Response('not found', { status: 404 });
     },
   });
-  console.log(`openai stub listening on http://127.0.0.1:${port}`);
+  console.log(`loopback stub listening on http://127.0.0.1:${port}`);
 }

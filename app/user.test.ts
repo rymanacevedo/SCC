@@ -287,3 +287,78 @@ test('education Draft survives reload, keeps its identity on edit, and clears on
   ).toBe(false);
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
 });
+test('an entry commit past the Section cap is refused and preserves the User', () => {
+  const { storage } = setup();
+  const schools = ['a', 'b', 'c'].map((educationId) => ({ educationId }));
+  storage.write('education', schools);
+  expect(storage.writeEntry('education', { educationId: 'd' })).toEqual({
+    ok: false,
+    error: 'validation',
+  });
+  expect(storage.read()).toMatchObject({
+    value: { user: { education: schools } },
+  });
+  expect(
+    storage.writeEntry('education', { educationId: 'c', schoolName: 'C' }).ok,
+  ).toBe(true);
+});
+
+test('replacing the User swaps every Section, drops the Drafts, and refuses an invalid User', () => {
+  const { mock, storage } = setup();
+  storage.write('info', info);
+  storage.write('experience', experience);
+  storage.writeDraft('education', { schoolName: 'typed' });
+
+  const saved = {
+    summary: { summary: 'x'.repeat(60) },
+    skills: summaryUser.skills,
+  };
+  expect(storage.replace(saved)).toMatchObject({ ok: true });
+  expect(storage.read()).toMatchObject({ ok: true, value: { drafts: {} } });
+  expect(JSON.parse(mock.getItem(STORAGE_KEY)!).user).toEqual(saved);
+
+  const before = mock.getItem(STORAGE_KEY);
+  expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } })).toEqual({
+    ok: false,
+    error: 'validation',
+  });
+  expect(mock.getItem(STORAGE_KEY)).toBe(before);
+});
+
+test('a User stored before the caps keeps its over-cap Sections on read, and its entries stay editable and deletable', () => {
+  const { mock, storage, events } = setup();
+  const jobs = Array.from({ length: 16 }, (_, index) => ({
+    ...experience[0],
+    jobId: `job-${index}`,
+  }));
+  const schools = ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId }));
+  const summaryText = { summary: 'x'.repeat(2_001) };
+  const raw = JSON.stringify({
+    version: 1,
+    timestamp: '2026-10-14T05:44:41.000Z',
+    user: { experience: jobs, education: schools, summary: summaryText },
+    drafts: {},
+  });
+  mock.setItem(STORAGE_KEY, raw);
+  expect(storage.read()).toMatchObject({
+    ok: true,
+    value: {
+      user: { experience: jobs, education: schools, summary: summaryText },
+    },
+  });
+  expect(mock.getItem(STORAGE_KEY)).toBe(raw);
+  expect(events).toHaveLength(0);
+  expect(storage.writeEntry('education', { educationId: 'e' }).ok).toBe(false);
+  expect(
+    storage.writeEntry('education', { educationId: 'a', schoolName: 'A' }).ok,
+  ).toBe(true);
+  expect(storage.deleteEntry('experience', 'job-0').ok).toBe(true);
+  expect(storage.read()).toMatchObject({
+    value: {
+      user: {
+        experience: jobs.slice(1),
+        education: [{ educationId: 'a', schoolName: 'A' }, ...schools.slice(1)],
+      },
+    },
+  });
+});

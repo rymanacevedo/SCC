@@ -1,10 +1,22 @@
 import {
+  createEmailBudget,
+  type EmailBudgetNamespace,
+} from '../worker/lib/email-budget.ts';
+import {
+  createEmailSuppression,
+  type EmailSuppressionNamespace,
+} from '../worker/lib/email-suppression.ts';
+import {
   claimEntry,
   confirmOpenEntry,
   type DedupEntry,
   type ErrorDedupNamespace,
   releaseEntry,
 } from '../worker/lib/error-dedup.ts';
+import {
+  createTimelineOwner,
+  type ResumeTimelineNamespace,
+} from '../worker/lib/resume-timeline.ts';
 
 export function contractRequest(
   path: string,
@@ -29,8 +41,98 @@ export function contractRequest(
 }
 
 export const unlimitedBudget = {
-  getByName: () => ({ reserve: async () => ({ allowed: true }) }),
+  getByName: () => ({
+    reserve: async () => ({ allowed: true }),
+    admitSend: async () => ({ allowed: true, at: 0 }) as const,
+    reserveDailySend: async () => ({ allowed: true, day: 0 }) as const,
+    refundSend: async () => {},
+    admitVerifyAttempt: async () => ({ allowed: true }) as const,
+    admitCancel: async () => ({ allowed: true }) as const,
+  }),
 };
+
+export function createMemoryEmailBudget(
+  clock: () => number = () => Date.now(),
+): EmailBudgetNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  return {
+    getByName: (name) => {
+      let entries = stores.get(name);
+      if (!entries) {
+        entries = new Map<string, unknown>();
+        stores.set(name, entries);
+      }
+      const store = entries;
+      const budget = createEmailBudget(
+        {
+          get: (key) => structuredClone(store.get(key)),
+          put: (key, value) => {
+            store.set(key, structuredClone(value));
+          },
+          delete: (key) => store.delete(key),
+          list: () => [...store],
+        },
+        clock,
+      );
+      return {
+        admitSend: async (sender) => budget.admitSend(sender),
+        reserveDailySend: async (address, at, dailyLimit) =>
+          budget.reserveDailySend(address, at, dailyLimit),
+        refundSend: async (address, at, day) =>
+          budget.refundSend(address, at, day),
+        admitVerifyAttempt: async (network) =>
+          budget.admitVerifyAttempt(network),
+        admitCancel: async (network) => budget.admitCancel(network),
+      };
+    },
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+  };
+}
+
+export function createMemoryEmailSuppression(
+  clock: () => number = () => Date.now(),
+): EmailSuppressionNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+  failWith: (error: Error | undefined) => void;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  let failure: Error | undefined;
+  return {
+    getByName: (name) => {
+      const record = createEmailSuppression(
+        {
+          get: (key) => structuredClone(stores.get(name)?.get(key)),
+          put: (key, value) => {
+            const store = stores.get(name) ?? new Map<string, unknown>();
+            stores.set(name, store);
+            store.set(key, structuredClone(value));
+          },
+        },
+        clock,
+      );
+      return {
+        suppress: async (reason) => {
+          if (failure) throw failure;
+          record.suppress(reason);
+        },
+        suppressed: async () => {
+          if (failure) throw failure;
+          return record.suppressed();
+        },
+      };
+    },
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+    failWith: (error) => {
+      failure = error;
+    },
+  };
+}
 
 export function createMemoryErrorDedup(
   clock: () => number = () => Date.now(),
@@ -67,5 +169,64 @@ export function createMemoryErrorDedup(
       stores.clear();
     },
     keys: () => [...stores.keys()],
+  };
+}
+
+export function createMemoryResumeTimeline({
+  clock = () => Date.now(),
+  pepper,
+  retentionMs,
+}: {
+  clock?: () => number;
+  pepper: string;
+  retentionMs: () => number;
+}): ResumeTimelineNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+  alarmAt: (name: string) => number | undefined;
+  runAlarm: (name: string) => Promise<void>;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  const alarms = new Map<string, number>();
+  const ownerFor = (name: string) => {
+    let entries = stores.get(name);
+    if (!entries) {
+      entries = new Map<string, unknown>();
+      stores.set(name, entries);
+    }
+    const store = entries;
+    return createTimelineOwner(
+      {
+        kv: {
+          get: (key) => structuredClone(store.get(key)),
+          put: (key, value) => {
+            store.set(key, structuredClone(value));
+          },
+          delete: (key) => store.delete(key),
+          list: ({ prefix = '' } = {}) =>
+            [...store]
+              .filter(([key]) => key.startsWith(prefix))
+              .sort(([a], [b]) => (a < b ? -1 : 1))
+              .map(([key, value]) => [key, structuredClone(value)]),
+        },
+        transaction: (run) => run(),
+        now: clock,
+        setAlarm: async (at) => {
+          alarms.set(name, at);
+        },
+        deleteAll: async () => {
+          stores.delete(name);
+          alarms.delete(name);
+        },
+      },
+      { pepper, retentionMs: retentionMs() },
+    );
+  };
+  return {
+    getByName: ownerFor,
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+    alarmAt: (name) => alarms.get(name),
+    runAlarm: (name) => ownerFor(name).alarm(),
   };
 }

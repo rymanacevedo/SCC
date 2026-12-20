@@ -1,6 +1,7 @@
 import {
   CHALLENGE_ACTION,
   CHALLENGE_HEADER,
+  EMAIL_CODE_ACTION,
   RESUME_HEADER,
 } from '../shared/visitor.ts';
 
@@ -50,6 +51,37 @@ function loadTurnstile() {
   }));
 }
 
+async function token(
+  api: Turnstile,
+  element: HTMLElement,
+  { sitekey, action }: { sitekey: string; action: string },
+  signal: AbortSignal | undefined,
+  cancelled: (fail: () => void) => void = () => {},
+) {
+  const result = Promise.withResolvers<string>();
+  const fail = () => result.reject(new Error('Verification incomplete'));
+  const timer = setTimeout(fail, 120000);
+  let id: string | undefined;
+  try {
+    signal?.addEventListener('abort', fail, { once: true });
+    cancelled(fail);
+    id = api.render(element, {
+      sitekey,
+      action,
+      retry: 'never',
+      callback: result.resolve,
+      'error-callback': fail,
+      'expired-callback': fail,
+      'timeout-callback': fail,
+    });
+    return await result.promise;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', fail);
+    if (id !== undefined) api.remove(id);
+  }
+}
+
 async function verify(sitekey: string, signal?: AbortSignal) {
   const api = await loadTurnstile();
   signal?.throwIfAborted();
@@ -63,31 +95,62 @@ async function verify(sitekey: string, signal?: AbortSignal) {
   cancel.textContent = 'Skip suggestions';
   dialog.append('Verify to get suggestions', widget, cancel);
   document.body.append(dialog);
-  const result = Promise.withResolvers<string>();
-  const fail = () => result.reject(new Error('Verification incomplete'));
-  const timer = setTimeout(fail, 120000);
-  let id: string | undefined;
   try {
-    signal?.addEventListener('abort', fail, { once: true });
-    cancel.onclick = fail;
-    dialog.oncancel = fail;
-    dialog.showModal();
-    id = api.render(widget, {
-      sitekey,
-      action: CHALLENGE_ACTION,
-      retry: 'never',
-      callback: result.resolve,
-      'error-callback': fail,
-      'expired-callback': fail,
-      'timeout-callback': fail,
-    });
-    return await result.promise;
+    return await token(
+      api,
+      widget,
+      { sitekey, action: CHALLENGE_ACTION },
+      signal,
+      (fail) => {
+        cancel.onclick = fail;
+        dialog.oncancel = fail;
+        dialog.showModal();
+      },
+    );
   } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', fail);
     dialog.remove();
-    if (id !== undefined) api.remove(id);
   }
+}
+
+async function verifyInline(
+  sitekey: string,
+  slot: HTMLElement,
+  signal?: AbortSignal,
+) {
+  const api = await loadTurnstile();
+  signal?.throwIfAborted();
+  const widget = document.createElement('div');
+  slot.append(widget);
+  try {
+    return await token(
+      api,
+      widget,
+      { sitekey, action: EMAIL_CODE_ACTION },
+      signal,
+    );
+  } finally {
+    widget.remove();
+  }
+}
+
+export function emailCodeFetch(slot: () => HTMLElement | undefined) {
+  return async (path: string, init: RequestInit) => {
+    const response = await fetch(path, init);
+    const sitekey = response.headers.get(CHALLENGE_HEADER);
+    const element = slot();
+    if (response.status !== 401 || !sitekey || !element) return response;
+    const headers = new Headers(init.headers);
+    try {
+      headers.set(
+        CHALLENGE_HEADER,
+        await verifyInline(sitekey, element, init.signal ?? undefined),
+      );
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      return response;
+    }
+    return fetch(path, { ...init, headers });
+  };
 }
 
 export async function fetchSuggestions(path: string, init: RequestInit) {

@@ -2,6 +2,7 @@ import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import type { FieldErrors } from '../../shared/fieldErrors.ts';
 import { builderNav, type StepId, steps } from '../steps.ts';
+import { SaveDock } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { Field, type FieldConfig } from '../ui/field.tsx';
@@ -71,6 +72,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
             data-rmx-history="push"
             data-rmx-reset-scroll="false"
             noValidate
+            data-builder-form
             className="space-y-6"
             aria-busy={pending.pending}
             mix={[
@@ -113,6 +115,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
             </aside>
           ) : null}
         </div>
+        <SaveDock user={handle.props.user} />
       </section>
     );
   };

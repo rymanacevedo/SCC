@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { RESEND_COOLDOWN_SECONDS } from '../../shared/schemas/timeline.ts';
+import { SVIX_SECRET_PATTERN } from './svix.ts';
 
 export const geoEnvironmentSchema = z.object({
   ALLOWED_COUNTRIES: z.string().min(1),
@@ -20,8 +22,40 @@ export const turnstileEnvironmentSchema = z.object({
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
 });
 
+export const DEFAULT_EMAIL_FROM =
+  'SCC Resume Builder <login@auth.avocadotechgroup.com>';
+export const DEFAULT_TIMELINE_RETENTION_DAYS = 180;
+export const DEFAULT_EMAIL_DAILY_LIMIT = 100;
+export const DEFAULT_RESEND_BASE_URL = 'https://api.resend.com';
+
+export const timelineEnvironmentSchema = z.object({
+  EMAIL_HASH_PEPPER: z.string().min(32),
+  RESEND_API_KEY: z.string().min(1),
+  RESEND_BASE_URL: z.url().optional(),
+  EMAIL_FROM: z.string().min(1).optional(),
+  TIMELINE_RETENTION_DAYS: z
+    .string()
+    .regex(/^[1-9]\d{0,4}$/)
+    .optional(),
+  EMAIL_DAILY_LIMIT: z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/)
+    .optional(),
+  RESEND_COOLDOWN_SECONDS: z
+    .string()
+    .regex(/^[1-9]\d{0,4}$/)
+    .optional(),
+});
+
+export const webhookEnvironmentSchema = z.object({
+  EMAIL_HASH_PEPPER: timelineEnvironmentSchema.shape.EMAIL_HASH_PEPPER,
+  RESEND_WEBHOOK_SECRET: z.string().regex(SVIX_SECRET_PATTERN),
+});
+
 export const environmentSchema = geoEnvironmentSchema
   .extend(turnstileEnvironmentSchema.shape)
+  .extend(timelineEnvironmentSchema.partial().shape)
+  .extend(webhookEnvironmentSchema.partial().shape)
   .extend(githubEnvironmentSchema.shape)
   .extend(openAiEnvironmentSchema.shape);
 
@@ -32,7 +66,28 @@ export type GithubEnvSchema = z.infer<typeof githubEnvironmentSchema>;
 export type OpenAiEnvSchema = z.infer<typeof openAiEnvironmentSchema>;
 export type EnvSchema = z.infer<typeof environmentSchema>;
 
-export type EnvScope = 'geo' | 'github' | 'openai' | 'all';
+export type TimelineEnvSchema = {
+  emailHashPepper: string;
+  resendApiKey: string;
+  emailFrom: string;
+  resendBaseUrl: string;
+  retentionMs: number;
+  emailDailyLimit: number;
+  resendCooldownMs: number;
+};
+
+export type WebhookEnvSchema = {
+  emailHashPepper: string;
+  webhookSecret: string;
+};
+
+export type EnvScope =
+  | 'geo'
+  | 'github'
+  | 'openai'
+  | 'timeline'
+  | 'webhook'
+  | 'all';
 
 export class EnvironmentValidationError extends Error {
   scope: EnvScope;
@@ -93,6 +148,48 @@ export function validateOpenAiEnvironment(
   envFromContext: object,
 ): OpenAiEnvSchema {
   return parseEnvironment(openAiEnvironmentSchema, envFromContext, 'openai');
+}
+
+export function validateTimelineEnvironment(
+  envFromContext: object,
+): TimelineEnvSchema {
+  const parsed = parseEnvironment(
+    timelineEnvironmentSchema,
+    envFromContext,
+    'timeline',
+  );
+  return {
+    emailHashPepper: parsed.EMAIL_HASH_PEPPER,
+    resendApiKey: parsed.RESEND_API_KEY,
+    emailFrom: parsed.EMAIL_FROM ?? DEFAULT_EMAIL_FROM,
+    resendBaseUrl: (parsed.RESEND_BASE_URL ?? DEFAULT_RESEND_BASE_URL).replace(
+      /\/+$/,
+      '',
+    ),
+    retentionMs:
+      Number(
+        parsed.TIMELINE_RETENTION_DAYS ?? DEFAULT_TIMELINE_RETENTION_DAYS,
+      ) * 86_400_000,
+    emailDailyLimit: Number(
+      parsed.EMAIL_DAILY_LIMIT ?? DEFAULT_EMAIL_DAILY_LIMIT,
+    ),
+    resendCooldownMs:
+      Number(parsed.RESEND_COOLDOWN_SECONDS ?? RESEND_COOLDOWN_SECONDS) * 1000,
+  };
+}
+
+export function validateWebhookEnvironment(
+  envFromContext: object,
+): WebhookEnvSchema {
+  const parsed = parseEnvironment(
+    webhookEnvironmentSchema,
+    envFromContext,
+    'webhook',
+  );
+  return {
+    emailHashPepper: parsed.EMAIL_HASH_PEPPER,
+    webhookSecret: parsed.RESEND_WEBHOOK_SECRET,
+  };
 }
 
 export function validateEnvironment(envFromContext: object): EnvSchema {

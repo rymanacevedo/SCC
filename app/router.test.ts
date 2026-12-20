@@ -225,3 +225,9 @@ for (const { section, invalid, valid, saved } of [
     });
   });
 }
+test('the Resume timeline page renders for any tab and never redirects on local state', async () => {
+  const { mock, router } = setup();
+  const result = await router.fetch(builderRequest('/timeline'));
+  expect(result.status).toBe(200);
+  expect(mock.getItem(STORAGE_KEY)).toBeNull();
+});

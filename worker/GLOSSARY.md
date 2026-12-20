@@ -67,8 +67,24 @@ Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **acce
 ## Personal history
 
 ### Email suppression
-The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint.
+The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint. One `EmailSuppression` Durable Object per address, named by its `suppression` hash and written only by the Resend webhook (see [ADR-0007](docs/adr/0007-email-suppression-per-hash-object.md)).
 _Avoid_: blocklist, bounce list, unsubscribe
+
+### Owner key
+The domain-separated HMAC-SHA256 of a canonical Sign-in email under `EMAIL_HASH_PEPPER`. It names the owner's `ResumeTimeline` Durable Object, so no raw address appears in a name or in routing.
+_Avoid_: email hash, user id
+
+### Verification challenge
+The one pending Verification code an Owner key can hold: a challenge id, a per-challenge salted hash of the code, the wrong-attempt count and a 15-minute expiry. A new one supersedes the last; it is deleted when used, cancelled, expired or guessed wrong five times.
+_Avoid_: login attempt, pending code
+
+### Owner session
+A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes. Only a foreground request counts as activity: a read marked `?background=1` (a clean tab checking for a newer Latest) is authenticated without sliding the idle expiry.
+_Avoid_: login, token
+
+### Owner tag
+An opaque per-owner value, `HMAC-SHA256(EMAIL_HASH_PEPPER, "owner-tag:<Owner key>")`, that verify returns and a tab keeps in `sessionStorage` (`scc:owner`). Every owner request sends it as `X-SCC-Owner`, and the Worker refuses one that does not match the cookie's Owner key with `401` `owner-changed`, so a tab still bound to an earlier Sign-in email never reaches the owner the browser-wide cookie now names. It reveals neither the Sign-in email nor the Owner key.
+_Avoid_: user id, account id
 
 ## Quality measurement
 

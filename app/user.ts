@@ -1,13 +1,16 @@
 import { sanitizeErrorTelemetry } from '../shared/errorReporting.ts';
 import { NO_ASSETS } from '../shared/reportAssets.ts';
 import type { Result } from '../shared/result.ts';
+import { USER_LIMITS } from '../shared/schemas/limits.ts';
 import {
   type Drafts,
   draftSchemas,
   entrySchemas,
+  uncappedSectionSchemas,
   type Section,
   sectionSchemas,
   type User,
+  UserSchema,
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
@@ -39,7 +42,7 @@ type StoredEntry =
   | NonNullable<User['experience']>[number]
   | NonNullable<User['education']>[number];
 
-function entryId(entry: StoredEntry): string {
+export function entryId(entry: StoredEntry): string {
   return 'jobId' in entry ? entry.jobId : entry.educationId;
 }
 
@@ -94,7 +97,9 @@ export function createUserStorage(
       let changed = parsed.version !== STORAGE_VERSION;
       for (const section of Object.keys(sectionSchemas) as Section[]) {
         if (parsed.user[section] === undefined) continue;
-        const result = sectionSchemas[section].safeParse(parsed.user[section]);
+        const result = uncappedSectionSchemas[section].safeParse(
+          parsed.user[section],
+        );
         if (result.success)
           Object.assign(value.user, { [section]: result.data });
         else changed = true;
@@ -151,16 +156,20 @@ export function createUserStorage(
   ): Result<Envelope> {
     const parsed = entrySchemas[section].safeParse(entry);
     if (!parsed.success) return { ok: false, error: 'validation' };
-    return change((envelope) => {
-      const entries: StoredEntry[] = [...(envelope.user[section] ?? [])];
-      const index = entries.findIndex(
-        (value) => entryId(value) === entryId(parsed.data),
-      );
-      if (index < 0) entries.push(parsed.data);
-      else entries[index] = parsed.data;
-      Object.assign(envelope.user, { [section]: entries });
-      delete envelope.drafts[section];
-    });
+    const current = read();
+    if (!current.ok) return current;
+    const envelope = current.value;
+    const entries: StoredEntry[] = [...(envelope.user[section] ?? [])];
+    const index = entries.findIndex(
+      (value) => entryId(value) === entryId(parsed.data),
+    );
+    if (index >= 0) entries[index] = parsed.data;
+    else if (entries.length < USER_LIMITS[section].entries)
+      entries.push(parsed.data);
+    else return { ok: false, error: 'validation' };
+    Object.assign(envelope.user, { [section]: entries });
+    delete envelope.drafts[section];
+    return save(envelope);
   }
   function deleteEntry(section: keyof Drafts, id: string): Result<Envelope> {
     return change((envelope) => {
@@ -196,8 +205,21 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
+  function replace(user: User): Result<Envelope> {
+    const parsed = UserSchema.safeParse(user);
+    if (!parsed.success) return { ok: false, error: 'validation' };
+    return save({ ...createEnvelope(), user: parsed.data });
+  }
+  function clear() {
+    try {
+      storage().removeItem(STORAGE_KEY);
+      storage().removeItem(BACKUP_KEY);
+    } catch {}
+  }
   return {
     read,
+    clear,
+    replace,
     write,
     writeDraft,
     writeEntry,
