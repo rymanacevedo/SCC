@@ -1163,13 +1163,6 @@ const REWRITTEN = {
   summary: { summary: 'Mathematician who annotates analytical engines.' },
 };
 
-function versionCount() {
-  const [name] = timelines.names();
-  return Object.keys(timelines.stored(name)).filter((key) =>
-    key.startsWith('version:'),
-  ).length;
-}
-
 async function latestOf(response: Response) {
   const { latest } = (await response.json()) as {
     latest: { id: string; description: string };
@@ -1189,7 +1182,7 @@ test('a newer save after a timed-out save that did commit lands on top of it wit
   });
   expect(coalesced.status).toBe(201);
   expect((await latestOf(coalesced)).description).toBe('Added Skills');
-  expect(versionCount()).toBe(2);
+  expect(await listed(cookie)).toHaveLength(2);
 });
 
 test('a newer save after a timed-out save that never arrived commits one version and blocks the late one', async () => {
@@ -1215,7 +1208,7 @@ test('a newer save after a timed-out save that never arrived commits one version
   });
   expect(late.status).toBe(412);
   expect(await latestOf(late)).toEqual(latest);
-  expect(versionCount()).toBe(2);
+  expect(await listed(cookie)).toHaveLength(2);
 });
 
 test('an edit undone before its timed-out save arrived adds no version, even when that save turns up late', async () => {
@@ -1239,7 +1232,7 @@ test('an edit undone before its timed-out save arrived adds no version, even whe
     resume: SKILLED,
   });
   expect(late.status).toBe(412);
-  expect(versionCount()).toBe(1);
+  expect(await listed(cookie)).toHaveLength(1);
 });
 
 test("a save after two lost replies lands on the owner's own committed save without a conflict", async () => {
@@ -1259,7 +1252,7 @@ test("a save after two lost replies lands on the owner's own committed save with
   const late = await save(cookie, { saveId: 'k2', resume: REWRITTEN });
   expect(late.status).toBe(412);
   expect(await latestOf(late)).toEqual(latest);
-  expect(versionCount()).toBe(2);
+  expect(await listed(cookie)).toHaveLength(2);
 });
 
 test('a timed-out save that committed but is no longer Latest is a conflict for the newer save', async () => {
@@ -1282,7 +1275,7 @@ test('a timed-out save that committed but is no longer Latest is a conflict for 
   });
   expect(coalesced.status).toBe(412);
   expect(await latestOf(coalesced)).toEqual(other);
-  expect(versionCount()).toBe(2);
+  expect(await listed(cookie)).toHaveLength(2);
 });
 
 test('a save id confirms its version for 24 hours and is pruned on the alarm', async () => {
@@ -1311,7 +1304,7 @@ test('a save id confirms its version for 24 hours and is pruned on the alarm', a
     resume: RESUME,
   });
   expect(expired.status).toBe(412);
-  expect(versionCount()).toBe(1);
+  expect(await listed(returning.cookie)).toHaveLength(1);
 });
 
 test('the alarm wakes to prune a save id once its 24 hours are up', async () => {
@@ -1367,7 +1360,7 @@ test('at 200 Resume versions a save is refused with 409 and nothing is pruned', 
     resume: SKILLED,
   });
   expect(refused.status).toBe(409);
-  expect(versionCount()).toBe(200);
+  expect(await listed(cookie)).toHaveLength(200);
   const returning = await signIn();
   expect((returning.body.latest as { id: string }).id).toBe(base!);
 
