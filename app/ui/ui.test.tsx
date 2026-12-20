@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
-import { on } from 'remix/component';
+import { type Handle, on } from 'remix/component';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
+import type { InputMask } from '../../shared/input-mask.ts';
 import { phoneMask } from '../../shared/phone.ts';
 import { Alert } from './alert.tsx';
 import { Button, ButtonLink, buttonClass } from './button.tsx';
@@ -196,6 +197,50 @@ test('a masked Field formats its value and each edit through the mask', async ()
   expect(input.value).toBe('727-755-473');
   await edit('1-720-775-5473', [0, 11], 14, 'insertFromPaste');
   expect(input.value).toBe('172-077-5547');
+});
+
+test('a Field follows its current mask when the mask prop changes', async () => {
+  const upperMask: InputMask = {
+    format: (value) => value.toUpperCase(),
+    formatRejected: (value) => value.toUpperCase(),
+    edit: ({ next, cursor }) => ({ value: next.toUpperCase(), cursor }),
+  };
+  let showMask!: (mask: InputMask | undefined) => Promise<unknown>;
+  function Host(handle: Handle) {
+    let mask: InputMask | undefined;
+    showMask = (next) => {
+      mask = next;
+      return handle.update();
+    };
+    return () =>
+      mask ? (
+        <Field name="contact" label="Contact" mask={mask} />
+      ) : (
+        <Field name="contact" label="Contact" />
+      );
+  }
+  const view = mount(<Host />);
+  const type = async (value: string) => {
+    const input = view.$('#contact') as HTMLInputElement;
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText' }),
+    );
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+      );
+    });
+    return input.value;
+  };
+  expect(await type('7207a')).toBe('7207a');
+  await view.act(() => showMask(phoneMask));
+  expect(await type('7207')).toBe('720-7');
+  await view.act(() => showMask(upperMask));
+  expect(await type('abc')).toBe('ABC');
+  await view.act(() => showMask(undefined));
+  expect(await type('7207a')).toBe('7207a');
 });
 
 test('a masked Field replaces a selected dash with the typed digit', async () => {
