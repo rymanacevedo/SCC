@@ -2,12 +2,13 @@ import { afterEach, expect, test } from 'bun:test';
 import { on } from 'remix/component';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
+import { phoneMask } from '../../shared/phone.ts';
 import { Alert } from './alert.tsx';
 import { Button, ButtonLink, buttonClass } from './button.tsx';
 import { Card } from './card.tsx';
 import { Checkbox } from './checkbox.tsx';
 import { Chip } from './chip.tsx';
-import { Field } from './field.tsx';
+import { Field, type FieldProps } from './field.tsx';
 import { PageHeading } from './heading.tsx';
 import { Spinner } from './spinner.tsx';
 
@@ -164,6 +165,146 @@ test('a textarea Field hands its element to capture', () => {
   expect(captured?.value).toBe('Hello');
 });
 
+test('a masked Field formats its value and each edit through the mask', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  expect(input.value).toBe('720-775-5473');
+  const edit = async (
+    value: string,
+    selection: [number, number],
+    cursor: number,
+    inputType: string,
+  ) => {
+    input.setSelectionRange(...selection);
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { bubbles: true, inputType }),
+    );
+    input.value = value;
+    input.setSelectionRange(cursor, cursor);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType }),
+      );
+    });
+  };
+  await edit('720775-5473', [3, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('720-775-5473');
+  expect(input.selectionStart).toBe(3);
+  await edit('720775-5473', [4, 4], 3, 'deleteContentBackward');
+  expect(input.value).toBe('727-755-473');
+  await edit('1-720-775-5473', [0, 11], 14, 'insertFromPaste');
+  expect(input.value).toBe('172-077-5547');
+});
+
+test('a masked Field on an input without a text selection still formats edits', async () => {
+  const view = mount(
+    <Field name="contact" label="Contact" type="email" mask={phoneMask} />,
+  );
+  const input = view.$('#contact') as HTMLInputElement;
+  input.setSelectionRange = () => {
+    throw new DOMException('No selection on email', 'InvalidStateError');
+  };
+  const errors: unknown[] = [];
+  const onError = (event: ErrorEvent) => {
+    errors.push(event.error);
+    event.preventDefault();
+  };
+  window.addEventListener('error', onError);
+  input.value = '7207';
+  try {
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+      );
+    });
+  } finally {
+    window.removeEventListener('error', onError);
+  }
+  expect(errors).toEqual([]);
+  expect(input.value).toBe('720-7');
+});
+
+test('a masked Field leaves IME composition alone and masks once it ends', async () => {
+  const view = mount(<Field name="phone" label="Phone" mask={phoneMask} />);
+  const input = view.$('#phone') as HTMLInputElement;
+  const compose = async (value: string, isComposing: boolean) => {
+    const inputType = 'insertCompositionText';
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { bubbles: true, inputType, isComposing }),
+    );
+    input.value = value;
+    input.setSelectionRange(value.length, value.length);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType, isComposing }),
+      );
+    });
+  };
+  input.dispatchEvent(
+    new CompositionEvent('compositionstart', { bubbles: true }),
+  );
+  await compose('7207', true);
+  expect(input.value).toBe('7207');
+  await compose('72077', false);
+  expect(input.value).toBe('72077');
+  await view.act(() => {
+    input.dispatchEvent(
+      new CompositionEvent('compositionend', { bubbles: true, data: '72077' }),
+    );
+  });
+  expect(input.value).toBe('720-77');
+  expect(input.selectionStart).toBe(6);
+});
+
+test('a masked Field without beforeinput keeps the digits when a selected dash is deleted', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  input.setSelectionRange(3, 4);
+  input.value = '720775-5473';
+  input.setSelectionRange(3, 3);
+  await view.act(() => {
+    input.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'deleteContentBackward',
+      }),
+    );
+  });
+  expect(input.value).toBe('720-775-5473');
+  expect(input.selectionStart).toBe(3);
+});
+
+test('a masked Field without beforeinput lets repeated Delete step past a dash', async () => {
+  const view = mount(
+    <Field name="phone" label="Phone" value="7207755473" mask={phoneMask} />,
+  );
+  const input = view.$('#phone') as HTMLInputElement;
+  const forwardDelete = async () => {
+    const caret = input.selectionStart ?? 0;
+    input.value = input.value.slice(0, caret) + input.value.slice(caret + 1);
+    input.setSelectionRange(caret, caret);
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          inputType: 'deleteContentForward',
+        }),
+      );
+    });
+  };
+  input.setSelectionRange(3, 3);
+  await forwardDelete();
+  expect(input.value).toBe('720-775-5473');
+  expect(input.selectionStart).toBe(4);
+  await forwardDelete();
+  expect(input.value).toBe('720-755-473');
+  expect(input.selectionStart).toBe(4);
+});
+
 test('PageHeading renders the title and an optional subtitle', async () => {
   const html = await renderToString(
     <PageHeading title="Tell us" subtitle="Basics first." />,
@@ -214,4 +355,18 @@ test('Card, Alert and Spinner render their variants', async () => {
   expect(spinner).toContain('role="status"');
   expect(spinner).toContain('Loading Suggestions…');
   expect(spinner).toContain('animate-spin');
+});
+
+test('only a plain input Field accepts a mask', () => {
+  const base = { name: 'phone', label: 'Phone', mask: phoneMask };
+  const masked: FieldProps[] = [
+    { ...base, type: 'tel' },
+    // @ts-expect-error a textarea can't take a mask
+    { ...base, textarea: true },
+    // @ts-expect-error a select can't take a mask
+    { ...base, options: [] },
+    // @ts-expect-error a month input can't take a mask
+    { ...base, type: 'month' },
+  ];
+  expect(masked).toHaveLength(4);
 });

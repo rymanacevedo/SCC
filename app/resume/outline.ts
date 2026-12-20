@@ -1,3 +1,4 @@
+import { formatStoredPhone } from '../../shared/phone.ts';
 import {
   formatEducationCredential,
   getEducationGraduationLabel,
@@ -34,7 +35,9 @@ export function createOutline(user: User): Outline {
     add(
       'info',
       'contact-line',
-      [user.info.email, user.info.phone].filter(Boolean).join(' | '),
+      [user.info.email, formatStoredPhone(user.info.phone)]
+        .filter(Boolean)
+        .join(' | '),
     );
     add('info', 'spacer');
   }

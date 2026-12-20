@@ -61,6 +61,58 @@ test('Info and Summary string render typed values, Field errors and Form errors'
     summaryHtml.indexOf('<aside'),
   );
 });
+test('Info Phone field formats the stored phone and a rejected digits-only value, shows a value with letters as submitted, with no placeholder', async () => {
+  const html = await renderToString(<InfoPage url={url} values={info} />);
+  const phone = new DOMParser()
+    .parseFromString(html, 'text/html')
+    .querySelector('#phone') as HTMLInputElement;
+  expect(phone.getAttribute('value')).toBe('123-456-7890');
+  expect(phone.hasAttribute('placeholder')).toBe(false);
+  const errored = await renderToString(
+    <InfoPage
+      url={url}
+      values={{ ...info, phone: '72077' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(errored).toContain('value="720-77"');
+  expect(errored).toContain('Phone number must be 10 digits');
+  const lettered = await renderToString(
+    <InfoPage
+      url={url}
+      values={{ ...info, phone: 'abc7207755473' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(lettered).toContain('value="abc7207755473"');
+});
+test('Info Phone field shows a stored legacy value that is not 10 digits as stored', async () => {
+  for (const phone of ['17207755473', '555-12']) {
+    const html = await renderToString(
+      <InfoPage url={url} values={{ ...info, phone }} />,
+    );
+    expect(html).toContain(`value="${phone}"`);
+  }
+});
+test('Info masks typing in the Phone field only', async () => {
+  const view = render(<InfoPage url={url} values={{ ...info, phone: '' }} />);
+  cleanups.push(view.cleanup);
+  const type = async (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+      );
+    });
+  };
+  const phone = view.$('#phone') as HTMLInputElement;
+  await type(phone, '7207');
+  expect(phone.value).toBe('720-7');
+  expect(phone.selectionStart).toBe(5);
+  const email = view.$('#email') as HTMLInputElement;
+  await type(email, '7207');
+  expect(email.value).toBe('7207');
+});
 test('Suggestions reserve space during loading, pick only on click, and retain typed text on updates', async () => {
   let resolve!: (value: Response) => void;
   let calls = 0;
