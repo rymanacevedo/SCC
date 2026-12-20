@@ -6,7 +6,9 @@ import { deleteVersion, readTimeline, readVersion } from '../api.ts';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
+import { adoptVersion } from '../timeline/adopt.ts';
 import { ownerSession } from '../timeline/owner-session.ts';
+import { SaveConflict } from '../timeline/save-conflict.tsx';
 import { SavedAt } from '../timeline/saved-at.tsx';
 import { SignOut } from '../timeline/sign-out.tsx';
 import { syncRunner } from '../timeline/sync-runner.ts';
@@ -155,9 +157,7 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     if (!syncStorage.signedIn()) return;
     const resume = await resumeOf(promoted.id);
     if (handle.signal.aborted || !resume) return;
-    if (!userStorage.replace(resume).ok) return;
-    syncStorage.markSaved(promoted.id, resume);
-    syncRunner.trigger();
+    adoptVersion(promoted.id, resume);
   }
 
   async function deleteOne(version: ResumeVersion) {
@@ -188,7 +188,24 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     else await render();
   }
 
-  handle.queueTask(() => void load());
+  // A tab whose save was refused came here to look before choosing. Once it
+  // has chosen, the list is read again, because Latest has changed.
+  handle.queueTask(() => {
+    let choosing = syncRunner.status() === 'conflict';
+    void load();
+    handle.signal.addEventListener(
+      'abort',
+      syncRunner.subscribe(() => {
+        if (handle.signal.aborted) return;
+        const status = syncRunner.status();
+        if (status === 'conflict') choosing = true;
+        if (choosing && status === 'saved') {
+          choosing = false;
+          void load();
+        } else void render();
+      }),
+    );
+  });
 
   function confirmation(only: boolean) {
     if (!deletion) return null;
@@ -302,6 +319,11 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
           </div>
         ) : null}
         {confirmation(versions.length === 1)}
+        {syncRunner.status() === 'conflict' ? (
+          <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 pb-4">
+            <SaveConflict onTimeline reload={() => {}} />
+          </div>
+        ) : null}
         {confirming ? (
           <div
             data-confirm-continue

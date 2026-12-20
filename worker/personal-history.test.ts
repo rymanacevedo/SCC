@@ -598,6 +598,85 @@ test('a save is checked against Latest: stale base 412, unchanged no-op, change 
   });
 });
 
+test('two devices never overwrite each other: a stale save and a stale override are both refused', async () => {
+  const laptop = await signIn();
+  const phone = await signIn();
+  const withSkills = (skill: string) => ({
+    ...RESUME,
+    skills: { expertRecommended: [skill], other: [] },
+  });
+  const first = await saved(laptop.cookie, { saveId: 'l-1', resume: RESUME });
+  const fromPhone = await saved(phone.cookie, {
+    saveId: 'p-1',
+    baseVersionId: first.id,
+    resume: withSkills('Mathematics'),
+  });
+
+  const stale = await save(laptop.cookie, {
+    saveId: 'l-2',
+    baseVersionId: first.id,
+    resume: { ...RESUME, summary: { summary: 'Written on the laptop.' } },
+  });
+  expect(stale.status).toBe(412);
+  expect(await stale.json()).toEqual({
+    error: expect.any(String),
+    latest: fromPhone,
+  });
+
+  // The phone saves again while the laptop's owner reads the prompt, so the
+  // override is checked against a Latest that is no longer the one reviewed.
+  const again = await saved(phone.cookie, {
+    saveId: 'p-2',
+    baseVersionId: fromPhone.id,
+    resume: withSkills('Physics'),
+  });
+  const override = {
+    saveId: 'l-2',
+    resume: { ...RESUME, summary: { summary: 'Written on the laptop.' } },
+  };
+  const staleOverride = await save(laptop.cookie, {
+    ...override,
+    baseVersionId: fromPhone.id,
+  });
+  expect(staleOverride.status).toBe(412);
+  expect(await staleOverride.json()).toEqual({
+    error: expect.any(String),
+    latest: again,
+  });
+
+  const kept = await saved(laptop.cookie, {
+    ...override,
+    baseVersionId: again.id,
+  });
+  const timeline = (await (
+    await read(laptop.cookie, TIMELINE_PATH)
+  ).json()) as { versions: { id: string }[] };
+  expect(timeline.versions.map(({ id }) => id)).toEqual([
+    first.id,
+    fromPhone.id,
+    again.id,
+    kept.id,
+  ]);
+  // Nothing was merged: the override is the laptop's Resume alone.
+  const snapshot = (await (
+    await read(laptop.cookie, timelineVersionPath(kept.id))
+  ).json()) as { resume: Record<string, unknown> };
+  expect(snapshot.resume).toEqual(override.resume);
+});
+
+test('a background read of a Resume version does not keep the session active', async () => {
+  const { cookie } = await signIn();
+  const { id } = await saved(cookie, { saveId: 'save-1', resume: RESUME });
+  now = START + 70 * MINUTE_MS;
+  const background = await read(
+    cookie,
+    `${timelineVersionPath(id)}?background=1`,
+  );
+  expect(background.status).toBe(200);
+  now = START + 80 * MINUTE_MS;
+  expect((await read(cookie, timelineVersionPath(id))).status).toBe(401);
+});
+
 test('the save Body limit admits the largest Resume and refuses a larger body unread', async () => {
   const { cookie } = await signIn();
   const largest = await save(cookie, {

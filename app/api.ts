@@ -22,7 +22,9 @@ import {
   deleteTimelineResponseSchema,
   deleteVersionResponseSchema,
   requestCodeResponseSchema,
+  type ResumeVersion,
   resumeSnapshotResponseSchema,
+  saveConflictResponseSchema,
   type SaveVersionRequest,
   saveVersionResponseSchema,
   signOutResponseSchema,
@@ -128,7 +130,7 @@ export function onSessionEnded(listener: () => void) {
     sessionEndListeners.delete(listener);
   };
 }
-async function asOwner<T>(request: Promise<Result<T>>) {
+async function asOwner<R extends Result<unknown>>(request: Promise<R>) {
   const result = await request;
   if (!result.ok && result.status === 401)
     for (const listener of sessionEndListeners) listener();
@@ -140,26 +142,58 @@ type Activity = { background?: boolean };
 const withActivity = (path: string, { background = false }: Activity) =>
   background ? `${path}?background=1` : path;
 
+// A 412 also carries the Latest the save was refused against (`null` when the
+// Worker named none), which is what the owner reviews before choosing a copy.
+export type SaveVersionResult = Result<
+  z.infer<typeof saveVersionResponseSchema>
+> & { latest?: ResumeVersion | null };
+async function sendSave(
+  input: SaveVersionRequest,
+  signal: AbortSignal | undefined,
+  activity: Activity,
+): Promise<SaveVersionResult> {
+  const refused: { latest: ResumeVersion | null } = { latest: null };
+  const result = await post(
+    withActivity(TIMELINE_VERSIONS_PATH, activity),
+    input,
+    saveVersionResponseSchema,
+    signal,
+    async (path, init) => {
+      const response = await fetch(path, init);
+      if (response.status !== 412) return response;
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+      refused.latest =
+        saveConflictResponseSchema.safeParse(body).data?.latest ?? null;
+      return response;
+    },
+  );
+  return !result.ok && result.status === 412
+    ? { ...result, ...refused }
+    : result;
+}
 export const saveVersion = (
   input: SaveVersionRequest,
   signal?: AbortSignal,
   activity: Activity = {},
-) =>
-  asOwner(
-    post(
-      withActivity(TIMELINE_VERSIONS_PATH, activity),
-      input,
-      saveVersionResponseSchema,
-      signal,
-    ),
-  );
+) => asOwner(sendSave(input, signal, activity));
 export const readTimeline = (activity: Activity = {}, signal?: AbortSignal) =>
   asOwner(
     get(withActivity(TIMELINE_PATH, activity), timelineResponseSchema, signal),
   );
-export const readVersion = (versionId: string, signal?: AbortSignal) =>
+export const readVersion = (
+  versionId: string,
+  signal?: AbortSignal,
+  activity: Activity = {},
+) =>
   asOwner(
-    get(timelineVersionPath(versionId), resumeSnapshotResponseSchema, signal),
+    get(
+      withActivity(timelineVersionPath(versionId), activity),
+      resumeSnapshotResponseSchema,
+      signal,
+    ),
   );
 // Deleting Latest names it as the base, so a Latest that moved on another
 // device is not the one deleted.

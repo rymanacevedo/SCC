@@ -10,6 +10,7 @@ import {
   signOut,
 } from '../api.ts';
 import { type UserStorage, userStorage } from '../user.ts';
+import { cleanTabRefresh } from './clean-tab-refresh.ts';
 import { type SyncRunner, syncRunner } from './sync-runner.ts';
 import { type SyncStorage, syncStorage } from './sync-state.ts';
 
@@ -34,7 +35,11 @@ export interface SessionChannel {
 
 export interface OwnerSessionOptions {
   sync?: SyncStorage;
-  runner?: Pick<SyncRunner, 'start' | 'stop' | 'status' | 'subscribe'>;
+  runner?: Pick<
+    SyncRunner,
+    'start' | 'stop' | 'status' | 'subscribe' | 'refresh'
+  >;
+  refresh?: { start(): void; stop(): void };
   user?: Pick<UserStorage, 'clear'>;
   api?: {
     signOut: () => Promise<unknown>;
@@ -56,6 +61,7 @@ export interface OwnerSessionOptions {
 export function createOwnerSession({
   sync = syncStorage,
   runner = syncRunner,
+  refresh = cleanTabRefresh,
   user = userStorage,
   api = { signOut, deleteTimeline, keepAlive: () => readTimeline() },
   sessionEnded = onSessionEnded,
@@ -100,11 +106,17 @@ export function createOwnerSession({
   function wipe() {
     disarm();
     warning = false;
-    // Stopping drops the save in flight, so a late reply writes nothing back.
+    // Stopping drops the save and the refresh check in flight, so a late
+    // reply writes nothing back.
     runner.stop();
+    refresh.stop();
     user.clear();
     sync.clear();
-    runner.start();
+    // In the running app both listen again, for the next sign-in.
+    if (stopListening) {
+      runner.start();
+      refresh.start();
+    } else runner.refresh();
     announce();
   }
 

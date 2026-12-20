@@ -5,7 +5,10 @@ import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
 import type { User } from '../user.ts';
+import { reloadPage } from './adopt.ts';
+import { cleanTabRefresh, UPDATED_NOTICE } from './clean-tab-refresh.ts';
 import { TIMELINE_PAGE } from './paths.ts';
+import { SaveConflict } from './save-conflict.tsx';
 import { createSignIn, EMAIL_INVALID } from './sign-in.tsx';
 import { SignOut } from './sign-out.tsx';
 import { type SyncStatus, syncRunner } from './sync-runner.ts';
@@ -16,6 +19,7 @@ const STATUS_LABELS: Record<SyncStatus, string> = {
   saved: 'Saved',
   unsaved: 'Unsaved changes',
   full: 'Unsaved changes',
+  conflict: 'Unsaved changes',
 };
 const TIMELINE_FULL =
   'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.';
@@ -23,6 +27,8 @@ const TIMELINE_FULL =
 export interface SaveDockProps {
   user: User;
   navigate?: (path: string) => Promise<void>;
+  // Shows the current page again after the stored User was replaced.
+  reload?: () => Promise<void>;
 }
 
 export function SaveDock(handle: Handle<SaveDockProps>) {
@@ -36,6 +42,15 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
       'abort',
       syncRunner.subscribe(() => {
         if (!handle.signal.aborted) void handle.update().catch(() => {});
+      }),
+    );
+    // A clean tab that took a newer Latest shows the page again from it.
+    handle.signal.addEventListener(
+      'abort',
+      cleanTabRefresh.subscribe((event) => {
+        if (handle.signal.aborted) return;
+        if (event === 'updated') void (handle.props.reload ?? reloadPage)();
+        void handle.update().catch(() => {});
       }),
     );
   });
@@ -88,7 +103,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
             />
             <span data-save-status>{STATUS_LABELS[status]}</span>
           </p>
-          {status === 'not-saved' ? null : (
+          {status === 'not-saved' || status === 'conflict' ? null : (
             <TextLink href={TIMELINE_PAGE}>Resume timeline</TextLink>
           )}
           {status === 'unsaved' || status === 'full' ? (
@@ -116,6 +131,18 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
           <p data-save-full className="mt-3 text-sm text-slate-800">
             {TIMELINE_FULL}
           </p>
+        ) : null}
+        {cleanTabRefresh.notice() ? (
+          <p
+            role="status"
+            data-refresh-notice
+            className="mt-2 text-sm text-slate-700"
+          >
+            {UPDATED_NOTICE}
+          </p>
+        ) : null}
+        {status === 'conflict' ? (
+          <SaveConflict reload={handle.props.reload} />
         ) : null}
         {drawerOpen && status === 'not-saved' ? (
           <div className="mt-3 border-t border-slate-200 pt-3">
