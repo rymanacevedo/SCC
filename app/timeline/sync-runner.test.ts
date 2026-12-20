@@ -330,7 +330,9 @@ for (const status of [412, 409, 401, 400]) {
     await app.submitSummary(summary);
     await settle();
     expect(app.delays()).toEqual([]);
-    expect(app.runner.status()).toBe(status === 409 ? 'full' : 'unsaved');
+    expect(app.runner.status()).toBe(
+      status === 409 ? 'full' : status === 412 ? 'conflict' : 'unsaved',
+    );
     app.target.dispatchEvent(new Event('online'));
     await settle();
     expect(calls).toHaveLength(1);
@@ -432,6 +434,92 @@ test('an edit undone after its save timed out is reconciled, and one undone befo
   app.runner.trigger();
   await settle();
   expect(calls).toHaveLength(2);
+});
+
+const newer = (id: string) => ({
+  id,
+  createdAt: '2026-12-20T12:05:00.000Z',
+  description: 'Updated Skills',
+});
+const stale = (id: string) =>
+  Response.json({ error: 'private', latest: newer(id) }, { status: 412 });
+
+test('a 412 keeps the local edits and names the Latest the save was refused against', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = [stale('version-2')];
+  await app.submitSummary(longer('here'));
+  await settle();
+
+  expect(app.runner.status()).toBe('conflict');
+  expect(app.runner.conflict()).toEqual({
+    latest: newer('version-2'),
+    again: false,
+  });
+  expect(app.delays()).toEqual([]);
+  expect(app.leaveWarning()).toBe(true);
+  expect(JSON.parse(app.mock.getItem(STORAGE_KEY)!).user.summary).toEqual({
+    summary: longer('here'),
+  });
+  expect(app.sync.baseVersionId()).toBe('version-1');
+});
+
+test('saving the local copy over a conflict is checked against the Latest that was reviewed', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = [stale('version-2')];
+  await app.submitSummary(longer('here'));
+  await settle();
+
+  replies = [saved('version-3')];
+  app.runner.saveOver(app.runner.conflict()!.latest);
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(calls[1].body).toEqual({
+    saveId: calls[0].body.saveId,
+    baseVersionId: 'version-2',
+    resume: { ...summaryUser, summary: { summary: longer('here') } },
+  });
+  expect(app.runner.status()).toBe('saved');
+  expect(app.runner.conflict()).toBeUndefined();
+  expect(app.sync.baseVersionId()).toBe('version-3');
+  expect(app.leaveWarning()).toBe(false);
+});
+
+test('an override that is itself stale asks again with the newer Latest and overwrites nothing', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = [stale('version-2')];
+  await app.submitSummary(longer('here'));
+  await settle();
+
+  replies = [stale('version-3')];
+  app.runner.saveOver(app.runner.conflict()!.latest);
+  await settle();
+  expect(app.runner.status()).toBe('conflict');
+  expect(app.runner.conflict()).toEqual({
+    latest: newer('version-3'),
+    again: true,
+  });
+  expect(app.delays()).toEqual([]);
+  expect(calls).toHaveLength(2);
+});
+
+test('a conflict survives a reload: the pending edits are refused again, not lost', async () => {
+  const first = setup();
+  first.signedIn();
+  replies = [stale('version-2')];
+  await first.submitSummary(longer('here'));
+  await settle();
+  first.runner.stop();
+
+  const reloaded = setup({ mock: first.mock });
+  replies = [stale('version-2')];
+  reloaded.runner.start();
+  await settle();
+  expect(reloaded.runner.status()).toBe('conflict');
+  expect(calls[1].body.saveId).toBe(calls[0].body.saveId);
+  expect(calls[1].body.baseVersionId).toBe('version-1');
 });
 
 test('leaving is warned about only while saving or unsaved', async () => {

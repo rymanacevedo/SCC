@@ -92,6 +92,10 @@ export const cancelCodeResponseSchema = z.object({ ok: z.literal(true) });
 export const saveVersionResponseSchema = z.object({
   latest: resumeVersionSchema,
 });
+// The body of a 412: the Latest the refused save was checked against.
+export const saveConflictResponseSchema = z.object({
+  latest: z.nullable(resumeVersionSchema),
+});
 
 export const timelineResponseSchema = z.object({
   versions: z.array(resumeVersionSchema),

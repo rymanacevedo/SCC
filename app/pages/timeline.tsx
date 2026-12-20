@@ -6,6 +6,7 @@ import { readTimeline, readVersion } from '../api.ts';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
+import { SaveConflict } from '../timeline/save-conflict.tsx';
 import { SavedAt } from '../timeline/saved-at.tsx';
 import { syncRunner } from '../timeline/sync-runner.ts';
 import { syncStorage } from '../timeline/sync-state.ts';
@@ -112,7 +113,24 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     await go();
   }
 
-  handle.queueTask(() => void load());
+  // A tab whose save was refused came here to look before choosing. Once it
+  // has chosen, the list is read again, because Latest has changed.
+  handle.queueTask(() => {
+    let choosing = syncRunner.status() === 'conflict';
+    void load();
+    handle.signal.addEventListener(
+      'abort',
+      syncRunner.subscribe(() => {
+        if (handle.signal.aborted) return;
+        const status = syncRunner.status();
+        if (status === 'conflict') choosing = true;
+        if (choosing && status === 'saved') {
+          choosing = false;
+          void load();
+        } else void render();
+      }),
+    );
+  });
 
   function message(text: string, action: RemixNode) {
     return (
@@ -166,6 +184,11 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
             Continue editing latest
           </Button>
         </div>
+        {syncRunner.status() === 'conflict' ? (
+          <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 pb-4">
+            <SaveConflict onTimeline reload={() => {}} />
+          </div>
+        ) : null}
         {confirming ? (
           <div
             data-confirm-continue

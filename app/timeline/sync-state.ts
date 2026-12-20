@@ -109,6 +109,15 @@ export function createSyncStorage(
         ? 'saved'
         : 'unsaved';
     },
+    // Moves the pending edits onto another Latest after a conflict: the next
+    // save is checked against that version, and nothing counts as saved until
+    // the Worker confirms it.
+    rebase(versionId: string | undefined) {
+      const state = read();
+      return state
+        ? write({ ...state, baseVersionId: versionId, savedContent: undefined })
+        : false;
+    },
     // What to send for this User, or nothing when it is already confirmed.
     // Unchanged content keeps its save id, so a retry can only confirm the
     // Resume version it may already have created; changed content takes a
