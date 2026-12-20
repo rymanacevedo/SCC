@@ -7,6 +7,7 @@ import {
 import { ADMIN_PATHS } from '../../shared/routes.ts';
 import { Button } from '../ui/button.tsx';
 import { emailCodeFetch } from '../visitor.ts';
+import { NotFoundPage } from './error.tsx';
 
 const count = (value: number | null) =>
   value === null ? '—' : value.toLocaleString('en-US');
@@ -92,6 +93,7 @@ function overview({ totals }: Dashboard) {
 export function AdminPage(handle: Handle) {
   let data: Dashboard | undefined;
   let query: DashboardQuery = { days: 7, filter: 'All' };
+  let unavailable = false;
   let pending = false;
   let message = '';
   let slot: HTMLElement | undefined;
@@ -99,13 +101,19 @@ export function AdminPage(handle: Handle) {
   const update = () => {
     if (!handle.signal.aborted) void handle.update();
   };
-  const post = (path: string, body: unknown) =>
-    emailCodeFetch(() => slot)(path, {
+  async function post(path: string, body: unknown) {
+    const response = await emailCodeFetch(() => slot)(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: handle.signal,
     });
+    if (response.status === 404) {
+      clear();
+      unavailable = true;
+    }
+    return response;
+  }
   function clear() {
     clearTimeout(expiry);
     data = undefined;
@@ -183,6 +191,7 @@ export function AdminPage(handle: Handle) {
     return on<HTMLButtonElement>('click', () => void run(() => load(next)));
   }
   return () => {
+    if (unavailable) return <NotFoundPage />;
     const notice = message ? (
       <p
         role="status"

@@ -812,7 +812,9 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
   );
   expect(response.status).toBe(200);
   expect(response.headers.get('Cache-Control')).toBe('no-store');
-  expect(await response.json()).toEqual({ flags: { personalHistory: false } });
+  expect(await response.json()).toEqual({
+    flags: { adminDashboard: false, personalHistory: false },
+  });
   for (const method of ['POST', 'PUT', 'OPTIONS']) {
     const rejected = await router.fetch(
       new Request('https://example.com/api/flags', { method }),

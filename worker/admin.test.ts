@@ -7,7 +7,9 @@ import { AdminStore } from './lib/admin-store.ts';
 import { sha256Hex } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
 
-function setup() {
+function setup(
+  getBooleanValue = async (key: string) => key === 'adminDashboard',
+) {
   const db = new Database(':memory:');
   let now = Date.UTC(2026, 0, 1, 12);
   let alarm: number | null = null;
@@ -33,6 +35,7 @@ function setup() {
   const tasks: Promise<unknown>[] = [];
   const router = createApiRouter(
     {
+      FLAGS: { getBooleanValue },
       ADMIN: { getByName: () => store },
       ALLOWED_COUNTRIES: 'US',
       REQUEST_BUDGET: unlimitedBudget,
@@ -61,6 +64,31 @@ function setup() {
 
 const query = { days: 7, filter: 'All' } as const;
 const token = 'x'.repeat(43);
+
+test('turning off the dashboard blocks access and writes while preserving logout and generation', async () => {
+  let enabled = true;
+  const { store, db, post, tasks } = setup(async () => enabled);
+  try {
+    await store.issue(await sha256Hex(token));
+    const response = await post(ADMIN_PATHS.redeem, { token });
+    const cookie = response.headers.get('set-cookie')?.split(';')[0];
+    expect((await post(ADMIN_PATHS.dashboard, query, cookie)).status).toBe(200);
+    enabled = false;
+    expect(
+      (await post(ADMIN_PATHS.link, { email: 'user@example.org' })).status,
+    ).toBe(404);
+    expect((await post(ADMIN_PATHS.redeem, { token })).status).toBe(404);
+    expect((await post(ADMIN_PATHS.dashboard, query, cookie)).status).toBe(404);
+    expect((await post('/api/skills', { prompt: 'Skills' })).status).toBe(200);
+    await Promise.all(tasks);
+    expect(db.query('SELECT * FROM events').all()).toEqual([]);
+    expect((await post(ADMIN_PATHS.logout, {}, cookie)).status).toBe(200);
+    enabled = true;
+    expect((await post(ADMIN_PATHS.dashboard, query, cookie)).status).toBe(401);
+  } finally {
+    db.close();
+  }
+});
 
 test('admin links expire, redeem once and grant a separate revocable session', async () => {
   const { store, post, advance, db } = setup();

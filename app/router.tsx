@@ -15,6 +15,7 @@ import { experienceControllers } from './builder/experience.tsx';
 import { createFinishUpController } from './builder/finish-up.tsx';
 import { skillsFormSchema } from './builder/skills.ts';
 import { isNotFoundResponse, reportErrorTelemetry } from './error-reporting.ts';
+import { flags } from './flags.ts';
 import { ErrorPage, NotFoundPage } from './pages/error.tsx';
 import { HomePage } from './pages/home.tsx';
 import { InfoPage } from './pages/info.tsx';
@@ -79,6 +80,11 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     createController(routes, {
       actions: {
         async admin({ render }) {
+          if (!(await flags.load()).adminDashboard) {
+            if (location.pathname === '/admin' && location.hash)
+              history.replaceState(history.state, '', '/admin');
+            return render(<NotFoundPage />, { status: 404 });
+          }
           const { AdminPage } = await import('./pages/admin.tsx');
           return render(<AdminPage />);
         },

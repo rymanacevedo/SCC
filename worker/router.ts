@@ -38,7 +38,7 @@ import {
 import { createAdmin, dashboardSchema, redeemSchema } from './admin.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
-import { workerFlags } from './flags.ts';
+import { adminDashboardEnabled, workerFlags } from './flags.ts';
 import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
@@ -210,8 +210,11 @@ export function createApiRouter(
   function record(event: AdminEvent) {
     if (!waitUntil) return;
     waitUntil(
-      Promise.resolve()
-        .then(() => (env as Env).ADMIN.getByName('dashboard').record(event))
+      adminDashboardEnabled(env)
+        .then(async (enabled) => {
+          if (enabled)
+            await (env as Env).ADMIN.getByName('dashboard').record(event);
+        })
         .catch(() => {
           // oxlint-disable-next-line no-console
           console.error({ category: 'admin_event_unavailable' });
@@ -344,6 +347,8 @@ export function createApiRouter(
       ? next()
       : apiError(404, 'Not found');
   const personalHistory = createPersonalHistory(env);
+  const requireAdminDashboard: Middleware = async (_, next) =>
+    (await adminDashboardEnabled(env)) ? next() : apiError(404, 'Not found');
   const admin = createAdmin(env, personalHistory);
   register(
     ADMIN_PATHS.link,
@@ -351,6 +356,7 @@ export function createApiRouter(
     authBodyLimit,
     admin.link,
     AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
   );
   register(
     ADMIN_PATHS.redeem,
@@ -358,6 +364,7 @@ export function createApiRouter(
     authBodyLimit,
     admin.redeem,
     AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
   );
   register(
     ADMIN_PATHS.dashboard,
@@ -365,6 +372,7 @@ export function createApiRouter(
     authBodyLimit,
     admin.dashboard,
     serverErrors('Failed to read dashboard'),
+    () => [requireAdminDashboard],
   );
   register(
     ADMIN_PATHS.logout,

@@ -12,7 +12,7 @@ const topics = [
   },
   {
     title: 'Monitoring the service',
-    text: 'We monitor new online saves and AI requests using the hour, section names, status and token counts. These records exclude resume text, prompts and account details. We clear records older than 30 days daily.',
+    text: 'When monitoring is enabled, we record new online saves and AI requests using the hour, section names, status and token counts. These records exclude resume text, prompts and account details. We clear records older than 30 days daily.',
   },
   {
     title: 'How long we keep your information',

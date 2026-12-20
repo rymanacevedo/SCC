@@ -32,6 +32,7 @@ const cleanups: (() => void)[] = [];
 beforeEach(() => {
   window.sessionStorage.clear();
   const flag = spyOn(flags, 'current').mockReturnValue({
+    adminDashboard: false,
     personalHistory: true,
   });
   cleanups.push(() => flag.mockRestore());
