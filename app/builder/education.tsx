@@ -110,7 +110,7 @@ export function educationControllers(storage: UserStorage) {
         )
           ctx.addIssue({
             code: 'custom',
-            path: ['schoolName'],
+            path: [],
             message: EDUCATION_CAP_ERROR,
           });
       }),
