@@ -176,7 +176,16 @@ stopped.
 
 ### 1.6 Get a Version URL and verify it
 
-Gate runs measure a Version URL, never `scc` production
+> **Gate 3 exception, 2026-12-20.** The release owner approved measuring the live
+> `scc` Worker before redirecting Netlify traffic. SCC now implements Durable Objects,
+> which [prevents Cloudflare from generating Version URLs](https://developers.cloudflare.com/workers/configuration/previews/).
+> Build `5dfe11ce-f6cf-44f6-9587-987105ce255a` uploaded successfully but both preview
+> hostnames returned 404. Skip the Version URL creation steps below for this run.
+> Set `GATE_ORIGIN=https://scc.ryan-avocado-6a07yrtc.workers.dev`, record the active
+> deployment before and after measurement, and discard results if it changed.
+> Keep the same thresholds, mocked AI flows and local API benchmark.
+
+Outside the gate 3 exception, gate runs measure a Version URL
 ([#183](https://github.com/rymanacevedo/SCC/issues/183)). The Version URL comes from a **gate
 branch**: a branch named `gate/remix-v3-<n>` pointing at the `main` commit to be measured, with
 `<n>` matching the gate attempt in 2.2.
@@ -227,10 +236,12 @@ contract tests own it ([#186](https://github.com/rymanacevedo/SCC/issues/186) pr
 
 One line per attempt. A withdrawn attempt keeps its number; the next attempt takes the next one.
 
-| attempt | `main` SHA | Version URL | outcome |
+| attempt | `main` SHA | Measurement URL | outcome |
 | --- | --- | --- | --- |
 | `gate-1` | `5907733` | `https://d74d11ad-scc.ryan-avocado-6a07yrtc.workers.dev` | Withdrawn 2026-10-14 before 2.3. 1.6 checks, browser walk, 2.1 and 2.2 passed; the walk showed the UI regressed from the Netlify app (unstyled controls, lost layout, missing error UI). Fixes land on `main` through the `fix/remove-tab-disclosure` integration branch, then `gate-2`. No perf data was collected. |
 | `gate-2` | `8d84340` | `https://604bdccf-scc.ryan-avocado-6a07yrtc.workers.dev` | FAIL 2026-10-14. 1.6 checks, browser walk, 2.1 and 2.2 passed. Hard misses: mobile `/experience` TBT +125 ms (startup long task in the app bundle), mobile `/summary` FCP +370 ms, mobile seeded `/resume` FCP +481 ms; six narrow misses not re-collected. App script bytes −36% to −79% on every page, LCP better in every cell, seeded mobile CLS 0. Results in `docs/perf/remix-v3/gate-2/` ([#243](https://github.com/rymanacevedo/SCC/pull/243)). Fix on `main`, then `gate-3`. |
+| `gate-3` | `c6f47e6` | `https://scc.ryan-avocado-6a07yrtc.workers.dev` | [FAIL 2026-12-20](../perf/remix-v3/gate-3/verdict.md). First contentful paint on a populated `/resume` increased by 452 ms on mobile and 113 ms on desktop after the nine-run desktop recheck. All other scored checks passed. The release owner accepted both misses for this cutover. |
+
 
 ---
 
@@ -361,6 +372,11 @@ git diff --name-only "$GATED_SHA" "$CUTOVER_SHA" -- . ':!docs'
 
 ### 3.2 Production smoke (six checks)
 
+On 2026-12-20, validation, direct navigation, manual entry, Back and both exports worked.
+The release owner confirmed live skills and summary suggestions in a normal browser after
+the automated browser encountered a verification challenge. The owner waived the public
+GitHub test issue for this attempt. The release owner authorized publication after reviewing the failed gate.
+
 Run against `scc` production **before** the 301, while it still has no visitors: a failure here
 costs nothing. `PROD=https://scc.ryan-avocado-6a07yrtc.workers.dev`. Each check proves one
 route, secret, or binding. All six must pass.
@@ -387,36 +403,60 @@ to 3.1 (which re-gates if the fix touched code). Record the date once all six pa
 
 ### 3.3 Redirect Netlify → cutover, rollback window opens
 
-Builds are stopped (1.5), so this is a manual production deploy of a two-file directory.
-`301!` forces the redirect even though the shell files no longer exist at those paths; the
-`index.html` exists only so the deploy is never empty.
+Keep builds stopped (1.5). Publish only [deploy/netlify-redirect](../../deploy/netlify-redirect)
+to the existing `sccc` project. Keep this folder outside `public/` so the Worker never
+redirects to itself. Netlify applies the [forced wildcard rule](https://docs.netlify.com/manage/routing/redirects/redirect-options/)
+on every request, including the fallback `index.html`. Future Worker releases need no Netlify deploy.
+
+The production deploy verified on 2026-12-20 was
+[`6ace8c5816f9052d2044b00d`](https://app.netlify.com/projects/sccc/deploys/6ace8c5816f9052d2044b00d).
+The [redirect draft](https://app.netlify.com/projects/sccc/deploys/6b28276537a096dd22ac5eda)
+returned 301 for `/`, `/summary`, `/summary?source=cutover` and `/experience/entry`
+with the expected Worker destination on that date.
+Recheck the published deploy ID before switching traffic and update the rollback target if it changed.
+From the repo root, create a draft with the [Netlify CLI](https://cli.netlify.com/commands/deploy/).
 
 ```bash
-dir="$(mktemp -d)"
-printf '/* https://scc.ryan-avocado-6a07yrtc.workers.dev/:splat 301!\n' > "$dir/_redirects"
-printf '<!doctype html><title>SCC has moved</title><a href="https://scc.ryan-avocado-6a07yrtc.workers.dev/">SCC has moved</a>\n' > "$dir/index.html"
-netlify deploy --prod --no-build --dir="$dir"
+netlify deploy --site sccc --no-build --dir=deploy/netlify-redirect
 ```
 
-Verify:
+Use the draft URL printed by the CLI. Check the first response without following redirects.
 
 ```bash
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://sccc.netlify.app/
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://sccc.netlify.app/summary
+check_redirects() {
+  for path in / /summary '/summary?source=cutover'; do
+    result=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "$1$path") || return 1
+    printf '%s\n' "$result"
+    [ "$result" = "301 https://scc.ryan-avocado-6a07yrtc.workers.dev$path" ] || return 1
+  done
+}
+check_redirects 'https://<draft-host>.netlify.app'
 ```
 
-Both `301` to the Worker URL with the path preserved. This is the cutover: record the date.
-From here until 3.5, a functional failure is handled by the [Rollback](#rollback) section.
+The 2026-12-20 release exception covers only the two gate-3 first paint misses
+and the public GitHub reporting check. The failed verdict and thresholds remain
+unchanged. Keep the old backend and Netlify deployment available for rollback.
+For future attempts require the draft checks, Phase 2 and 3.2 to pass. Browsers may cache a 301
+even after rollback. Publish the same files once and record the cutover time. Without
+the CLI, drag the folder onto the existing project's Deploys page for the production step.
+
+```bash
+netlify deploy --site sccc --prod --no-build --dir=deploy/netlify-redirect
+check_redirects https://sccc.netlify.app
+```
+
+If production checks fail, follow [Rollback](#rollback) immediately. Keep the old backend
+available through 3.4.
 
 Old-origin `sessionStorage` is not carried over, by design
 ([#182](https://github.com/rymanacevedo/SCC/issues/182),
 [#192](https://github.com/rymanacevedo/SCC/issues/192)); a user mid-session on the old origin
-lands on the new home page.
+is sent to the first missing step (`/info` for a fresh tab) when opening `/summary`.
 
 ### 3.4 Re-check through the redirect
 
 Open `https://sccc.netlify.app/summary` in a fresh browser tab: it must land on the Worker's
-`/` (empty User redirects home) and suggestions must still work after filling a job. This is the
+`/info` (first missing step for an empty User) and suggestions must still work after filling a job. This is the
 last check inside the rollback window.
 
 ### 3.5 Delete `scc-backend` → rollback window closes

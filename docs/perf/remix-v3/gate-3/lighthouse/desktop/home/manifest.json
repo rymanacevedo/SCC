@@ -1,0 +1,47 @@
+[
+  {
+    "url": "https://scc.ryan-avocado-6a07yrtc.workers.dev/",
+    "isRepresentativeRun": false,
+    "htmlPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_13.report.html",
+    "jsonPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_13.report.json",
+    "summary": {
+      "performance": 1
+    }
+  },
+  {
+    "url": "https://scc.ryan-avocado-6a07yrtc.workers.dev/",
+    "isRepresentativeRun": false,
+    "htmlPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_33.report.html",
+    "jsonPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_33.report.json",
+    "summary": {
+      "performance": 1
+    }
+  },
+  {
+    "url": "https://scc.ryan-avocado-6a07yrtc.workers.dev/",
+    "isRepresentativeRun": false,
+    "htmlPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_44.report.html",
+    "jsonPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_44.report.json",
+    "summary": {
+      "performance": 1
+    }
+  },
+  {
+    "url": "https://scc.ryan-avocado-6a07yrtc.workers.dev/",
+    "isRepresentativeRun": false,
+    "htmlPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_54.report.html",
+    "jsonPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_54.report.json",
+    "summary": {
+      "performance": 1
+    }
+  },
+  {
+    "url": "https://scc.ryan-avocado-6a07yrtc.workers.dev/",
+    "isRepresentativeRun": true,
+    "htmlPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_23.report.html",
+    "jsonPath": "scc_ryan_avocado_6a07yrtc_workers_dev--2026_12_20_19_12_23.report.json",
+    "summary": {
+      "performance": 1
+    }
+  }
+]
