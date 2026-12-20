@@ -4,6 +4,7 @@ import { render } from 'remix/component/test';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { SaveDock } from './save-dock.tsx';
+import { syncRunner } from './sync-runner.ts';
 import { SYNC_KEY } from './sync-state.ts';
 
 const VERSION = {
@@ -45,13 +46,27 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  syncRunner.stop();
   globalThis.fetch = original;
   window.sessionStorage.clear();
 });
 
+function store(user: User, drafts: Record<string, unknown> = {}) {
+  window.sessionStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      version: 1,
+      timestamp: '2026-12-20T12:00:00.000Z',
+      user,
+      drafts,
+    }),
+  );
+}
+
 function mount(initial: User = summaryUser) {
   let current = initial;
   let navigations: string[] = [];
+  if (window.sessionStorage.getItem(STORAGE_KEY) === null) store(initial);
   let update = async () => {};
   function Harness(handle: Handle) {
     update = async () => {
@@ -115,6 +130,7 @@ function mount(initial: User = summaryUser) {
     enterCode: (code: string) => submit('dialog form', 'code', code),
     async edit(next: User) {
       current = next;
+      store(next);
       await view.act(update);
     },
   };
@@ -237,10 +253,7 @@ test.each([
 );
 
 test('a verified code uploads the submitted Sections as the first version and shows Saved', async () => {
-  window.sessionStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ drafts: { experience: { jobTitle: 'Unfinished' } } }),
-  );
+  store(summaryUser, { experience: { jobTitle: 'Unfinished' } });
   const stored = window.sessionStorage.getItem(STORAGE_KEY);
   const dock = mount();
   await openPopup(dock);
@@ -269,21 +282,37 @@ test('a verified code uploads the submitted Sections as the first version and sh
   expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
 });
 
-test('a Section edited while verifying leaves Unsaved changes after the first version', async () => {
+test('a Section edited while the first version uploads follows in one more save', async () => {
   const dock = mount();
   await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  let finish = (_: Response) => {};
+  replies['/api/timeline/versions'] = [
+    () => new Promise<Response>((resolve) => (finish = resolve)),
+    json({ latest: { ...VERSION, id: 'version-2' } }, 201),
+  ];
+  await dock.enterCode('123456');
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Saving…');
+  expect(dock.button('Retry')).toBeUndefined();
+
   const edited: User = {
     ...summaryUser,
-    summary: { summary: 'Written while the code was on its way.' },
+    summary: { summary: 'Written while the first version was on its way.' },
   };
   await dock.edit(edited);
-  replies['/api/auth/verify-code'] = [json({ latest: null })];
-  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
-  await dock.enterCode('123456');
-
+  syncRunner.trigger();
   expect(calls.at(-1)?.body?.resume).toEqual(summaryUser);
-  expect(dock.status()).toBe('Unsaved changes');
-  await dock.edit(summaryUser);
+
+  await dock.view.act(async () => {
+    finish(Response.json({ latest: VERSION }, { status: 201 }));
+    await new Promise((done) => setTimeout(done, 0));
+  });
+  expect(calls.at(-1)?.body).toEqual({
+    saveId: expect.any(String),
+    baseVersionId: 'version-1',
+    resume: edited,
+  });
   expect(dock.status()).toBe('Saved');
 });
 
@@ -382,7 +411,7 @@ test('dismissing the popup with Escape cancels the challenge too', async () => {
   expect(dock.dialog.open).toBe(false);
 });
 
-test('a first version that fails to upload leaves Unsaved changes and the local work', async () => {
+test('a first version that fails to upload shows Unsaved changes with a Retry that saves it', async () => {
   const dock = mount();
   await openPopup(dock);
   replies['/api/auth/verify-code'] = [json({ latest: null })];
@@ -390,9 +419,31 @@ test('a first version that fails to upload leaves Unsaved changes and the local 
   await dock.enterCode('123456');
   expect(dock.dialog.open).toBe(false);
   expect(dock.status()).toBe('Unsaved changes');
-  expect(dock.alerts()).toEqual([
-    "We couldn't save your progress yet. Your work is still on this device.",
-  ]);
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toContain('Lovelace');
+
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 200)];
+  await dock.click('Retry');
+  expect(calls.at(-1)?.body?.saveId).toBe(calls.at(-2)?.body?.saveId);
+  expect(dock.status()).toBe('Saved');
+  expect(dock.button('Retry')).toBeUndefined();
+});
+
+test('a full Resume timeline asks the owner to delete older versions and keeps the local edits', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ error: 'private' }, 409)];
+  await dock.enterCode('123456');
+  expect(dock.status()).toBe('Unsaved changes');
+  expect(dock.view.$('[data-save-full]')?.textContent).toBe(
+    'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.',
+  );
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toContain('Lovelace');
+
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.click('Retry');
+  expect(dock.status()).toBe('Saved');
+  expect(dock.view.$('[data-save-full]')).toBeNull();
 });
 
 const SAVED_RESUME = { summary: { summary: 'x'.repeat(60) } };

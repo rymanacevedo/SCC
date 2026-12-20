@@ -3,6 +3,7 @@ import { installErrorReporting } from './error-runtime.tsx';
 import './app.css';
 import { builderPageIds, router } from './router.tsx';
 import { guardInitialUrl } from './steps.ts';
+import { syncRunner } from './timeline/sync-runner.ts';
 import { userStorage } from './user.ts';
 
 function start() {
@@ -17,6 +18,7 @@ function start() {
     if (target) window.history.replaceState(window.history.state, '', target);
   }
 
+  syncRunner.start();
   const app = run(router, { fallback: <p role="status">Loading…</p> });
   installErrorReporting(app);
 }

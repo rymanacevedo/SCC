@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { render } from 'remix/component/test';
 import { interactions, jsonReply, stubApi } from '../../test/api-stub.ts';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
+import { syncRunner } from '../timeline/sync-runner.ts';
 import { SYNC_KEY, syncStorage } from '../timeline/sync-state.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { TimelinePage } from './timeline.tsx';
@@ -32,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  syncRunner.stop();
   api.restore();
   window.sessionStorage.clear();
 });

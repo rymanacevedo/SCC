@@ -46,12 +46,15 @@ async function call<T>(
 ): Promise<Result<T>> {
   try {
     const response = await send(path, { ...init, signal });
-    if (!response.ok)
+    if (!response.ok) {
+      const retryAfter = response.headers.get('Retry-After');
       return {
         ok: false,
         error: failureCodeByStatus[response.status] ?? 'server',
         status: response.status,
+        ...(retryAfter === null ? {} : { retryAfter }),
       };
+    }
     let output: unknown;
     try {
       output = await response.json();

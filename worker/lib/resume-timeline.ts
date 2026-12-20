@@ -8,6 +8,8 @@ export const CHALLENGE_MAX_FAILED_ATTEMPTS = 5;
 export const SESSION_IDLE_MS = 80 * 60_000;
 export const SESSION_LIMIT = 10;
 export const VERSION_LIMIT = 200;
+export const SAVE_RECORD_TTL_MS = 24 * 60 * 60_000;
+export const SAVE_RECORD_LIMIT = 500;
 
 const OWNER_KEY = 'owner';
 const CHALLENGE_KEY = 'challenge';
@@ -56,6 +58,9 @@ type Session = {
   idleExpiresAt: number;
 };
 type StoredVersion = ResumeVersion & { resume: User };
+// What became of a save id: the Resume version it committed, or, with no
+// version, that a newer save superseded it before it arrived.
+type SaveRecord = { version?: ResumeVersion; savedAt: number };
 
 export type SessionCredentials = { id: string; secret: string };
 export type CodeRequest = { challengeId: string; code: string };
@@ -70,6 +75,7 @@ export type VerifyOutcome =
 export type SaveInput = {
   resume: User;
   saveId: string;
+  previousSaveId?: string;
   baseVersionId?: string;
 };
 export type SaveOutcome =
@@ -145,6 +151,19 @@ export function createTimelineOwner(
   const sessions = () =>
     Array.from(kv.list({ prefix: SESSION_PREFIX })) as [string, Session][];
 
+  const saveRecords = () =>
+    Array.from(kv.list({ prefix: SAVE_PREFIX })) as [string, SaveRecord][];
+
+  function pruneSaveRecords(now: number) {
+    const kept = saveRecords().filter(([key, record]) =>
+      record.savedAt + SAVE_RECORD_TTL_MS <= now ? !kv.delete(key) : true,
+    );
+    const excess = kept.length - SAVE_RECORD_LIMIT;
+    if (excess <= 0) return;
+    kept.sort(([, a], [, b]) => a.savedAt - b.savedAt);
+    for (const [key] of kept.slice(0, excess)) kv.delete(key);
+  }
+
   function wipe() {
     for (const [key] of Array.from(kv.list())) kv.delete(key);
     return true;
@@ -157,6 +176,7 @@ export function createTimelineOwner(
     if (pending && pending.expiresAt <= now) kv.delete(CHALLENGE_KEY);
     for (const [key, session] of sessions())
       if (session.idleExpiresAt <= now) kv.delete(key);
+    pruneSaveRecords(now);
     return !current && !challenge() ? wipe() : false;
   }
 
@@ -177,6 +197,7 @@ export function createTimelineOwner(
       owner()?.timelineExpiresAt,
       challenge()?.expiresAt,
       ...sessions().map(([, session]) => session.idleExpiresAt),
+      ...saveRecords().map(([, record]) => record.savedAt + SAVE_RECORD_TTL_MS),
     ].filter((time) => time !== undefined);
     return times.length ? Math.min(...times) : undefined;
   }
@@ -323,7 +344,10 @@ export function createTimelineOwner(
       });
     },
 
-    async saveVersion(session, { resume, saveId, baseVersionId }) {
+    async saveVersion(
+      session,
+      { resume, saveId, previousSaveId, baseVersionId },
+    ) {
       const secretHash = await sha256Hex(session.secret);
       return settle<SaveOutcome>((now) => {
         const current = owner();
@@ -332,22 +356,40 @@ export function createTimelineOwner(
         const kept = keepAlive(current, now);
         kv.put(OWNER_KEY, kept);
         const latest = kept.latest;
+        const conflict = {
+          wiped: false,
+          value: {
+            status: 'conflict',
+            latest: latest ? versionOf(latest) : null,
+          },
+        } as const;
         const saved = kv.get(`${SAVE_PREFIX}${saveId}`) as
-          | { version: ResumeVersion }
+          | SaveRecord
           | undefined;
-        if (saved)
+        if (saved?.version)
           return {
             wiped: false,
             value: { status: 'confirmed', latest: saved.version },
           };
-        if (baseVersionId !== latest?.id)
-          return {
-            wiped: false,
-            value: {
-              status: 'conflict',
-              latest: latest ? versionOf(latest) : null,
-            },
-          };
+        // A superseded save id is a late packet: its edits are already part
+        // of the save that superseded it.
+        if (saved) return conflict;
+        const timedOut = previousSaveId
+          ? (kv.get(`${SAVE_PREFIX}${previousSaveId}`) as
+              | SaveRecord
+              | undefined)
+          : undefined;
+        if (previousSaveId && !timedOut) {
+          kv.put(`${SAVE_PREFIX}${previousSaveId}`, {
+            savedAt: now,
+          } satisfies SaveRecord);
+          pruneSaveRecords(now);
+        }
+        // The timed-out save did commit and nothing has landed since: this
+        // save continues from it, whatever base its sender still believes in.
+        const continuesTimedOut =
+          latest !== undefined && timedOut?.version?.id === latest.id;
+        if (!continuesTimedOut && baseVersionId !== latest?.id) return conflict;
         const previous = latest
           ? (kv.get(`${VERSION_PREFIX}${latest.sequence}`) as StoredVersion)
           : undefined;
@@ -371,7 +413,11 @@ export function createTimelineOwner(
           resume,
         } satisfies StoredVersion);
         kv.put(`${VERSION_META_PREFIX}${sequence}`, version);
-        kv.put(`${SAVE_PREFIX}${saveId}`, { version, savedAt: now });
+        kv.put(`${SAVE_PREFIX}${saveId}`, {
+          version,
+          savedAt: now,
+        } satisfies SaveRecord);
+        pruneSaveRecords(now);
         kv.put(OWNER_KEY, {
           ...kept,
           versionCount: kept.versionCount + 1,

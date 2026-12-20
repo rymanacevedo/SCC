@@ -17,6 +17,7 @@ import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
 import { SavedAt } from './saved-at.tsx';
+import { syncRunner } from './sync-runner.ts';
 import { syncStorage } from './sync-state.ts';
 
 export const EMAIL_INVALID =
@@ -92,6 +93,13 @@ export function createSignIn(
     return undefined;
   }
 
+  // Signs the tab in at a Resume version it now matches. The runner then has
+  // nothing to send unless the stored User has moved on since.
+  function adopt(versionId: string, resume: User) {
+    syncStorage.markSaved(versionId, resume);
+    syncRunner.trigger();
+  }
+
   async function close() {
     challenge = undefined;
     conflict = undefined;
@@ -146,7 +154,7 @@ export function createSignIn(
       await fail(LOAD_FAILED);
       return;
     }
-    syncStorage.markSaved(current.latest.id, snapshot.value.resume);
+    adopt(current.latest.id, snapshot.value.resume);
     await finish({ kind: 'switched' });
   }
 
@@ -164,7 +172,7 @@ export function createSignIn(
     );
     if (handle.signal.aborted) return;
     if (saved.ok) {
-      syncStorage.markSaved(saved.value.latest.id, current.local.resume);
+      adopt(saved.value.latest.id, current.local.resume);
       await finish({ kind: 'saved' });
       return;
     }

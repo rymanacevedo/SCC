@@ -1,22 +1,23 @@
 import { type Handle, navigate as navigateTo, on } from 'remix/component';
 import { SECTION_LABELS, submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
-import { saveVersion } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
 import type { User } from '../user.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { createSignIn, EMAIL_INVALID } from './sign-in.tsx';
-import { type SaveStatus, syncStorage } from './sync-state.ts';
+import { type SyncStatus, syncRunner } from './sync-runner.ts';
 
-const STATUS_LABELS: Record<SaveStatus, string> = {
+const STATUS_LABELS: Record<SyncStatus, string> = {
   'not-saved': 'Not saved',
+  saving: 'Saving…',
   saved: 'Saved',
   unsaved: 'Unsaved changes',
+  full: 'Unsaved changes',
 };
-const SAVE_FAILED =
-  "We couldn't save your progress yet. Your work is still on this device.";
+const TIMELINE_FULL =
+  'Your Resume timeline is full. Delete older versions from your Resume timeline to keep saving. Your changes are still on this device.';
 
 export interface SaveDockProps {
   user: User;
@@ -27,23 +28,23 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
   let drawerOpen = false;
   let pending = false;
   let emailError = '';
-  let notice = '';
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
-
-  const signIn = createSignIn(handle, async (result) => {
-    if (result.kind === 'switched') {
-      await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
-      return;
-    }
-    if (result.kind !== 'new') return;
-    const saved = await saveVersion(
-      { saveId: crypto.randomUUID(), resume: result.resume },
-      handle.signal,
+  handle.queueTask(() => {
+    handle.signal.addEventListener(
+      'abort',
+      syncRunner.subscribe(() => {
+        if (!handle.signal.aborted) void handle.update().catch(() => {});
+      }),
     );
-    if (handle.signal.aborted) return;
-    if (saved.ok) syncStorage.markSaved(saved.value.latest.id, result.resume);
-    else notice = SAVE_FAILED;
+  });
+
+  // The first save, like every later one, is the runner's: a verified email
+  // with no Resume timeline starts it, and it uploads the stored User.
+  const signIn = createSignIn(handle, async (result) => {
+    if (result.kind === 'switched')
+      await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
+    else if (result.kind === 'new') syncRunner.trigger();
   });
 
   async function submitEmail(event: Event) {
@@ -59,7 +60,6 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     }
     pending = true;
     emailError = '';
-    notice = '';
     await render();
     emailError = (await signIn.request(parsed.data, { resume })) ?? '';
     pending = false;
@@ -69,7 +69,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
 
   return () => {
     const { user } = handle.props;
-    const status = syncStorage.status(user);
+    const status = syncRunner.status(user);
     const sections = submittedSections(user);
     return (
       <div
@@ -90,6 +90,11 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
           {status === 'not-saved' ? null : (
             <TextLink href={TIMELINE_PAGE}>Resume timeline</TextLink>
           )}
+          {status === 'unsaved' || status === 'full' ? (
+            <Button variant="outline" mix={on('click', syncRunner.retry)}>
+              Retry
+            </Button>
+          ) : null}
           {status === 'not-saved' && !drawerOpen ? (
             <Button
               variant="dark"
@@ -103,10 +108,10 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
             </Button>
           ) : null}
         </div>
-        {notice ? (
-          <div className="mt-3">
-            <Alert tone="error">{notice}</Alert>
-          </div>
+        {status === 'full' ? (
+          <p data-save-full className="mt-3 text-sm text-slate-800">
+            {TIMELINE_FULL}
+          </p>
         ) : null}
         {drawerOpen && status === 'not-saved' ? (
           <div className="mt-3 border-t border-slate-200 pt-3">

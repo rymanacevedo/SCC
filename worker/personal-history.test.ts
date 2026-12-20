@@ -1012,3 +1012,208 @@ test('no Sign-in email, Verification code, session token or Resume content reach
   ])
     expect(output).not.toContain(value);
 });
+
+const SKILLED = {
+  ...RESUME,
+  skills: { expertRecommended: ['Mathematics'], other: [] },
+};
+const REWRITTEN = {
+  ...RESUME,
+  summary: { summary: 'Mathematician who annotates analytical engines.' },
+};
+
+function versionCount() {
+  const [name] = timelines.names();
+  return Object.keys(timelines.stored(name)).filter((key) =>
+    key.startsWith('version:'),
+  ).length;
+}
+
+async function latestOf(response: Response) {
+  const { latest } = (await response.json()) as {
+    latest: { id: string; description: string };
+  };
+  return latest;
+}
+
+test('a newer save after a timed-out save that did commit lands on top of it without a conflict', async () => {
+  const { cookie } = await signIn();
+  const lost = await save(cookie, { saveId: 'k1', resume: RESUME });
+  expect(lost.status).toBe(201);
+
+  const coalesced = await save(cookie, {
+    saveId: 'k2',
+    previousSaveId: 'k1',
+    resume: SKILLED,
+  });
+  expect(coalesced.status).toBe(201);
+  expect((await latestOf(coalesced)).description).toBe('Added Skills');
+  expect(versionCount()).toBe(2);
+});
+
+test('a newer save after a timed-out save that never arrived commits one version and blocks the late one', async () => {
+  const { cookie } = await signIn();
+  const base = await latestOf(
+    await save(cookie, { saveId: 'k0', resume: RESUME }),
+  );
+
+  const coalesced = await save(cookie, {
+    saveId: 'k2',
+    previousSaveId: 'k1',
+    baseVersionId: base.id,
+    resume: SKILLED,
+  });
+  expect(coalesced.status).toBe(201);
+  const latest = await latestOf(coalesced);
+  expect(latest.description).toBe('Added Skills');
+
+  const late = await save(cookie, {
+    saveId: 'k1',
+    baseVersionId: base.id,
+    resume: REWRITTEN,
+  });
+  expect(late.status).toBe(412);
+  expect(await latestOf(late)).toEqual(latest);
+  expect(versionCount()).toBe(2);
+});
+
+test('an edit undone before its timed-out save arrived adds no version, even when that save turns up late', async () => {
+  const { cookie } = await signIn();
+  const base = await latestOf(
+    await save(cookie, { saveId: 'k0', resume: RESUME }),
+  );
+
+  const undone = await save(cookie, {
+    saveId: 'k2',
+    previousSaveId: 'k1',
+    baseVersionId: base.id,
+    resume: RESUME,
+  });
+  expect(undone.status).toBe(200);
+  expect(await latestOf(undone)).toEqual(base);
+
+  const late = await save(cookie, {
+    saveId: 'k1',
+    baseVersionId: base.id,
+    resume: SKILLED,
+  });
+  expect(late.status).toBe(412);
+  expect(versionCount()).toBe(1);
+});
+
+test('a timed-out save that committed but is no longer Latest is a conflict for the newer save', async () => {
+  const { cookie } = await signIn();
+  const first = await latestOf(
+    await save(cookie, { saveId: 'k1', resume: RESUME }),
+  );
+  const other = await latestOf(
+    await save(cookie, {
+      saveId: 'other-device',
+      baseVersionId: first.id,
+      resume: REWRITTEN,
+    }),
+  );
+
+  const coalesced = await save(cookie, {
+    saveId: 'k2',
+    previousSaveId: 'k1',
+    resume: SKILLED,
+  });
+  expect(coalesced.status).toBe(412);
+  expect(await latestOf(coalesced)).toEqual(other);
+  expect(versionCount()).toBe(2);
+});
+
+test('a save id confirms its version for 24 hours and is pruned on the alarm', async () => {
+  const { cookie } = await signIn();
+  const first = await latestOf(
+    await save(cookie, { saveId: 'k1', resume: RESUME }),
+  );
+  const [name] = timelines.names();
+
+  now = START + DAY_MS - 1;
+  const fresh = await signIn();
+  const retry = await save(fresh.cookie, { saveId: 'k1', resume: RESUME });
+  expect(retry.status).toBe(200);
+  expect(await latestOf(retry)).toEqual(first);
+
+  now += 81 * MINUTE_MS;
+  await timelines.runAlarm(name);
+  expect(
+    Object.keys(timelines.stored(name)).filter((key) =>
+      key.startsWith('save:'),
+    ),
+  ).toEqual([]);
+  const returning = await signIn();
+  const expired = await save(returning.cookie, {
+    saveId: 'k1',
+    resume: RESUME,
+  });
+  expect(expired.status).toBe(412);
+  expect(versionCount()).toBe(1);
+});
+
+test('the alarm wakes to prune a save id once its 24 hours are up', async () => {
+  const { cookie } = await signIn();
+  await save(cookie, { saveId: 'k1', resume: RESUME });
+  const [name] = timelines.names();
+  now = START + 80 * MINUTE_MS;
+  await timelines.runAlarm(name);
+  expect(timelines.alarmAt(name)).toBe(START + DAY_MS);
+});
+
+test('only the 500 most recent save ids are kept', async () => {
+  const { cookie } = await signIn();
+  const first = await latestOf(
+    await save(cookie, { saveId: 'k1', resume: RESUME }),
+  );
+  for (let index = 0; index < 500; index += 1) {
+    now += 1;
+    const noop = await save(cookie, {
+      saveId: `noop-${index}`,
+      previousSaveId: `lost-${index}`,
+      baseVersionId: first.id,
+      resume: RESUME,
+    });
+    expect(noop.status).toBe(200);
+  }
+  const [name] = timelines.names();
+  expect(
+    Object.keys(timelines.stored(name)).filter((key) =>
+      key.startsWith('save:'),
+    ),
+  ).toHaveLength(500);
+  const forgotten = await save(cookie, { saveId: 'k1', resume: RESUME });
+  expect(forgotten.status).toBe(412);
+});
+
+test('at 200 Resume versions a save is refused with 409 and nothing is pruned', async () => {
+  const { cookie } = await signIn();
+  let base: string | undefined;
+  for (let index = 0; index < 200; index += 1) {
+    const response = await save(cookie, {
+      saveId: `fill-${index}`,
+      baseVersionId: base,
+      resume: { ...RESUME, summary: { summary: `Summary number ${index}` } },
+    });
+    expect(response.status).toBe(201);
+    base = (await latestOf(response)).id;
+  }
+
+  const refused = await save(cookie, {
+    saveId: 'one-more',
+    baseVersionId: base,
+    resume: SKILLED,
+  });
+  expect(refused.status).toBe(409);
+  expect(versionCount()).toBe(200);
+  const returning = await signIn();
+  expect((returning.body.latest as { id: string }).id).toBe(base!);
+
+  const confirmed = await save(cookie, {
+    saveId: 'fill-199',
+    baseVersionId: base,
+    resume: SKILLED,
+  });
+  expect(confirmed.status).toBe(200);
+});

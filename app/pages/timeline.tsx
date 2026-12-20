@@ -7,6 +7,7 @@ import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { stepPath } from '../steps.ts';
 import { SavedAt } from '../timeline/saved-at.tsx';
+import { syncRunner } from '../timeline/sync-runner.ts';
 import { syncStorage } from '../timeline/sync-state.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
@@ -105,6 +106,9 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
       return;
     }
     syncStorage.markSaved(latest.id, resume);
+    // A save still in flight for the replaced work is followed by one for
+    // this Resume, so the tab ends on what it shows.
+    syncRunner.trigger();
     await go();
   }
 

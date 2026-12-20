@@ -7,6 +7,7 @@ import {
   stubApi,
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
+import { syncRunner } from '../timeline/sync-runner.ts';
 import { SYNC_KEY } from '../timeline/sync-state.ts';
 import { STORAGE_KEY } from '../user.ts';
 import { HomePage } from './home.tsx';
@@ -28,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  syncRunner.stop();
   api.restore();
   window.sessionStorage.clear();
 });
