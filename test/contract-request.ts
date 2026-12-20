@@ -3,6 +3,10 @@ import {
   type EmailBudgetNamespace,
 } from '../worker/lib/email-budget.ts';
 import {
+  createEmailSuppression,
+  type EmailSuppressionNamespace,
+} from '../worker/lib/email-suppression.ts';
+import {
   claimEntry,
   confirmOpenEntry,
   type DedupEntry,
@@ -84,6 +88,49 @@ export function createMemoryEmailBudget(
     },
     names: () => [...stores.keys()],
     stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+  };
+}
+
+// EmailSuppression, one in-memory store per hashed address. As with the real
+// class, asking about an address stores nothing.
+export function createMemoryEmailSuppression(
+  clock: () => number = () => Date.now(),
+): EmailSuppressionNamespace & {
+  names: () => string[];
+  stored: (name: string) => Record<string, unknown>;
+  failWith: (error: Error | undefined) => void;
+} {
+  const stores = new Map<string, Map<string, unknown>>();
+  let failure: Error | undefined;
+  return {
+    getByName: (name) => {
+      const record = createEmailSuppression(
+        {
+          get: (key) => structuredClone(stores.get(name)?.get(key)),
+          put: (key, value) => {
+            const store = stores.get(name) ?? new Map<string, unknown>();
+            stores.set(name, store);
+            store.set(key, structuredClone(value));
+          },
+        },
+        clock,
+      );
+      return {
+        suppress: async (reason) => {
+          if (failure) throw failure;
+          record.suppress(reason);
+        },
+        suppressed: async () => {
+          if (failure) throw failure;
+          return record.suppressed();
+        },
+      };
+    },
+    names: () => [...stores.keys()],
+    stored: (name) => Object.fromEntries(stores.get(name) ?? []),
+    failWith: (error) => {
+      failure = error;
+    },
   };
 }
 

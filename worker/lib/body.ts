@@ -18,10 +18,15 @@ export type BoundedJson =
   | { ok: true; value: unknown }
   | { ok: false; reason: 'too_large' };
 
-export async function readBoundedJson(
+export type BoundedBody =
+  | { ok: true; text: string }
+  | { ok: false; reason: 'too_large' };
+
+// The raw request body, read no further than the Body limit.
+export async function readBoundedBody(
   request: Request,
   maxBytes: number,
-): Promise<BoundedJson> {
+): Promise<BoundedBody> {
   const declared = Number(request.headers.get('Content-Length'));
   if (declared > maxBytes) {
     await request.body?.cancel();
@@ -29,5 +34,13 @@ export async function readBoundedJson(
   }
   const { text, truncated } = await readBoundedText(request.body, maxBytes);
   if (truncated) return { ok: false, reason: 'too_large' };
-  return { ok: true, value: JSON.parse(text) };
+  return { ok: true, text };
+}
+
+export async function readBoundedJson(
+  request: Request,
+  maxBytes: number,
+): Promise<BoundedJson> {
+  const body = await readBoundedBody(request, maxBytes);
+  return body.ok ? { ok: true, value: JSON.parse(body.text) } : body;
 }

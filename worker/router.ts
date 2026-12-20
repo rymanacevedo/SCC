@@ -12,6 +12,7 @@ import {
 import { FLAGS_PATH } from '../shared/flags.ts';
 import {
   AUTH_PATHS,
+  RESEND_WEBHOOK_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSION_PATTERN,
   TIMELINE_VERSIONS_PATH,
@@ -55,6 +56,7 @@ import {
   sameOriginGuard,
 } from './middleware/guards.ts';
 import { createPersonalHistory } from './personal-history.ts';
+import { createResendWebhook } from './resend-webhook.ts';
 import {
   createExperience,
   createSkills,
@@ -313,5 +315,22 @@ export function createApiRouter(
       ),
     timelineReadErrors,
   );
+  // Resend calls this from its own servers: no Same-origin guard and no
+  // geo-restriction. The Svix signature is what admits a delivery.
+  const resendWebhook = createResendWebhook(env);
+  router.route('ANY', RESEND_WEBHOOK_PATH, {
+    middleware: [
+      ({ request }, next) =>
+        request.method === 'POST'
+          ? next()
+          : apiError(405, 'Method not allowed', undefined, { Allow: 'POST' }),
+      createRouteErrorMiddleware(RESEND_WEBHOOK_PATH, undefined, {
+        unknownErrorStatus: 500,
+        logReportMetadata: false,
+        errorMessage: 'Failed to record webhook event',
+      }),
+    ],
+    handler: ({ request }) => resendWebhook(request),
+  });
   return router;
 }

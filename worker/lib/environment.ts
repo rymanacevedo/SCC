@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SVIX_SECRET_PATTERN } from './svix.ts';
 
 export const geoEnvironmentSchema = z.object({
   ALLOWED_COUNTRIES: z.string().min(1),
@@ -39,9 +40,16 @@ export const timelineEnvironmentSchema = z.object({
     .optional(),
 });
 
+// What the Resend webhook needs: it sends nothing, so it has no API key.
+export const webhookEnvironmentSchema = z.object({
+  EMAIL_HASH_PEPPER: timelineEnvironmentSchema.shape.EMAIL_HASH_PEPPER,
+  RESEND_WEBHOOK_SECRET: z.string().regex(SVIX_SECRET_PATTERN),
+});
+
 export const environmentSchema = geoEnvironmentSchema
   .extend(turnstileEnvironmentSchema.shape)
   .extend(timelineEnvironmentSchema.partial().shape)
+  .extend(webhookEnvironmentSchema.partial().shape)
   .extend(githubEnvironmentSchema.shape)
   .extend(openAiEnvironmentSchema.shape);
 
@@ -60,7 +68,18 @@ export type TimelineEnvSchema = {
   emailDailyLimit: number;
 };
 
-export type EnvScope = 'geo' | 'github' | 'openai' | 'timeline' | 'all';
+export type WebhookEnvSchema = {
+  emailHashPepper: string;
+  webhookSecret: string;
+};
+
+export type EnvScope =
+  | 'geo'
+  | 'github'
+  | 'openai'
+  | 'timeline'
+  | 'webhook'
+  | 'all';
 
 export class EnvironmentValidationError extends Error {
   scope: EnvScope;
@@ -142,6 +161,20 @@ export function validateTimelineEnvironment(
     emailDailyLimit: Number(
       parsed.EMAIL_DAILY_LIMIT ?? DEFAULT_EMAIL_DAILY_LIMIT,
     ),
+  };
+}
+
+export function validateWebhookEnvironment(
+  envFromContext: object,
+): WebhookEnvSchema {
+  const parsed = parseEnvironment(
+    webhookEnvironmentSchema,
+    envFromContext,
+    'webhook',
+  );
+  return {
+    emailHashPepper: parsed.EMAIL_HASH_PEPPER,
+    webhookSecret: parsed.RESEND_WEBHOOK_SECRET,
   };
 }
 

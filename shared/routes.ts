@@ -23,6 +23,7 @@ export const AUTH_PATHS = {
   verifyCode: '/api/auth/verify-code',
   cancelCode: '/api/auth/cancel-code',
 } as const;
+export const RESEND_WEBHOOK_PATH = '/api/webhooks/resend';
 export const TIMELINE_PATH = '/api/timeline';
 export const TIMELINE_VERSIONS_PATH = '/api/timeline/versions';
 export const TIMELINE_VERSION_PATTERN = `${TIMELINE_VERSIONS_PATH}/:versionId`;
@@ -43,6 +44,7 @@ export const API_ROUTE_PATTERNS = [
   TIMELINE_PATH,
   TIMELINE_VERSIONS_PATH,
   TIMELINE_VERSION_PATTERN,
+  RESEND_WEBHOOK_PATH,
 ] as const;
 
 export const UNKNOWN_ROUTE = '/[unknown-route]';
