@@ -64,6 +64,18 @@ export const cancelCodeRequestSchema = z.object({
   challengeId: timelineIdSchema,
 });
 
+// Seconds before another Verification code can be sent to one Sign-in email.
+export const RESEND_COOLDOWN_SECONDS = 60;
+
+// Why the Worker refused a Verification code request, as the `code` of its
+// error body. The app picks its copy from these; the `error` text is not shown.
+export const AUTH_REFUSALS = {
+  cooldown: 'cooldown',
+  addressLimit: 'address-limit',
+  busy: 'busy',
+  checkUnavailable: 'check-unavailable',
+} as const;
+
 export const AUTH_REQUEST_STRING_LENGTH =
   SIGN_IN_EMAIL_MAX_LENGTH +
   TIMELINE_ID_MAX_LENGTH +

@@ -5,6 +5,7 @@ import {
   jsonReply,
   modal,
   stubApi,
+  stubTurnstile,
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { syncRunner } from '../timeline/sync-runner.ts';
@@ -295,4 +296,49 @@ test('a tab that is already signed in is offered its Resume timeline instead of 
     (candidate) => candidate.getAttribute('href') === '/timeline',
   );
   expect(link?.textContent).toBe('Open Resume timeline');
+});
+
+const challengeReply = () =>
+  Response.json(
+    { error: 'Verification required.' },
+    { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+  );
+
+test('Continue my resume renders its Turnstile widget inline in the card only once a code is asked for', async () => {
+  const turnstile = stubTurnstile();
+  cleanups.unshift(turnstile.restore);
+  const home = mount();
+  const slot = home.view.$('form[data-continue-email] [data-email-check]');
+  expect(slot?.childElementCount).toBe(0);
+  expect(
+    document.querySelector('script[src*="challenges.cloudflare.com"]'),
+  ).toBeNull();
+  expect(turnstile.renders).toEqual([]);
+
+  api.replies['/api/auth/request-code'] = [
+    challengeReply,
+    jsonReply({ challengeId: 'challenge-1' }),
+  ];
+  await home.sendEmail('ada@example.com');
+  expect(turnstile.renders).toEqual([
+    { parent: slot, sitekey: 'public', action: 'email-code' },
+  ]);
+  expect(api.paths()).toEqual([
+    '/api/auth/request-code',
+    '/api/auth/request-code',
+  ]);
+  expect(home.dialog.open).toBe(true);
+});
+
+test('a Turnstile check that fails on the card says so and sends nothing more', async () => {
+  const turnstile = stubTurnstile('error');
+  cleanups.unshift(turnstile.restore);
+  const home = mount();
+  api.replies['/api/auth/request-code'] = [challengeReply];
+  await home.sendEmail('ada@example.com');
+  expect(home.alerts()).toEqual([
+    "Verification check couldn't load. Please try again.",
+  ]);
+  expect(api.paths()).toEqual(['/api/auth/request-code']);
+  expect(home.dialog.open).toBe(false);
 });

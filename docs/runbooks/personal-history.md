@@ -14,6 +14,19 @@ For local work put both in `.dev.vars`.
 - `EMAIL_FROM`: the sender. Defaults to `SCC Resume Builder <login@auth.avocadotechgroup.com>`.
 - `TIMELINE_RETENTION_DAYS`: whole days of inactivity before a Resume timeline is deleted. Defaults to `180`. Lowering it never shortens a period an owner already has.
 
+- `EMAIL_DAILY_LIMIT`: Verification code emails sent per UTC day across every Sign-in email. Defaults to `100`. Raise it one warm-up wave at a time.
+
+## Turnstile
+
+Every Verification code request needs a Turnstile token, so Save my progress and Continue my resume fail closed (`Verification check couldn't load. Please try again.`) until both keys are set.
+
+- Use a **Managed** widget that lists the app hostname. The Suggestion widget's `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are reused; the Worker tells the two uses apart by action (`email-code`).
+- For local work the widget must also allow `localhost`.
+
+## Limits
+
+Verification code limits are counted in the `REQUEST_BUDGET` pool `email-code` (Worker ADR-0006) and need no setup. In Workers Logs, group `budget_rejected` by `route` and `scope` (`cooldown`, `address`, `network`, `global`) to see which limit is firing; `turnstile_unavailable` marks a failed check.
+
 ## Resend domain
 
 - Verify `auth.avocadotechgroup.com` (DKIM, SPF, DMARC) and keep it for Verification codes only.

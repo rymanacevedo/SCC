@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { Handle } from 'remix/component';
 import { render } from 'remix/component/test';
+import { manualClock, stubTurnstile } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { SaveDock } from './save-dock.tsx';
@@ -19,6 +20,8 @@ type Call = { path: string; body: Record<string, unknown> | undefined };
 type Reply = () => Response | Promise<Response>;
 
 let calls: Call[] = [];
+let sentHeaders: Headers[] = [];
+let clock = manualClock();
 let replies: Record<string, Reply[]> = {};
 const original = globalThis.fetch;
 const cleanups: (() => void)[] = [];
@@ -30,10 +33,13 @@ const json =
 
 beforeEach(() => {
   calls = [];
+  sentHeaders = [];
+  clock = manualClock();
   replies = {};
   window.sessionStorage.clear();
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
+    sentHeaders = [...sentHeaders, new Headers(init?.headers)];
     calls.push({
       path,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
@@ -75,6 +81,7 @@ function mount(initial: User = summaryUser) {
     return () => (
       <SaveDock
         user={current}
+        clock={clock}
         navigate={async (path) => {
           navigations = [...navigations, path];
         }}
@@ -119,6 +126,11 @@ function mount(initial: User = summaryUser) {
     },
     button,
     click,
+    tick: (ms: number) =>
+      view.act(async () => {
+        clock.advance(ms);
+        await settle();
+      }),
     status: () => view.$('[data-save-status]')?.textContent,
     text: () => view.container.textContent ?? '',
     alerts: () =>
@@ -358,6 +370,7 @@ test('a code that is no longer valid can only be replaced, and the new code veri
 
   replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-2' })];
   replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.tick(60_000);
   await dock.click('Send a new code');
   expect(calls.at(-1)).toEqual({
     path: '/api/auth/request-code',
@@ -701,4 +714,224 @@ test('Sign out and discard unsaved changes signs out without saving them', async
   expect(calls).toEqual([{ path: '/api/auth/sign-out', body: {} }]);
   expect(storedKeys()).toEqual([]);
   expect(dock.navigations).toEqual(['/']);
+});
+
+const CHECK_FAILED = "Verification check couldn't load. Please try again.";
+const BUSY = 'Verification is temporarily busy. Please try again later.';
+const ADDRESS_LIMITED = 'Too many codes sent to this email. Try again later.';
+const challengeReply: Reply = () =>
+  Response.json(
+    { error: 'Verification required.' },
+    { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+  );
+const refusal =
+  (status: number, code: string, retryAfter?: string): Reply =>
+  () =>
+    Response.json(
+      { error: 'private worker detail', code },
+      { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} },
+    );
+const turnstileScripts = () =>
+  document.querySelectorAll('script[src*="challenges.cloudflare.com"]').length;
+
+function withTurnstile(outcome?: 'proof' | 'error') {
+  const turnstile = stubTurnstile(outcome);
+  cleanups.unshift(turnstile.restore);
+  return turnstile;
+}
+
+test('the Turnstile widget renders inline in the drawer only once a code is asked for', async () => {
+  const turnstile = withTurnstile();
+  const dock = mount();
+  await dock.click('Save my progress');
+  expect(turnstile.renders).toEqual([]);
+  expect(turnstileScripts()).toBe(0);
+  const slot = dock.view.$('form[data-save-email] [data-email-check]');
+  expect(slot?.childElementCount).toBe(0);
+
+  replies['/api/auth/request-code'] = [
+    challengeReply,
+    json({ challengeId: 'challenge-1' }),
+  ];
+  await dock.sendEmail();
+  expect(turnstile.renders).toEqual([
+    { parent: slot, sitekey: 'public', action: 'email-code' },
+  ]);
+  expect(sentHeaders.map((headers) => headers.get('X-SCC-Turnstile'))).toEqual([
+    null,
+    'proof-1',
+  ]);
+  expect(calls.map(({ body }) => body)).toEqual([
+    { email: 'ada@example.com' },
+    { email: 'ada@example.com' },
+  ]);
+  expect(turnstile.live()).toBe(0);
+  expect(dock.dialog.open).toBe(true);
+});
+
+test('a Turnstile check that fails keeps the drawer, the local Resume and safe copy', async () => {
+  const turnstile = withTurnstile('error');
+  const dock = mount();
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  replies['/api/auth/request-code'] = [challengeReply];
+  await dock.click('Save my progress');
+  await dock.sendEmail();
+  expect(dock.alerts()).toEqual([CHECK_FAILED]);
+  expect(calls).toHaveLength(1);
+  expect(turnstile.live()).toBe(0);
+  expect(dock.dialog.open).toBe(false);
+  expect(dock.status()).toBe('Not saved');
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(dock.view.$('form[data-save-email]')).not.toBeNull();
+
+  // The next try asks for a new check rather than reusing anything.
+  replies['/api/auth/request-code'] = [challengeReply];
+  await dock.sendEmail();
+  expect(turnstile.renders).toHaveLength(2);
+});
+
+test.each([
+  ['the Worker cannot reach Turnstile', refusal(503, 'check-unavailable')],
+  ['the Worker refuses the token', challengeReply],
+])('when %s the drawer says the check could not load', async (_name, reply) => {
+  withTurnstile();
+  const dock = mount();
+  replies['/api/auth/request-code'] = [challengeReply, reply];
+  await dock.click('Save my progress');
+  await dock.sendEmail();
+  expect(dock.alerts()).toEqual([CHECK_FAILED]);
+  expect(dock.text()).not.toContain('private worker detail');
+  expect(calls).toHaveLength(2);
+  expect(dock.dialog.open).toBe(false);
+});
+
+test('Send a new code counts down the 60-second cooldown before it can be used', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  expect(dock.button('Send a new code')).toBeUndefined();
+  expect(dock.button('Resend in 60s')?.disabled).toBe(true);
+  await dock.tick(18_000);
+  expect(dock.button('Resend in 42s')?.disabled).toBe(true);
+  await dock.click('Resend in 42s');
+  expect(calls).toHaveLength(1);
+  await dock.tick(41_000);
+  expect(dock.button('Resend in 1s')?.disabled).toBe(true);
+  await dock.tick(1000);
+  expect(dock.button('Send a new code')?.disabled).toBe(false);
+  expect(clock.running()).toBe(0);
+
+  replies['/api/auth/request-code'] = [json({ challengeId: 'challenge-2' })];
+  await dock.click('Send a new code');
+  expect(dock.button('Resend in 60s')?.disabled).toBe(true);
+});
+
+test('a resend the Worker is still cooling down shows its Retry-After as the countdown', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  await dock.tick(60_000);
+  replies['/api/auth/request-code'] = [refusal(429, 'cooldown', '42')];
+  await dock.click('Send a new code');
+  expect(dock.alerts()).toEqual([]);
+  expect(dock.button('Resend in 42s')?.disabled).toBe(true);
+  await dock.tick(2000);
+  expect(dock.button('Resend in 40s')?.disabled).toBe(true);
+  expect(dock.dialog.open).toBe(true);
+});
+
+test('the countdown stops with the popup', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  expect(clock.running()).toBe(1);
+  replies['/api/auth/cancel-code'] = [json({ ok: true })];
+  await dock.click('Cancel');
+  expect(clock.running()).toBe(0);
+});
+
+test('a resend renders its Turnstile widget inside the popup', async () => {
+  const turnstile = withTurnstile();
+  const dock = mount();
+  await openPopup(dock);
+  await dock.tick(60_000);
+  replies['/api/auth/request-code'] = [
+    challengeReply,
+    json({ challengeId: 'challenge-2' }),
+  ];
+  await dock.click('Send a new code');
+  expect(turnstile.renders).toEqual([
+    {
+      parent: dock.dialog.querySelector('[data-email-check]'),
+      sitekey: 'public',
+      action: 'email-code',
+    },
+  ]);
+  expect(sentHeaders.at(-1)?.get('X-SCC-Turnstile')).toBe('proof-1');
+  expect(dock.alerts()).toEqual([]);
+});
+
+test('a resend whose Turnstile check fails says so and keeps the popup and its code', async () => {
+  withTurnstile('error');
+  const dock = mount();
+  await openPopup(dock);
+  await dock.tick(60_000);
+  replies['/api/auth/request-code'] = [challengeReply];
+  await dock.click('Send a new code');
+  expect(dock.alerts()).toEqual([CHECK_FAILED]);
+  expect(dock.dialog.open).toBe(true);
+
+  replies['/api/auth/verify-code'] = [json({ latest: null })];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode('123456');
+  expect(calls.at(-2)?.body).toMatchObject({ challengeId: 'challenge-1' });
+});
+
+test.each([
+  [refusal(429, 'address-limit', '3300'), ADDRESS_LIMITED],
+  [refusal(429, 'busy', '45'), BUSY],
+  [
+    refusal(429, 'cooldown', '42'),
+    'Please wait 42 seconds before sending a new code.',
+  ],
+])(
+  'a rate-limited code request shows safe copy in the drawer',
+  async (reply, message) => {
+    const dock = mount();
+    replies['/api/auth/request-code'] = [reply];
+    await dock.click('Save my progress');
+    await dock.sendEmail();
+    expect(dock.alerts()).toEqual([message]);
+    expect(dock.text()).not.toContain('private worker detail');
+    expect(dock.dialog.open).toBe(false);
+    expect(dock.status()).toBe('Not saved');
+  },
+);
+
+test.each([
+  [refusal(429, 'address-limit', '3300'), ADDRESS_LIMITED],
+  [refusal(429, 'busy', '45'), BUSY],
+])(
+  'a rate-limited resend shows safe copy in the popup',
+  async (reply, message) => {
+    const dock = mount();
+    await openPopup(dock);
+    await dock.tick(60_000);
+    replies['/api/auth/request-code'] = [reply];
+    await dock.click('Send a new code');
+    expect(dock.alerts()).toEqual([message]);
+    expect(dock.button('Send a new code')?.disabled).toBe(false);
+  },
+);
+
+test('too many code submissions from one network read as busy, and the code can be tried later', async () => {
+  const dock = mount();
+  await openPopup(dock);
+  replies['/api/auth/verify-code'] = [
+    refusal(429, 'busy', '600'),
+    json({ latest: null }),
+  ];
+  replies['/api/timeline/versions'] = [json({ latest: VERSION }, 201)];
+  await dock.enterCode('123456');
+  expect(dock.alerts()).toEqual([BUSY]);
+  expect(dock.dialog.open).toBe(true);
+  await dock.enterCode('123456');
+  expect(dock.status()).toBe('Saved');
 });

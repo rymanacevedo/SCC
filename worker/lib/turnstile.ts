@@ -14,7 +14,11 @@ export function challenge(env: object) {
   });
 }
 
-export async function verifyVisitor(env: Partial<EnvSchema>, request: Request) {
+export async function verifyVisitor(
+  env: Partial<EnvSchema>,
+  request: Request,
+  action: string = CHALLENGE_ACTION,
+) {
   // The offline Flow test uses a loopback model stub and cannot spend provider credit.
   if (
     env.OPENAI_BASE_URL === 'http://127.0.0.1:8788/v1' &&
@@ -47,7 +51,7 @@ export async function verifyVisitor(env: Partial<EnvSchema>, request: Request) {
       return (
         result.success === true &&
         result.hostname === new URL(request.url).hostname &&
-        result.action === CHALLENGE_ACTION
+        result.action === action
       );
     },
   );

@@ -9,7 +9,7 @@ import { reloadPage } from './adopt.ts';
 import { cleanTabRefresh, UPDATED_NOTICE } from './clean-tab-refresh.ts';
 import { TIMELINE_PAGE } from './paths.ts';
 import { SaveConflict } from './save-conflict.tsx';
-import { createSignIn, EMAIL_INVALID } from './sign-in.tsx';
+import { createSignIn, EMAIL_INVALID, type SignInClock } from './sign-in.tsx';
 import { SignOut } from './sign-out.tsx';
 import { type SyncStatus, syncRunner } from './sync-runner.ts';
 
@@ -27,6 +27,7 @@ const TIMELINE_FULL =
 export interface SaveDockProps {
   user: User;
   navigate?: (path: string) => Promise<void>;
+  clock?: SignInClock;
   // Shows the current page again after the stored User was replaced.
   reload?: () => Promise<void>;
 }
@@ -57,11 +58,15 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
 
   // The first save, like every later one, is the runner's: a verified email
   // with no Resume timeline starts it, and it uploads the stored User.
-  const signIn = createSignIn(handle, async (result) => {
-    if (result.kind === 'switched')
-      await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
-    else if (result.kind === 'new') syncRunner.trigger();
-  });
+  const signIn = createSignIn(
+    handle,
+    async (result) => {
+      if (result.kind === 'switched')
+        await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
+      else if (result.kind === 'new') syncRunner.trigger();
+    },
+    () => handle.props.clock,
+  );
 
   async function submitEmail(event: Event) {
     event.preventDefault();
@@ -176,6 +181,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
                     .join(', ')}
                 </p>
                 {emailError ? <Alert tone="error">{emailError}</Alert> : null}
+                {signIn.check()}
                 <p data-save-disclosure className="text-xs text-slate-600">
                   Nothing uploads until you enter your code. After that, changes
                   save to a Resume timeline under this email. It is deleted

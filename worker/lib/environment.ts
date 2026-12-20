@@ -23,6 +23,7 @@ export const turnstileEnvironmentSchema = z.object({
 export const DEFAULT_EMAIL_FROM =
   'SCC Resume Builder <login@auth.avocadotechgroup.com>';
 export const DEFAULT_TIMELINE_RETENTION_DAYS = 180;
+export const DEFAULT_EMAIL_DAILY_LIMIT = 100;
 
 export const timelineEnvironmentSchema = z.object({
   EMAIL_HASH_PEPPER: z.string().min(32),
@@ -31,6 +32,10 @@ export const timelineEnvironmentSchema = z.object({
   TIMELINE_RETENTION_DAYS: z
     .string()
     .regex(/^[1-9]\d{0,4}$/)
+    .optional(),
+  EMAIL_DAILY_LIMIT: z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/)
     .optional(),
 });
 
@@ -52,6 +57,7 @@ export type TimelineEnvSchema = {
   resendApiKey: string;
   emailFrom: string;
   retentionMs: number;
+  emailDailyLimit: number;
 };
 
 export type EnvScope = 'geo' | 'github' | 'openai' | 'timeline' | 'all';
@@ -133,6 +139,9 @@ export function validateTimelineEnvironment(
       Number(
         parsed.TIMELINE_RETENTION_DAYS ?? DEFAULT_TIMELINE_RETENTION_DAYS,
       ) * 86_400_000,
+    emailDailyLimit: Number(
+      parsed.EMAIL_DAILY_LIMIT ?? DEFAULT_EMAIL_DAILY_LIMIT,
+    ),
   };
 }
 

@@ -37,7 +37,7 @@ describe('environment validation', () => {
     });
   });
 
-  test('the timeline scope defaults the sender and a 180-day retention', () => {
+  test('the timeline scope defaults the sender, a 180-day retention and 100 emails a day', () => {
     expect(
       validateTimelineEnvironment({
         EMAIL_HASH_PEPPER: PEPPER,
@@ -48,6 +48,7 @@ describe('environment validation', () => {
       resendApiKey: 're_test',
       emailFrom: 'SCC Resume Builder <login@auth.avocadotechgroup.com>',
       retentionMs: 15_552_000_000,
+      emailDailyLimit: 100,
     });
   });
 
@@ -58,10 +59,12 @@ describe('environment validation', () => {
         RESEND_API_KEY: 're_test',
         EMAIL_FROM: 'SCC <codes@example.com>',
         TIMELINE_RETENTION_DAYS: '30',
+        EMAIL_DAILY_LIMIT: '250',
       }),
     ).toMatchObject({
       emailFrom: 'SCC <codes@example.com>',
       retentionMs: 2_592_000_000,
+      emailDailyLimit: 250,
     });
   });
 
@@ -86,6 +89,14 @@ describe('environment validation', () => {
         EMAIL_HASH_PEPPER: PEPPER,
         RESEND_API_KEY: 're_test',
         TIMELINE_RETENTION_DAYS: '1.5',
+      },
+    ],
+    [
+      'a zero daily email limit',
+      {
+        EMAIL_HASH_PEPPER: PEPPER,
+        RESEND_API_KEY: 're_test',
+        EMAIL_DAILY_LIMIT: '0',
       },
     ],
   ])('the timeline scope rejects %s', (_case, values) => {

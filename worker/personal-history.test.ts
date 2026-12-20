@@ -13,10 +13,12 @@ import {
   TIMELINE_VERSIONS_PATH,
   timelineVersionPath,
 } from '../shared/routes.ts';
+import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import {
-  contractRequest,
+  contractRequest as bareRequest,
   createMemoryResumeTimeline,
+  unlimitedBudget,
 } from '../test/contract-request.ts';
 import { worstCaseResume } from '../test/worst-case-resume.ts';
 import { saveRequestBodyLimit } from './lib/body.ts';
@@ -41,6 +43,14 @@ const RESUME = {
   summary: { summary: 'Analyst who documents every engine she studies.' },
 };
 
+// Turnstile and RequestBudget have their own Contract tests (email-abuse):
+// here every request carries a token that verifies and no limit applies.
+const contractRequest: typeof bareRequest = (path, body, init) =>
+  bareRequest(path, body, {
+    ...init,
+    headers: { [CHALLENGE_HEADER]: 'proof', ...init?.headers },
+  });
+
 type Sent = { headers: Headers; body: Record<string, unknown> };
 
 let now = START;
@@ -63,6 +73,9 @@ function environment(overrides: Record<string, unknown> = {}) {
     ALLOWED_COUNTRIES: 'US',
     EMAIL_HASH_PEPPER: PEPPER,
     RESEND_API_KEY: 're_contract_key',
+    TURNSTILE_SITE_KEY: 'public',
+    TURNSTILE_SECRET_KEY: 'private',
+    REQUEST_BUDGET: unlimitedBudget,
     RESUME_TIMELINE: timelines,
     ...overrides,
   };
@@ -79,6 +92,12 @@ beforeEach(() => {
   sent = [];
   resendReplies = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).startsWith('https://challenges.cloudflare.com/'))
+      return Response.json({
+        success: true,
+        hostname: 'scc.example',
+        action: 'email-code',
+      });
     expect(String(input)).toBe('https://api.resend.com/emails');
     expect(init?.method).toBe('POST');
     sent.push({
