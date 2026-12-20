@@ -253,6 +253,23 @@ test('a tab whose saved copy is behind Latest is brought up to date without aski
   expect(page.navigations).toEqual(['/resume']);
 });
 
+test('a tab whose saved copy is behind Latest asks before its unfinished Drafts are discarded', async () => {
+  serve();
+  storeLocal(FIRST_RESUME, { experience: { jobTitle: 'Unfinished' } });
+  syncStorage.markSaved('version-1', FIRST_RESUME);
+  const stored = window.sessionStorage.getItem(STORAGE_KEY);
+  const page = await mount();
+
+  await page.click('Continue editing latest');
+  expect(page.button('Replace and continue')).toBeDefined();
+  expect(window.sessionStorage.getItem(STORAGE_KEY)).toBe(stored);
+  expect(page.navigations).toEqual([]);
+
+  await page.click('Replace and continue');
+  expect(local().user).toEqual(LATEST_RESUME);
+  expect(page.navigations).toEqual(['/resume']);
+});
+
 test('without a session the Resume timeline shows nothing and points home to sign in', async () => {
   api.replies['/api/timeline'] = [jsonReply({ error: 'private' }, 401)];
   const page = await mount();

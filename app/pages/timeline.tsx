@@ -93,17 +93,16 @@ export function TimelinePage(handle: Handle<TimelinePageProps>) {
     if (pending || !latest) return;
     const stored = userStorage.read();
     const user = stored.ok ? stored.value.user : {};
+    const hasDrafts = stored.ok && Object.keys(stored.value.drafts).length > 0;
     const hasWork =
-      stored.ok &&
-      (submittedSections(user).length > 0 ||
-        Object.keys(stored.value.drafts).length > 0);
+      stored.ok && (submittedSections(user).length > 0 || hasDrafts);
     const saved = syncStorage.status(user) === 'saved';
     const go = () => (handle.props.navigate ?? navigateTo)(stepPath('resume'));
     if (hasWork && saved && syncStorage.baseVersionId() === latest.id) {
       await go();
       return;
     }
-    if (hasWork && !saved && !confirmed) {
+    if (hasWork && (!saved || hasDrafts) && !confirmed) {
       confirming = true;
       await render();
       return;
