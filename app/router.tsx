@@ -83,7 +83,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     read: () => storage.read(),
     prepare: () => storage.clearDrafts(),
     write: (value) => storage.write('info', value),
-    next: '/experience',
   });
   const skills = createBuilderController({
     route: builderPageIds.skills,
@@ -91,7 +90,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     page: SkillsPage,
     read: () => storage.read(),
     write: (value) => storage.write('skills', value),
-    next: '/summary',
   });
   const finishUp = createFinishUpController(storage);
   const resume = createResumeController(storage);
@@ -104,7 +102,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     page: SummaryPage,
     read: () => storage.read(),
     write: (value) => storage.write('summary', value),
-    next: '/finish-up',
   });
   for (const item of experienceControllers(storage))
     router.map(item.routes, item.controller);

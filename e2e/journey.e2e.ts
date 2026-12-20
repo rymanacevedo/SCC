@@ -5,10 +5,12 @@ import { info } from '../test/builder-fixtures.ts';
 import {
   levelButton,
   openBrowser,
+  previous,
   stored,
   submit,
   type,
   waitPath,
+  waitStored,
 } from './support.ts';
 
 test('User walks every Step, persists answers and creates both Exports', async () => {
@@ -49,8 +51,22 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await type(page, 'graduationDate', '2024');
     await submit(page, '/education-summary');
     expect((await stored(page)).user.education[0].graduationDate).toBe('2024');
-    await page.goto(`${process.env.SCC_E2E_ORIGIN}/experience-summary`);
-    await waitPath(page, '/experience-summary');
+    await page.click('a[href="/education-level"]');
+    await waitPath(page, '/education-level');
+    await previous(page, '/education-summary');
+    await previous(page, '/experience-summary');
+    await previous(page, '/info');
+    await submit(page, '/experience-summary');
+    await page.click('a[href="/experience"]');
+    await waitPath(page, '/experience');
+    await type(page, 'jobTitle', 'Abandoned');
+    await waitStored(
+      page,
+      (envelope) => envelope.drafts.experience?.jobTitle === 'Abandoned',
+    );
+    await previous(page, '/experience-summary');
+    expect((await stored(page)).drafts).toEqual({});
+    expect((await stored(page)).user.experience).toHaveLength(1);
     await page.click('a[href="/experience"]');
     await waitPath(page, '/experience');
     for (const [name, value] of Object.entries({

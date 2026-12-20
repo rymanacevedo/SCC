@@ -20,6 +20,7 @@ afterEach(() => {
 test('Info and Summary string render typed values, Field errors and Form errors', async () => {
   const html = await renderToString(
     <InfoPage
+      user={{}}
       url={url}
       values={info}
       errors={{ firstName: ['Field error'], _form: ['Form error'] }}
@@ -42,6 +43,7 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   );
   const summaryHtml = await renderToString(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{ summary }}
       errors={{
@@ -73,6 +75,7 @@ test('Suggestions reserve space during loading, pick only on click, and retain t
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{ summary: 'Saved' }}
       prompt="job"
@@ -114,6 +117,7 @@ async function renderRegeneration() {
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{ summary: 'Saved' }}
       prompt="job"
@@ -216,6 +220,7 @@ async function renderFailedSummary(fail: () => Promise<Response>) {
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       prompt="job"
@@ -283,7 +288,7 @@ for (const [failure, fail, message] of [
 test('pending submit disables the button without removing the form or typed answers', async () => {
   const view = render(
     <Shell>
-      <InfoPage url={url} values={info} />
+      <InfoPage user={{}} url={url} values={info} />
     </Shell>,
   );
   cleanups.push(view.cleanup);
@@ -302,6 +307,7 @@ test('pending submit disables the button without removing the form or typed answ
 test('invalid render focuses first Field error', async () => {
   const view = render(
     <InfoPage
+      user={{}}
       url={url}
       values={info}
       errors={{ firstName: ['Required'], email: ['Invalid'] }}
@@ -315,11 +321,12 @@ test('invalid render focuses first Field error', async () => {
 });
 
 test('a reused Builder page focuses new Field errors after submission', async () => {
-  const view = render(<InfoPage url={url} values={info} />);
+  const view = render(<InfoPage user={{}} url={url} values={info} />);
   cleanups.push(view.cleanup);
   await view.act(() => {
     view.root.render(
       <InfoPage
+        user={{}}
         url={url}
         values={info}
         errors={{ email: ['Invalid email'] }}
@@ -343,6 +350,7 @@ test('navigation aborts pending Suggestions and ignores a late response', async 
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       prompt="job"
@@ -357,7 +365,11 @@ test('navigation aborts pending Suggestions and ignores a late response', async 
 });
 test('builder navigation uses secondary Previous and primary submit, one column without Suggestions', async () => {
   const view = render(
-    <InfoPage url={new URL('https://scc.example/info')} values={info} />,
+    <InfoPage
+      user={{}}
+      url={new URL('https://scc.example/info')}
+      values={info}
+    />,
   );
   cleanups.push(view.cleanup);
   const previous = view.$('nav a') as HTMLAnchorElement;
@@ -369,7 +381,11 @@ test('builder navigation uses secondary Previous and primary submit, one column 
     'grid-cols-2',
   );
   const withSuggestions = await renderToString(
-    <SummaryPage url={new URL('https://scc.example/summary')} values={{}} />,
+    <SummaryPage
+      user={{}}
+      url={new URL('https://scc.example/summary')}
+      values={{}}
+    />,
   );
   expect(withSuggestions).toContain('md:grid-cols-2');
 });
@@ -382,6 +398,7 @@ function suggestionsAside(html: string) {
 test('BuilderLayout keeps the form first in DOM order and moves Suggestions left only with suggestionsOnLeft', async () => {
   const right = await renderToString(
     <BuilderLayout
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       step="summary"
@@ -398,6 +415,7 @@ test('BuilderLayout keeps the form first in DOM order and moves Suggestions left
 
   const left = await renderToString(
     <BuilderLayout
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       step="skills"
@@ -418,12 +436,17 @@ test('Experience entry and Skills place Suggestions on the left while keeping th
   const pages = await Promise.all([
     renderToString(
       <ExperienceEntryPage
+        user={{}}
         url={new URL('https://scc.example/experience-entry?jobId=job-1')}
         values={{ jobId: 'job-1' }}
       />,
     ),
     renderToString(
-      <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+      <SkillsPage
+        user={{}}
+        url={new URL('https://scc.example/skills')}
+        values={{}}
+      />,
     ),
   ]);
   for (const html of pages) {
@@ -433,7 +456,11 @@ test('Experience entry and Skills place Suggestions on the left while keeping th
     expect(aside?.className).toContain('md:order-first');
   }
   const summaryHtml = await renderToString(
-    <SummaryPage url={new URL('https://scc.example/summary')} values={{}} />,
+    <SummaryPage
+      user={{}}
+      url={new URL('https://scc.example/summary')}
+      values={{}}
+    />,
   );
   const summaryAside = suggestionsAside(summaryHtml);
   expect(summaryAside).not.toBeNull();

@@ -6,6 +6,7 @@ import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
 import { Field, type FieldProps as UiFieldProps } from '../ui/field.tsx';
 import { PageHeading } from '../ui/heading.tsx';
+import type { User } from '../user.ts';
 import { type FormValues, formPending } from './form.ts';
 export interface BuilderPageProps {
   url: URL;
@@ -13,6 +14,7 @@ export interface BuilderPageProps {
   errors?: FieldErrors;
   prompt?: string;
   saveDraft?: (values: FormValues) => string | undefined;
+  user: User;
 }
 interface LayoutProps extends BuilderPageProps {
   step: StepId;
@@ -40,7 +42,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
         });
       });
     }
-    const nav = builderNav(step, url);
+    const nav = builderNav(step, url, handle.props.user);
     let submitLabel = 'Next Step';
     if (step === 'finish-up') submitLabel = 'Preview Resume';
     else if (step.endsWith('-summary')) {

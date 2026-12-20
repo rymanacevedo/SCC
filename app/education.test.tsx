@@ -238,8 +238,11 @@ test('education Draft reload, guard redirects, Hub clearing and failed commit pr
   ).toBe(500);
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
   expect(
-    builderNav('education-entry', new URL(`https://scc.example${entryPath}`))
-      .previous,
+    builderNav(
+      'education-entry',
+      new URL(`https://scc.example${entryPath}`),
+      {},
+    ).previous,
   ).toBe(`/education?educationId=${id}`);
 });
 test('stored User with four schools parses, reloads and renders, while Hub clears only education Draft', async () => {
@@ -267,6 +270,7 @@ test('stored User with four schools parses, reloads and renders, while Hub clear
   });
   const html = await renderToString(
     <EducationSummaryPage
+      user={{}}
       url={new URL('https://scc.example/education-summary')}
       values={{}}
       entries={entries}
@@ -330,6 +334,7 @@ test('education helpers normalize degrees, trim certificate location, sort witho
 test('education Component tests render inline year and cap errors and retain typed fields', async () => {
   const html = await renderToString(
     <EducationEntryPage
+      user={{}}
       url={new URL('https://scc.example/education-entry')}
       values={{
         educationId: 'id',
@@ -348,6 +353,7 @@ test('education Component tests render inline year and cap errors and retain typ
   expect(html).toMatch(/id="currentlyEnrolled"[^>]*checked/);
   const cap = await renderToString(
     <EducationPage
+      user={{}}
       url={new URL('https://scc.example/education')}
       values={{ schoolName: 'Fourth' }}
       errors={{ schoolName: [EDUCATION_CAP_ERROR] }}
@@ -405,6 +411,7 @@ test('typing a half-finished school persists its Draft through the real page cal
 test('Education level offers each level as a submit button and marks the saved choice for Revisit', async () => {
   const html = await renderToString(
     <EducationLevelPage
+      user={{}}
       url={new URL('https://scc.example/education-level')}
       values={{ educationLevel: 'Certificate' }}
     />,

@@ -137,15 +137,20 @@ export function currentHrefWithValidatedReturn(url: URL): string {
   params.delete('returnUrl');
   return hrefWithReturn(url.pathname, validatedReturnUrl(url), params);
 }
-const hubSteps: Partial<Record<Section, StepId>> = {
+const hubSteps = {
   experience: 'experience-summary',
   education: 'education-summary',
-};
-function stepNeighbours(id: StepId): {
+} as const satisfies Partial<Record<Section, StepId>>;
+function hubOf(section: Section | null): StepId | undefined {
+  const hubs: Partial<Record<Section, StepId>> = hubSteps;
+  return section ? hubs[section] : undefined;
+}
+interface Neighbours {
   step?: Step;
   previous?: Step;
   next?: Step;
-} {
+}
+function stepNeighbours(id: StepId): Neighbours {
   const index = steps.findIndex((step) => step.id === id);
   if (index < 0) return {};
   return {
@@ -154,21 +159,41 @@ function stepNeighbours(id: StepId): {
     next: steps[index + 1],
   };
 }
+function populatedHubPath(section: Section, user: User): string | undefined {
+  const hub = hubOf(section);
+  const entries = user[section];
+  return hub && Array.isArray(entries) && entries.length > 0
+    ? stepPath(hub)
+    : undefined;
+}
+function stepBeforeSection(section: Section): Step | undefined {
+  const first = steps.find((step) => step.section === section);
+  return first && stepNeighbours(first.id).previous;
+}
+function entersSection(
+  from: Step,
+  to: Step,
+): to is Step & { section: Section } {
+  return to.section !== null && to.section !== from.section;
+}
 export function continuePath(id: StepId, user: User): string {
   const { step, next } = stepNeighbours(id);
   if (!step || !next) return '/';
-  const section = next.section;
-  if (section && section !== step.section) {
-    const hub = hubSteps[section];
-    const entries = user[section];
-    if (hub && Array.isArray(entries) && entries.length > 0)
-      return stepPath(hub);
-  }
+  if (entersSection(step, next))
+    return populatedHubPath(next.section, user) ?? next.path;
   return next.path;
 }
-export function builderNav(id: StepId, url: URL) {
+function previousPath({ step, previous }: Neighbours, user: User): string {
+  if (!step || !previous) return '/';
+  if (step.section && hubOf(step.section) === step.id)
+    return stepBeforeSection(step.section)?.path ?? '/';
+  if (entersSection(previous, step))
+    return populatedHubPath(step.section, user) ?? previous.path;
+  return previous.path;
+}
+export function builderNav(id: StepId, url: URL, user: User) {
   const neighbours = stepNeighbours(id);
-  let previous: string = neighbours.previous?.path ?? '/';
+  let previous = previousPath(neighbours, user);
   if (
     (id === 'education' || id === 'education-entry') &&
     url.searchParams.has('educationId')
@@ -225,7 +250,7 @@ export function guardInitialUrl(
     if (target) return target;
     const id = url.searchParams.get('educationId');
     const entry = findEducationEntry(user, drafts, id);
-    if (id && !entry) return '/education-summary';
+    if (id && !entry) return stepPath(hubSteps.education);
     if (
       step.id !== 'education-level' &&
       (!entry?.educationLevel || !entry?.educationId)
@@ -245,7 +270,7 @@ export function guardInitialUrl(
     const hasDraft = Boolean(id && drafts.experience?.jobId === id);
     const hasEntry = user.experience?.some((job) => job.jobId === id);
     if (hasDraft || hasEntry) return undefined;
-    return '/experience-summary';
+    return stepPath(hubSteps.experience);
   }
   return step ? guardStep(step.id, user, drafts) : undefined;
 }

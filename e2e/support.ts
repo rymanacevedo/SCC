@@ -55,6 +55,11 @@ export async function submit(
   await page.click(button);
   await waitPath(page, path);
 }
+export async function previous(page: Page, path: string) {
+  await page.waitForSelector('form nav a');
+  await page.click('form nav a');
+  await waitPath(page, path);
+}
 export const levelButton = (level: string) =>
   `button[name="educationLevel"][value="${level}"]`;
 export async function type(page: Page, name: string, value: string) {
@@ -70,4 +75,15 @@ export async function type(page: Page, name: string, value: string) {
 }
 export async function stored(page: Page) {
   return page.evaluate(() => JSON.parse(sessionStorage.getItem('scc:user')!));
+}
+export async function waitStored(
+  page: Page,
+  predicate: (envelope: Awaited<ReturnType<typeof stored>>) => boolean,
+) {
+  const deadline = Date.now() + 15000;
+  while (!predicate(await stored(page))) {
+    if (Date.now() > deadline)
+      throw new Error('Timed out waiting for the stored envelope');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }

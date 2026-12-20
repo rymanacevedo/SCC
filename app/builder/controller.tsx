@@ -6,7 +6,13 @@ import { route as defineRoute, get, post } from 'remix/routes';
 import { fieldErrors } from '../../shared/fieldErrors.ts';
 import type { Result } from '../../shared/result.ts';
 import type { z } from '../../shared/zod.ts';
-import { builderNav, guardStep, type StepId, steps } from '../steps.ts';
+import {
+  continuePath,
+  guardStep,
+  type StepId,
+  steps,
+  validatedReturnUrl,
+} from '../steps.ts';
 import { type Envelope, serializePrompt } from '../user.ts';
 import { type FormValues, formValues } from './form.ts';
 import type { BuilderPageProps } from './layout.tsx';
@@ -31,7 +37,7 @@ export function createBuilderController<T>({
   page: (handle: Handle<BuilderPageProps>) => () => RemixNode;
   read: () => Result<Envelope>;
   write: (value: T, url: URL, envelope: Envelope) => Result<unknown>;
-  next: string | ((url: URL, value: T) => string);
+  next?: string | ((url: URL, value: T) => string);
   prepare?: (url: URL) => Result<Envelope>;
   select?: (envelope: Envelope, url: URL) => FormValues | string;
   guard?: (envelope: Envelope, url: URL) => string | undefined;
@@ -62,6 +68,7 @@ export function createBuilderController<T>({
               url={url}
               values={{}}
               errors={{ _form: [SAVE_ERROR] }}
+              user={{}}
             />,
             { status: 500 },
           );
@@ -75,6 +82,7 @@ export function createBuilderController<T>({
             url={url}
             values={(values ?? {}) as FormValues}
             prompt={serializePrompt(stored.value.user)}
+            user={stored.value.user}
           />,
         );
       },
@@ -88,6 +96,7 @@ export function createBuilderController<T>({
               url={url}
               values={values}
               errors={{ _form: [SAVE_ERROR] }}
+              user={{}}
             />,
             { status: 500 },
           );
@@ -110,6 +119,7 @@ export function createBuilderController<T>({
               values={renderedValues}
               errors={fieldErrors(parsed.error)}
               prompt={prompt}
+              user={stored.value.user}
             />,
             { status: 400 },
           );
@@ -122,13 +132,16 @@ export function createBuilderController<T>({
               values={renderedValues}
               errors={{ _form: [SAVE_ERROR] }}
               prompt={prompt}
+              user={stored.value.user}
             />,
             { status: 500 },
           );
         return redirect(
           typeof next === 'function'
             ? next(url, parsed.data)
-            : (builderNav(route, url).returnUrl ?? next),
+            : (validatedReturnUrl(url) ??
+                next ??
+                continuePath(route, stored.value.user)),
           303,
         );
       },

@@ -36,6 +36,7 @@ export function createEntryHub<K extends keyof Drafts>(
               values={{}}
               entries={[] as NonNullable<User[K]>}
               errors={{ _form: [SAVE_ERROR] }}
+              user={{}}
             />,
             { status: 500 },
           );
@@ -46,14 +47,14 @@ export function createEntryHub<K extends keyof Drafts>(
             url={url}
             values={{}}
             entries={(stored.value.user[section] ?? []) as NonNullable<User[K]>}
+            user={stored.value.user}
           />,
         );
       },
       async action({ url, request, render }) {
         const stored = storage.read();
-        const entries = (
-          stored.ok ? (stored.value.user[section] ?? []) : []
-        ) as NonNullable<User[K]>;
+        const user = stored.ok ? stored.value.user : {};
+        const entries = (user[section] ?? []) as NonNullable<User[K]>;
         const failed = () =>
           render(
             <Page
@@ -61,6 +62,7 @@ export function createEntryHub<K extends keyof Drafts>(
               values={{}}
               entries={entries}
               errors={{ _form: [SAVE_ERROR] }}
+              user={user}
             />,
             { status: 500 },
           );
