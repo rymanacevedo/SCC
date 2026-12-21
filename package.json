@@ -44,7 +44,7 @@
     "@swc/core": "^1.16.22",
     "@tailwindcss/vite": "^4.3.3",
     "@types/bun": "^1.4",
-    "@types/node": "^24",
+    "@types/node": "^26",
     "dependency-cruiser": "^18.9.0",
     "happy-dom": "^20",
     "husky": "^9.1.7",
