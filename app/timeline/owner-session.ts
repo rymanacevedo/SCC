@@ -47,7 +47,7 @@ export interface UnsavedInBrowser {
 }
 
 type Cancel = () => void;
-type Navigate = (path: string) => Promise<unknown> | unknown;
+type Navigate = (path: string) => unknown;
 type Announcement =
   | { type: 'signed-in' | 'signed-out' | 'hello' | 'here' | 'bye' }
   | { type: 'ended'; sentAt: number }
@@ -420,7 +420,7 @@ export function createOwnerSession({
           },
         };
         queries.set(id, query);
-        cancel = schedule(query.finish, UNSAVED_QUERY_MS);
+        cancel = schedule(() => query.finish(), UNSAVED_QUERY_MS);
         tell({ type: 'ask', query: id });
       });
     },

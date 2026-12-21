@@ -65,8 +65,10 @@ describe.each(sectionGenerators)(
       jest.useFakeTimers();
       const model = createMockJsonModel(output);
       let providerSignal: AbortSignal | undefined;
+      const started = Promise.withResolvers<void>();
       model.doGenerate = ({ abortSignal }) => {
         providerSignal = abortSignal;
+        started.resolve();
         return new Promise(() => {});
       };
       let settled = false;
@@ -75,6 +77,8 @@ describe.each(sectionGenerators)(
       });
       result.catch(() => {});
 
+      await started.promise;
+      expect(providerSignal?.aborted).toBe(false);
       jest.advanceTimersByTime(44_999);
       await Promise.resolve();
       expect(settled).toBe(false);

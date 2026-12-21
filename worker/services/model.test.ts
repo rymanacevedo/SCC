@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { generateText } from 'ai';
+import { requestBodyText, requestUrl } from '../../test/request-text.ts';
 import { validateOpenAiEnvironment } from '../lib/environment.ts';
 import { resolveModel } from './model.ts';
 
@@ -12,8 +13,8 @@ async function providerRequest(env: Record<string, string>) {
   const requests: { url: string; model: unknown }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push({
-      url: String(input),
-      model: JSON.parse(String(init?.body)).model,
+      url: requestUrl(input),
+      model: JSON.parse(requestBodyText(init?.body)).model,
     });
     return Response.json({ error: { message: 'stub' } }, { status: 400 });
   }) as unknown as typeof fetch;

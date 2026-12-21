@@ -85,6 +85,31 @@ describe('ci workflow contract', () => {
       'bun run build',
     ]);
   });
+
+  test('package scripts run Bun 1.5.0 native tools without script recursion', () => {
+    const pkg = JSON.parse(
+      readFileSync(join(repoRoot, 'package.json'), 'utf8'),
+    ) as {
+      packageManager?: string;
+      scripts: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    expect(pkg.packageManager).toBe('bun@1.5.0');
+    expect(pkg.scripts.check).toBe(
+      'bun fmt --no-script --check && bun lint --no-script --type-aware && bun run lint:boundaries',
+    );
+    expect(pkg.scripts.lint).toBe('bun lint --no-script --type-aware');
+    expect(pkg.scripts.format).toBe('bun fmt --no-script');
+    expect(pkg.scripts['format:check']).toBe('bun fmt --no-script --check');
+    expect(pkg.scripts.typecheck).toBe(
+      'bun run types && bun check --no-script -p tsconfig.json && bun check --no-script -p tsconfig.worker.json',
+    );
+    expect(pkg.scripts.test).toBe('bun test --parallel');
+    expect(pkg.devDependencies?.typescript).toBe('^7.1.2');
+    expect(pkg.devDependencies?.oxlint).toBeUndefined();
+    expect(pkg.devDependencies?.oxfmt).toBeUndefined();
+    expect(pkg.devDependencies?.['lint-staged']).toBeUndefined();
+  });
 });
 
 describe('ci classify step', () => {

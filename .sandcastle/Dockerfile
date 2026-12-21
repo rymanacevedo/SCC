@@ -48,11 +48,16 @@ ARG AGENT_GID=1000
 
 RUN groupmod -o -g $AGENT_GID node && usermod -o -u $AGENT_UID -g $AGENT_GID -d /home/agent -m -l agent node
 
-RUN curl -fsSL https://bun.sh/install | bash
+ARG BUN_VERSION=1.5.0
+RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
 RUN bun install -g @openai/codex
 
 USER ${AGENT_UID}:${AGENT_GID}
 
 WORKDIR /home/agent
+
+COPY --chown=${AGENT_UID}:${AGENT_GID} package.json bun.lock ./
+RUN bun pm fetch
+RUN bun install --offline --frozen-lockfile --ignore-scripts
 
 ENTRYPOINT ["sleep", "infinity"]

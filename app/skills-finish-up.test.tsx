@@ -7,6 +7,7 @@ import {
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { completedSections } from './builder/finish-up.tsx';
 import { FinishUpPage } from './pages/finish-up.tsx';
@@ -237,7 +238,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
   globalThis.fetch = (async (path: RequestInfo | URL, init?: RequestInit) => {
     calls++;
     expect(path).toBe('/api/skills');
-    expect(JSON.parse(String(init?.body))).toEqual({ prompt: 'job' });
+    expect(JSON.parse(requestBodyText(init?.body))).toEqual({ prompt: 'job' });
     return Response.json({
       expertRecommended: ['Teamwork'],
       other: ['Communication'],

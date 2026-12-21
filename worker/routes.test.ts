@@ -4,7 +4,7 @@ import { API_ROUTE_PATTERNS } from '../shared/routes.ts';
 
 const declared = new Set<string>();
 const { createRouter } = remixRouter;
-mock.module('remix/router', () => ({
+void mock.module('remix/router', () => ({
   ...remixRouter,
   createRouter: (...args: Parameters<typeof createRouter>) => {
     const router = createRouter(...args);

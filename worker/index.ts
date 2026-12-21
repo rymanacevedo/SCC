@@ -1,3 +1,5 @@
+// oxlint-disable-next-line @typescript-eslint/triple-slash-reference -- bun lint 1.5.0 ignores --tsconfig so worker entry loads generated Worker types directly
+/// <reference path="../worker-configuration.d.ts" />
 import { env, waitUntil } from 'cloudflare:workers';
 import { createApiRouter } from './router.ts';
 import { createWorker } from './worker.ts';

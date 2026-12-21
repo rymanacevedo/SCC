@@ -2,10 +2,12 @@
 
 - The rules a reviewer applies by judgement. A rule a tool enforces is not
   repeated here.
-- `bun run check` (oxfmt, oxlint, `lint:boundaries`), `bun run typecheck`,
-  `bun run env:check`, `bun test` and `bun run build` run in the `ci`
-  workflow. Pre-commit runs lint-staged on the staged files and
-  `lint:boundaries`; pre-push runs typecheck and the tests.
+- `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
+  `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
+  `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
+  workflow. Pre-commit runs `bun lint --no-script --staged --fix`,
+  `bun fmt --no-script --staged` and `lint:boundaries`; pre-push runs
+  typecheck and the tests.
 - `build/doc-only.sh` is the one doc-only classifier. When every changed
   path is on its allowlist, pre-commit keeps only the secret-filename guard,
   pre-push skips typecheck and tests, and `ci` skips everything after the

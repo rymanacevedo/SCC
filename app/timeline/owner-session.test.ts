@@ -87,7 +87,7 @@ function browser() {
         deleteTimeline: async (signal) => {
           requests.deleteTimeline += 1;
           if (stalled) await stall('deleteTimeline', signal);
-          return { ok: await replies.deleteTimeline };
+          return { ok: replies.deleteTimeline };
         },
         keepAlive: async () => {
           requests.keepAlive += 1;

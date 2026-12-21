@@ -23,6 +23,7 @@ import {
   unlimitedBudget,
   createMemoryEmailSuppression,
 } from '../test/contract-request.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import { worstCaseResume } from '../test/worst-case-resume.ts';
 import { saveRequestBodyLimit } from './lib/body.ts';
 import { createApiRouter } from './router.ts';
@@ -46,10 +47,17 @@ const RESUME = {
   summary: { summary: 'Analyst who documents every engine she studies.' },
 };
 
+function withHeaders(base: HeadersInit, extra?: HeadersInit): Headers {
+  const headers = new Headers(base);
+  if (extra)
+    new Headers(extra).forEach((value, key) => headers.set(key, value));
+  return headers;
+}
+
 const contractRequest: typeof bareRequest = (path, body, init) =>
   bareRequest(path, body, {
     ...init,
-    headers: { [CHALLENGE_HEADER]: 'proof', ...init?.headers },
+    headers: withHeaders({ [CHALLENGE_HEADER]: 'proof' }, init?.headers),
   });
 
 type Sent = { headers: Headers; body: Record<string, unknown> };
@@ -109,17 +117,18 @@ beforeEach(() => {
   sent = [];
   resendReplies = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).startsWith('https://challenges.cloudflare.com/'))
+    const url = requestUrl(input);
+    if (url.startsWith('https://challenges.cloudflare.com/'))
       return Response.json({
         success: true,
         hostname: 'scc.example',
         action: 'email-code',
       });
-    expect(String(input)).toBe('https://api.resend.com/emails');
+    expect(url).toBe('https://api.resend.com/emails');
     expect(init?.method).toBe('POST');
     sent.push({
       headers: new Headers(init?.headers),
-      body: JSON.parse(String(init?.body)),
+      body: JSON.parse(requestBodyText(init?.body)),
     });
     const reply = resendReplies.shift();
     return reply ? reply() : Response.json({ id: 'email-1' });
@@ -196,16 +205,17 @@ const wrongCode = (code: string) => (code === '000000' ? '000001' : '000000');
 test('a configured Resend base URL receives the Verification code email instead of Resend', async () => {
   const urls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).startsWith('https://challenges.cloudflare.com/'))
+    const url = requestUrl(input);
+    if (url.startsWith('https://challenges.cloudflare.com/'))
       return Response.json({
         success: true,
         hostname: 'scc.example',
         action: 'email-code',
       });
-    urls.push(String(input));
+    urls.push(url);
     sent.push({
       headers: new Headers(init?.headers),
-      body: JSON.parse(String(init?.body)),
+      body: JSON.parse(requestBodyText(init?.body)),
     });
     return Response.json({ id: 'email-1' });
   }) as unknown as typeof fetch;
@@ -931,7 +941,7 @@ test('timeline reads sit behind the cross-site check, geo-restriction and GET', 
         contractRequest(path, undefined, {
           method: 'GET',
           ...init,
-          headers: { ...ownerHeaders(cookie), ...init?.headers },
+          headers: withHeaders(ownerHeaders(cookie), init?.headers),
         }),
       );
     expect(
@@ -1546,7 +1556,7 @@ test('deletions sit behind the cross-site check and geo-restriction', async () =
         contractRequest(path, undefined, {
           method: 'DELETE',
           ...init,
-          headers: { ...ownerHeaders(cookie), ...init?.headers },
+          headers: withHeaders(ownerHeaders(cookie), init?.headers),
         }),
       );
     expect(
@@ -1633,7 +1643,7 @@ test('Sign out sits behind the Same-origin guard, geo-restriction and POST', asy
       contractRequest(
         AUTH_PATHS.signOut,
         {},
-        { ...init, headers: { ...ownerHeaders(cookie), ...init?.headers } },
+        { ...init, headers: withHeaders(ownerHeaders(cookie), init?.headers) },
       ),
     );
   expect(

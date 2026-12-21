@@ -90,7 +90,7 @@ async function setup() {
     navigation: () => navigation,
   });
   edits.start();
-  cleanups.push(edits.stop);
+  cleanups.push(() => edits.stop());
   const refresh = createCleanTabRefresh({
     sync,
     storage,
@@ -110,7 +110,10 @@ async function setup() {
   refresh.subscribe((event) => {
     if (event === 'updated') reloads += 1;
   });
-  cleanups.push(refresh.stop, runner.stop);
+  cleanups.push(
+    () => refresh.stop(),
+    () => runner.stop(),
+  );
   for (const section of Object.keys(summaryUser) as (keyof User)[])
     storage.write(section, summaryUser[section]!);
   sync.signIn();
