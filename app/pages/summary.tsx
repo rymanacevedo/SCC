@@ -29,7 +29,7 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
       suggestions={
         <SuggestionPanel
           title="Example Summaries"
-          onRegenerate={suggestions.regenerate}
+          onRegenerate={() => suggestions.regenerate()}
           suggestions={suggestions}
         >
           <div className="space-y-4">

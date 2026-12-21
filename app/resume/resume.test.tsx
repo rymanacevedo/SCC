@@ -146,7 +146,7 @@ test('Preview toolbar offers primary Export buttons and blue Edit links without 
   expect(empty.querySelectorAll('button[disabled]').length).toBe(2);
 });
 test('an Export failure shows a red alert and leaves the Export buttons usable', async () => {
-  const createObjectURL = URL.createObjectURL;
+  const createObjectURL = URL.createObjectURL.bind(URL);
   URL.createObjectURL = () => {
     throw new Error('blocked');
   };

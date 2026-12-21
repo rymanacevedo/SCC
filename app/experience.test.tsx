@@ -3,6 +3,7 @@ import type { RemixNode } from 'remix/component/jsx-runtime';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import {
   EXPERIENCE_CAP_ERROR,
@@ -287,7 +288,9 @@ test('detail rows preserve identity, DOM nodes and focus while typing, adding an
   expect(reloaded.read()).toMatchObject({
     value: { drafts: { experience: { details: ['Second', 'Third'] } } },
   });
-  expect(JSON.parse(String(request?.body))).toEqual({ prompt: 'job' });
+  expect(JSON.parse(requestBodyText(request?.body))).toEqual({
+    prompt: 'job',
+  });
 });
 test('Experience Suggestions fail with fixed copy and do not overwrite details; Previous and Revisit carry identity', async () => {
   globalThis.fetch = (async () =>

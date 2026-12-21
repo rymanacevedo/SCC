@@ -5,6 +5,7 @@ import {
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { flags } from './flags.ts';
 import { createAppRouter } from './router.tsx';
@@ -154,7 +155,7 @@ test('router errors return 500 and auto-report once without waiting for reportin
   const original = globalThis.fetch;
   const reports: unknown[] = [];
   globalThis.fetch = (async (_path: RequestInfo | URL, init?: RequestInit) => {
-    reports.push(JSON.parse(String(init?.body)));
+    reports.push(JSON.parse(requestBodyText(init?.body)));
     return new Promise<Response>(() => {});
   }) as unknown as typeof fetch;
   try {

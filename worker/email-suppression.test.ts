@@ -8,6 +8,7 @@ import {
   createMemoryEmailSuppression,
   createMemoryResumeTimeline,
 } from '../test/contract-request.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import type { SuppressionReason } from './lib/email-suppression.ts';
 import { emailHash } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
@@ -63,11 +64,11 @@ beforeEach(() => {
     spyOn(console, 'error').mockImplementation(() => {}),
   ];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = requestUrl(input);
     upstream = [...upstream, url];
     if (url === SITEVERIFY)
       return Response.json({
-        success: String(init?.body).includes('response=proof'),
+        success: requestBodyText(init?.body).includes('response=proof'),
         hostname: 'scc.example',
         action: 'email-code',
       });

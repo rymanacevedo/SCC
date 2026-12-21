@@ -8,6 +8,7 @@ import {
   createMemoryEmailSuppression,
   createMemoryResumeTimeline,
 } from '../test/contract-request.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import { createApiRouter } from './router.ts';
 
 const PEPPER = 'contract-test-pepper-0123456789abcdef';
@@ -66,7 +67,7 @@ beforeEach(() => {
   spyOn(console, 'log').mockImplementation(() => {});
   spyOn(console, 'error').mockImplementation(() => {});
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = requestUrl(input);
     upstream = [...upstream, url];
     if (url === SITEVERIFY) {
       if (siteverify) return siteverify();
@@ -80,7 +81,7 @@ beforeEach(() => {
       });
     }
     expect(url).toBe(RESEND);
-    emails = [...emails, JSON.parse(String(init?.body))];
+    emails = [...emails, JSON.parse(requestBodyText(init?.body))];
     const reply = resendReplies.shift();
     return reply ? reply() : Response.json({ id: 'email-1' });
   }) as unknown as typeof fetch;

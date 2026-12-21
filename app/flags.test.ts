@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { requestUrl } from '../test/request-text.ts';
 import { createFlagClient } from './flags.ts';
 
 const defaults = { alpha: false, beta: false };
@@ -7,7 +8,7 @@ function stubFetch(responses: Array<() => Promise<Response>>) {
   const calls: Array<{ url: string; accept: string | null }> = [];
   const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({
-      url: String(input),
+      url: requestUrl(input),
       accept: new Headers(init?.headers).get('Accept'),
     });
     const next = responses.shift();

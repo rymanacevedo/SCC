@@ -784,7 +784,7 @@ const turnstileScripts = () =>
 
 function withTurnstile(outcome?: 'proof' | 'error') {
   const turnstile = stubTurnstile(outcome);
-  cleanups.unshift(turnstile.restore);
+  cleanups.unshift(() => turnstile.restore());
   return turnstile;
 }
 
@@ -1094,7 +1094,7 @@ test('Sign out from a saved tab warns about work not saved in another tab before
   syncStorage.holdOwner(OWNER_TAG);
   syncStorage.markSaved('version-1', summaryUser);
   ownerSession.start();
-  cleanups.push(ownerSession.stop);
+  cleanups.push(() => ownerSession.stop());
   const other = otherTab(true);
   await delivered();
   const dock = mount();

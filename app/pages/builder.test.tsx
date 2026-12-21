@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { info, summary } from '../../test/builder-fixtures.ts';
+import { requestBodyText } from '../../test/request-text.ts';
 import { BuilderLayout } from '../builder/layout.tsx';
 import { buttonClass } from '../ui/button.tsx';
 import { ExperienceEntryPage } from './experience-entry.tsx';
@@ -215,8 +216,8 @@ async function renderRegeneration() {
 }
 
 test('regeneration keeps Suggestions selectable, preserves edits and sends only the last set', async () => {
-  const { view, calls, button, click, respond, field, resolveAfterNavigation } =
-    await renderRegeneration();
+  const rendered = await renderRegeneration();
+  const { view, calls, button, click, respond, field } = rendered;
   expect(field.value).toBe('Saved');
   const regenerate = button('Regenerate');
   if (!regenerate) throw new Error('Missing Regenerate button');
@@ -226,7 +227,7 @@ test('regeneration keeps Suggestions selectable, preserves edits and sends only 
   });
   expect(calls).toHaveLength(2);
   expect(button('Regenerating')?.disabled).toBe(true);
-  expect(JSON.parse(String(calls[1]?.body))).toEqual({
+  expect(JSON.parse(requestBodyText(calls[1]?.body))).toEqual({
     prompt: 'job',
     previous: initial,
   });
@@ -238,7 +239,7 @@ test('regeneration keeps Suggestions selectable, preserves edits and sends only 
   expect(field.value).toBe(initial[0]?.text);
   field.value = 'My own answer';
   await click('Regenerate');
-  expect(JSON.parse(String(calls[2]?.body))).toEqual({
+  expect(JSON.parse(requestBodyText(calls[2]?.body))).toEqual({
     prompt: 'job',
     previous: next,
   });
@@ -249,7 +250,7 @@ test('regeneration keeps Suggestions selectable, preserves edits and sends only 
   await click('Regenerate');
   view.cleanup();
   expect(calls[3]?.signal?.aborted).toBe(true);
-  await resolveAfterNavigation();
+  await rendered.resolveAfterNavigation();
   expect(field.value).toBe('My latest edit');
 });
 

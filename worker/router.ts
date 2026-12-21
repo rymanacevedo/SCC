@@ -354,7 +354,7 @@ export function createApiRouter(
     EXPORT_PATH,
     exportSchema,
     jsonBodyLimit(6 * 64 + 4),
-    admin.recordExport,
+    (data) => admin.recordExport(data),
     serverErrors('Failed to record export'),
     () => [
       requireAdminDashboard,
@@ -372,7 +372,7 @@ export function createApiRouter(
     ADMIN_PATHS.link,
     requestCodeRequestSchema,
     authBodyLimit,
-    admin.link,
+    (data, request) => admin.link(data, request),
     AUTH_ERROR_POLICY,
     () => [requireAdminDashboard],
   );
@@ -380,7 +380,7 @@ export function createApiRouter(
     ADMIN_PATHS.redeem,
     redeemSchema,
     authBodyLimit,
-    admin.redeem,
+    (data) => admin.redeem(data),
     AUTH_ERROR_POLICY,
     () => [requireAdminDashboard],
   );
@@ -388,7 +388,7 @@ export function createApiRouter(
     ADMIN_PATHS.dashboard,
     dashboardSchema,
     authBodyLimit,
-    admin.dashboard,
+    (data, request) => admin.dashboard(data, request),
     serverErrors('Failed to read dashboard'),
     () => [requireAdminDashboard],
   );
@@ -396,14 +396,14 @@ export function createApiRouter(
     ADMIN_PATHS.logout,
     signOutRequestSchema,
     authBodyLimit,
-    admin.logout,
+    (data, request) => admin.logout(data, request),
     serverErrors('Failed to sign out'),
   );
   register(
     AUTH_PATHS.requestCode,
     requestCodeRequestSchema,
     authBodyLimit,
-    personalHistory.requestCode,
+    (data, request) => personalHistory.requestCode(data, request),
     AUTH_ERROR_POLICY,
     () => [requirePersonalHistory],
   );
@@ -411,7 +411,7 @@ export function createApiRouter(
     AUTH_PATHS.verifyCode,
     verifyCodeRequestSchema,
     authBodyLimit,
-    personalHistory.verifyCode,
+    (data, request) => personalHistory.verifyCode(data, request),
     AUTH_ERROR_POLICY,
     () => [requirePersonalHistory],
   );
@@ -419,21 +419,21 @@ export function createApiRouter(
     AUTH_PATHS.cancelCode,
     cancelCodeRequestSchema,
     authBodyLimit,
-    personalHistory.cancelCode,
+    (data, request) => personalHistory.cancelCode(data, request),
     AUTH_ERROR_POLICY,
   );
   register(
     AUTH_PATHS.signOut,
     signOutRequestSchema,
     authBodyLimit,
-    personalHistory.signOut,
+    (data, request) => personalHistory.signOut(data, request),
     serverErrors('Failed to sign out'),
   );
   register(
     TIMELINE_VERSIONS_PATH,
     saveVersionRequestSchema,
     saveRequestBodyLimit,
-    personalHistory.saveVersion,
+    (data, request) => personalHistory.saveVersion(data, request),
     serverErrors('Failed to save Resume version'),
   );
   const versionId = ({ params }: RequestContext) =>

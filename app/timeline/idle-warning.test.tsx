@@ -69,7 +69,12 @@ function signedIn() {
   sync.holdOwner('a'.repeat(64));
   sync.markSaved('version-1', stored.ok ? stored.value.user : {});
   session.start();
-  cleanups.splice(cleanups.length, 0, session.stop, runner.stop);
+  cleanups.splice(
+    cleanups.length,
+    0,
+    () => session.stop(),
+    () => runner.stop(),
+  );
   const view = render(<IdleWarning session={session} />);
   cleanups.splice(cleanups.length, 0, view.cleanup);
   const page = interactions(view);
