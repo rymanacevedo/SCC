@@ -39,7 +39,7 @@
     "@ai-sdk/google": "^4",
     "@cloudflare/vite-plugin": "^1.63.1",
     "@cloudflare/workers-types": "^5",
-    "@happy-dom/global-registrator": "^20",
+    "@happy-dom/global-registrator": "^21",
     "@puppeteer/browsers": "^2.13.2",
     "@swc/core": "^1.16.31",
     "@tailwindcss/vite": "^4.3.5",
