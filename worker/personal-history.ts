@@ -32,11 +32,11 @@ const SESSION_COOKIE_ATTRIBUTES = 'Path=/; Secure; HttpOnly; SameSite=Lax';
 const CLEAR_SESSION_COOKIE = `${SESSION_COOKIE}=; ${SESSION_COOKIE_ATTRIBUTES}; Max-Age=0`;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-const ok = (body: unknown, init?: ResponseInit) =>
-  Response.json(body, {
-    ...init,
-    headers: { ...NO_STORE, ...init?.headers },
-  });
+const ok = (body: unknown, init?: ResponseInit) => {
+  const headers = new Headers(init?.headers);
+  headers.set('Cache-Control', 'no-store');
+  return Response.json(body, { ...init, headers });
+};
 
 const refuse = (
   status: number,

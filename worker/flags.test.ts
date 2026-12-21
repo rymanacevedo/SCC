@@ -25,7 +25,7 @@ test('readFlags asks for every known flag with its schema default', async () => 
     beta: false,
     gamma: true,
   });
-  expect(reads.toSorted()).toEqual([
+  expect(reads.toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
     ['alpha', false],
     ['beta', false],
     ['gamma', true],

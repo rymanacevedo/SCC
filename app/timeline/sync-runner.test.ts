@@ -5,6 +5,7 @@ import {
   summary,
   summaryUser,
 } from '../../test/builder-fixtures.ts';
+import { requestBodyText, requestUrl } from '../../test/request-text.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
 import { createAppRouter } from '../router.tsx';
 import { createUserStorage, STORAGE_KEY, type User } from '../user.ts';
@@ -41,11 +42,15 @@ beforeEach(() => {
   replies = [];
   hanging = [];
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input);
+    const path = requestUrl(input);
     expect(path.split('?')[0]).toBe(SAVE_PATH);
     calls = [
       ...calls,
-      { path, body: JSON.parse(String(init?.body)), signal: init?.signal },
+      {
+        path,
+        body: JSON.parse(requestBodyText(init?.body)),
+        signal: init?.signal,
+      },
     ];
     const reply = replies.shift();
     if (reply === undefined) throw new Error('Unexpected save request');

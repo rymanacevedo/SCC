@@ -5,6 +5,7 @@ import {
   createMemoryErrorDedup,
 } from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
+import { requestUrl } from '../test/request-text.ts';
 import {
   type BudgetPolicy,
   type Visitor,
@@ -45,7 +46,7 @@ function fixture() {
     { resolveModel: () => model },
   );
   const verify = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-    expect(String(url)).toBe(
+    expect(requestUrl(url)).toBe(
       'https://challenges.cloudflare.com/turnstile/v0/siteverify',
     );
     const body = init?.body as URLSearchParams;
@@ -174,7 +175,9 @@ test('visitors and routes compete for the last shared reservation including retr
     send({ cookie }),
     send({ route: '/api/experience', ip: '192.0.2.2', token: 'another' }),
   ]);
-  expect(responses.map((r) => r.status).sort()).toEqual([200, 429]);
+  expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+    200, 429,
+  ]);
   expect(
     (await send({ route: '/api/summaries', ip: '192.0.2.3' })).status,
   ).toBe(429);
@@ -235,7 +238,7 @@ function reportingFixture() {
     ERROR_DEDUP: createMemoryErrorDedup(),
   });
   const github = mock(async (input: RequestInfo | URL) =>
-    String(input).includes('?')
+    requestUrl(input).includes('?')
       ? Response.json([])
       : Response.json({ number: 1 }, { status: 201 }),
   );

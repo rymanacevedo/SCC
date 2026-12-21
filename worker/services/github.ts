@@ -216,7 +216,7 @@ async function findMatchingOpenAutoReportedIssue({
     const issues = await requestGitHub({
       action: 'issue deduplication',
       token,
-      path: `/repos/${repo}/issues?${params}`,
+      path: `/repos/${repo}/issues?${params.toString()}`,
       method: 'GET',
       read: async (response) =>
         (await response.json()) as {

@@ -96,15 +96,21 @@ export const steps = [
   },
 ] as const satisfies readonly Step[];
 export type StepId = (typeof steps)[number]['id'];
+function hasInvalidReturnChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 92 || code <= 32) return true;
+  }
+  return false;
+}
+
 export function validatedReturnUrl(url: URL): string | undefined {
   const value = url.searchParams.get('returnUrl');
   if (
     !value ||
     !value.startsWith('/') ||
     value.startsWith('//') ||
-    [...value].some(
-      (character) => character === '\\' || character.charCodeAt(0) <= 32,
-    )
+    hasInvalidReturnChar(value)
   )
     return undefined;
   try {

@@ -4,6 +4,7 @@ import {
   createMemoryEmailSuppression,
   createMemoryResumeTimeline,
 } from '../test/contract-request.ts';
+import { requestUrl } from '../test/request-text.ts';
 import { signSvix } from '../test/svix.ts';
 import { emailHash } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
@@ -56,7 +57,7 @@ beforeEach(() => {
     spyOn(console, 'warn').mockImplementation(() => {}),
   ];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    upstream = [...upstream, String(input)];
+    upstream = [...upstream, requestUrl(input)];
     return Response.json({});
   }) as unknown as typeof fetch;
 });

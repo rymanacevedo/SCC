@@ -12,20 +12,22 @@ export const jsonReply =
   () =>
     Response.json(body, { status });
 
+import { requestBodyText, requestUrl } from './request-text.ts';
+
 export function stubApi() {
   const original = globalThis.fetch;
   let calls: ApiCall[] = [];
   let headers: Headers[] = [];
   const replies: Record<string, Reply[]> = {};
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(input);
+    const path = requestUrl(input);
     headers = [...headers, new Headers(init?.headers)];
     calls = [
       ...calls,
       {
         method: init?.method ?? 'GET',
         path,
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        body: init?.body ? JSON.parse(requestBodyText(init.body)) : undefined,
       },
     ];
     const reply = replies[path]?.shift();

@@ -6,7 +6,8 @@ const bundle = await Bun.build({
   entrypoints: ['test/reporting-demo.tsx'],
   target: 'browser',
 });
-if (!bundle.success) throw new Error(bundle.logs.join('\n'));
+if (!bundle.success)
+  throw new Error(bundle.logs.map((log) => log.message).join('\n'));
 const reports: { path: string; body: Record<string, unknown> }[] = [];
 const server = Bun.serve({
   port: 0,
@@ -86,5 +87,5 @@ try {
   );
 } finally {
   await browser.close();
-  server.stop(true);
+  await server.stop(true);
 }

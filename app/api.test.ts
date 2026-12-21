@@ -4,6 +4,7 @@ import {
   sanitizeUserIssueReport,
 } from '../shared/errorReporting.ts';
 import { captureFetchBodies } from '../test/capture-fetch.ts';
+import { requestUrl } from '../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -59,7 +60,7 @@ test('API client sends JSON with signal and parses shared output schemas for all
   const signal = new AbortController().signal;
   const requests: string[] = [];
   mockFetch(async (path, init) => {
-    requests.push(String(path));
+    requests.push(requestUrl(path));
     expect(init?.method).toBe('POST');
     expect(init?.signal).toBe(signal);
     if (path === '/api/summaries')
@@ -272,8 +273,9 @@ test('timeline reads are GET requests without a body, and a background read says
   };
   const requests: { path: string; init?: RequestInit }[] = [];
   mockFetch(async (path, init) => {
-    requests.splice(requests.length, 0, { path: String(path), init });
-    return String(path).startsWith('/api/timeline/versions/')
+    const url = requestUrl(path);
+    requests.splice(requests.length, 0, { path: url, init });
+    return url.startsWith('/api/timeline/versions/')
       ? Response.json({ version, resume: { summary: { summary: 'Saved' } } })
       : Response.json({ versions: [version] });
   });

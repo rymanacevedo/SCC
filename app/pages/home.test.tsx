@@ -358,7 +358,7 @@ const challengeReply = () =>
 
 test('Continue my resume renders its Turnstile widget inline in the card only once a code is asked for', async () => {
   const turnstile = stubTurnstile();
-  cleanups.unshift(turnstile.restore);
+  cleanups.unshift(() => turnstile.restore());
   const home = mount();
   const slot = home.view.$('form[data-continue-email] [data-email-check]');
   expect(slot?.childElementCount).toBe(0);
@@ -384,7 +384,7 @@ test('Continue my resume renders its Turnstile widget inline in the card only on
 
 test('a Turnstile check that fails on the card says so and sends nothing more', async () => {
   const turnstile = stubTurnstile('error');
-  cleanups.unshift(turnstile.restore);
+  cleanups.unshift(() => turnstile.restore());
   const home = mount();
   api.replies['/api/auth/request-code'] = [challengeReply];
   await home.sendEmail('ada@example.com');

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { captureFetchBodies } from '../../test/capture-fetch.ts';
+import { requestBodyText, requestUrl } from '../../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   SENSITIVE_URL,
@@ -78,7 +79,10 @@ test('report modal submits the page and time once, and shows failure then succes
   const requests: { path: string; body: Record<string, unknown> }[] = [];
   let resolve!: (response: Response) => void;
   globalThis.fetch = ((path: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({ path: String(path), body: JSON.parse(String(init?.body)) });
+    requests.push({
+      path: requestUrl(path),
+      body: JSON.parse(requestBodyText(init?.body)),
+    });
     return new Promise<Response>((done) => {
       resolve = done;
     });
