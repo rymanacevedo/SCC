@@ -1,9 +1,12 @@
 import {
+  FLAG_DEFAULTS,
   type FlagDefaults,
   type FlagSet,
   flagNames,
   resolveFlags,
 } from '../shared/flags.ts';
+import { EMAIL_CODE_ACTION } from '../shared/visitor.ts';
+import { flowStubbed } from './lib/turnstile.ts';
 
 export interface FlagsEnv {
   FLAGS: Pick<Flagship, 'getBooleanValue'>;
@@ -31,6 +34,20 @@ export function flagsBinding(env: object): FlagsEnv['FLAGS'] {
   return {
     getBooleanValue: (_key, defaultValue) => Promise.resolve(defaultValue),
   };
+}
+
+export async function adminDashboardEnabled(env: object) {
+  const { adminDashboard } = await readFlags(
+    { FLAGS: flagsBinding(env) },
+    { adminDashboard: FLAG_DEFAULTS.adminDashboard },
+  );
+  return adminDashboard;
+}
+
+export async function workerFlags(env: object) {
+  const flags = await readFlags({ FLAGS: flagsBinding(env) }, FLAG_DEFAULTS);
+  if (flowStubbed(env, EMAIL_CODE_ACTION)) flags.personalHistory = true;
+  return flags;
 }
 
 export async function readFlags<D extends FlagDefaults>(

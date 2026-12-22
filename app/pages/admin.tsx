@@ -1,0 +1,423 @@
+import { type Handle, on, ref } from 'remix/component';
+import {
+  ADMIN_DAYS,
+  type Dashboard,
+  type DashboardQuery,
+} from '../../shared/admin.ts';
+import { ADMIN_PATHS } from '../../shared/routes.ts';
+import { Button } from '../ui/button.tsx';
+import { emailCodeFetch } from '../visitor.ts';
+import { NotFoundPage } from './error.tsx';
+
+const count = (value: number | null) =>
+  value === null ? '—' : value.toLocaleString('en-US');
+const hour = (value: number) =>
+  new Date(value).toISOString().slice(0, 13).replace('T', ' ') + ':00';
+
+function overview({ totals }: Dashboard) {
+  const exports = totals.find((row) => row.activity === 'Export');
+  const submissions = exports?.events ?? 0;
+  const sections = totals.filter((row) => row.activity !== 'Export');
+  const sum = (key: 'input' | 'output' | 'events' | 'failures' | 'missing') =>
+    sections.reduce((n, row) => n + row[key], 0);
+  const tokens = sum('input') + sum('output');
+  const cards = [
+    [
+      'Submissions',
+      count(submissions),
+      exports?.visitors === 1
+        ? '1 distinct user'
+        : count(exports?.visitors ?? 0) + ' distinct users',
+    ],
+    ['AI requests', count(sum('events')), count(sum('failures')) + ' failed'],
+    [
+      'Reported tokens',
+      count(tokens),
+      count(sum('input')) + ' in · ' + count(sum('output')) + ' out',
+    ],
+    [
+      'Tokens per submission',
+      submissions ? count(Math.round(tokens / submissions)) : '—',
+      'Across all AI requests',
+    ],
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map(([label, value, hint]) => (
+          <div
+            key={label}
+            className="rounded-xl border border-slate-200 bg-slate-50 p-5"
+          >
+            <p className="text-sm font-medium text-slate-600">{label}</p>
+            <p className="my-2 text-3xl font-semibold tracking-tight tabular-nums">
+              {value}
+            </p>
+            <p className="text-xs text-slate-600">{hint}</p>
+          </div>
+        ))}
+      </div>
+      <section className="rounded-xl border p-5">
+        <h2 className="text-lg font-semibold">Token usage by section</h2>
+        {sections.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-600">
+            No AI requests in this period.
+          </p>
+        ) : (
+          sections.map((row) => (
+            <div key={row.activity} className="mt-4">
+              <div className="flex flex-wrap justify-between gap-2 text-sm">
+                <span>
+                  <strong>{row.activity}</strong> · {count(row.events)} requests
+                  · {count(row.failures)} failed
+                </span>
+                <span className="tabular-nums">
+                  {count(row.input)} in + {count(row.output)} out ={' '}
+                  <strong>{count(row.input + row.output)}</strong>
+                </span>
+              </div>
+              <progress
+                className="mt-1 h-2 w-full accent-blue-600"
+                aria-label={row.activity + ' share of reported tokens'}
+                max={tokens || 1}
+                value={row.input + row.output}
+              />
+            </div>
+          ))
+        )}
+        {sum('missing') > 0 ? (
+          <p className="mt-4 text-sm text-amber-800">
+            Incomplete token counts for {count(sum('missing'))} requests. Totals
+            include only reported usage.
+          </p>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+export function AdminPage(handle: Handle) {
+  let data: Dashboard | undefined;
+  let query: DashboardQuery = { days: 7, filter: 'All' };
+  let unavailable = false;
+  let pending = false;
+  let message = '';
+  let slot: HTMLElement | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  const update = () => {
+    if (!handle.signal.aborted) void handle.update();
+  };
+  async function post(path: string, body: unknown) {
+    const response = await emailCodeFetch(() => slot)(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: handle.signal,
+    });
+    if (response.status === 404) {
+      clear();
+      unavailable = true;
+    }
+    return response;
+  }
+  function clear() {
+    clearTimeout(expiry);
+    data = undefined;
+    query = { days: 7, filter: 'All' };
+  }
+  handle.signal.addEventListener('abort', () => clearTimeout(expiry));
+  async function run(task: () => Promise<void>) {
+    if (pending) return;
+    pending = true;
+    message = '';
+    update();
+    try {
+      await task();
+    } catch {
+      message = 'Unable to complete the request. Please try again.';
+    } finally {
+      pending = false;
+      update();
+    }
+  }
+  async function load(next: DashboardQuery) {
+    const response = await post(ADMIN_PATHS.dashboard, next);
+    if (response.status === 401) {
+      if (data) message = 'Session expired. Sign in again.';
+      clear();
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const result = (await response.json()) as Dashboard;
+    if (handle.signal.aborted) return;
+    clearTimeout(expiry);
+    data = result;
+    query = next;
+    expiry = setTimeout(() => {
+      clear();
+      message = 'Session expired. Sign in again.';
+      update();
+    }, result.expires - Date.now());
+  }
+  handle.queueTask(() => {
+    const token = location.hash.slice(1);
+    if (token) history.replaceState(history.state, '', '/admin');
+    void run(async () => {
+      if (token) {
+        const response = await post(ADMIN_PATHS.redeem, { token });
+        if (!response.ok) {
+          message = 'This link is invalid or expired. Request another link.';
+          return;
+        }
+      }
+      await load(query);
+    });
+  });
+  function requestLink(event: Event) {
+    event.preventDefault();
+    const email = new FormData(event.currentTarget as HTMLFormElement).get(
+      'email',
+    );
+    void run(async () => {
+      const response = await post(ADMIN_PATHS.link, { email });
+      if (!response.ok) throw new Error();
+      message =
+        'If this email has admin access, check your inbox for a one-time link. It expires in 15 minutes.';
+    });
+  }
+  function logout() {
+    void run(async () => {
+      const response = await post(ADMIN_PATHS.logout, {});
+      if (!response.ok) throw new Error();
+      clear();
+      message = 'Signed out.';
+    });
+  }
+  function change(next: DashboardQuery) {
+    return on<HTMLButtonElement>('click', () => void run(() => load(next)));
+  }
+  return () => {
+    if (unavailable) return <NotFoundPage />;
+    const notice = message ? (
+      <p
+        role="status"
+        className="rounded-lg bg-blue-50 p-3 text-sm text-blue-950"
+      >
+        {message}
+      </p>
+    ) : null;
+    if (!data)
+      return (
+        <form
+          className="mx-auto mt-12 max-w-md space-y-5 rounded-2xl border p-8 shadow-sm"
+          mix={on<HTMLFormElement>('submit', requestLink)}
+        >
+          <h1 className="text-2xl font-semibold">SCC admin sign-in</h1>
+          <label className="block text-sm font-medium">
+            Admin email
+            <input
+              className="mt-2 block w-full rounded-lg border border-slate-300 p-3"
+              type="email"
+              autocomplete="email"
+              name="email"
+              required
+              maxLength={254}
+            />
+          </label>
+          <div
+            mix={ref((node) => {
+              slot = node;
+            })}
+          />
+          <Button className="w-full" type="submit" disabled={pending}>
+            {pending ? 'Please wait…' : 'Email me a magic link'}
+          </Button>
+          {notice}
+        </form>
+      );
+    const { days, filter, visitor } = query;
+    const before = data.next;
+    return (
+      <div className="space-y-6" aria-busy={pending}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="mb-1 text-sm font-semibold text-blue-700">
+              SCC admin
+            </p>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              Resume activity
+            </h1>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={pending}
+              mix={change({ days, filter, visitor })}
+            >
+              {pending ? 'Loading…' : 'Refresh'}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={pending}
+              mix={on('click', logout)}
+            >
+              Sign out
+            </Button>
+          </div>
+        </div>
+        {notice}
+        <div className="flex flex-wrap items-center gap-2">
+          {ADMIN_DAYS.map((d) => (
+            <Button
+              key={d}
+              disabled={pending}
+              aria-pressed={days === d}
+              variant={days === d ? 'dark' : 'outline'}
+              mix={change({ days: d, filter, visitor })}
+            >
+              {d === 1 ? 'Today' : d + ' days'}
+            </Button>
+          ))}
+          <span className="text-sm text-slate-600">UTC · Includes today</span>
+        </div>
+        {overview(data)}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">Activity log</h2>
+            <div className="flex flex-wrap gap-2">
+              {(['All', 'Submissions', 'Failures'] as const).map((f) => (
+                <Button
+                  key={f}
+                  disabled={pending}
+                  aria-pressed={filter === f}
+                  variant={filter === f ? 'dark' : 'outline'}
+                  mix={change({ days, filter: f })}
+                >
+                  {f}
+                </Button>
+              ))}
+            </div>
+          </div>
+          {visitor ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 p-3 text-sm">
+              <strong>Export history · {visitor}</strong>
+              <Button
+                variant="outline"
+                disabled={pending}
+                mix={change({ days, filter })}
+              >
+                Show all users
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-600">
+              Select a user to see their exported versions and section changes.
+              Guests are grouped by browser tab.
+            </p>
+          )}
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-left text-sm tabular-nums">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  {[
+                    'Hour (UTC)',
+                    'Activity',
+                    'HTTP',
+                    'Input',
+                    'Output',
+                    'User',
+                    'Version and changes',
+                  ].map((label) => (
+                    <th className="p-3" key={label}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.events.map((row) => (
+                  <tr className="border-t" key={row.id}>
+                    <td className="p-3 whitespace-nowrap">{hour(row.hour)}</td>
+                    <td className="p-3 font-medium">
+                      {row.format
+                        ? row.format.toUpperCase() + ' export'
+                        : row.activity}
+                    </td>
+                    <td
+                      className={
+                        row.status >= 400
+                          ? 'p-3 font-semibold text-red-700'
+                          : 'p-3 text-emerald-800'
+                      }
+                    >
+                      {row.status}
+                    </td>
+                    <td className="p-3">{count(row.input)}</td>
+                    <td className="p-3">{count(row.output)}</td>
+                    <td className="p-3">
+                      {row.visitor ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer font-mono text-blue-700 underline underline-offset-2"
+                          disabled={pending}
+                          mix={change({
+                            days,
+                            filter: 'Submissions',
+                            visitor: row.visitor,
+                          })}
+                        >
+                          {row.visitor}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="p-3">
+                      {row.revision ? (
+                        <>
+                          <strong>v{row.revision}</strong> · {row.changes}
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!data.events.length ? (
+              <p className="p-5 text-center text-sm text-slate-600">
+                No matching activity.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex justify-end gap-2">
+            {query.before ? (
+              <Button
+                variant="outline"
+                disabled={pending}
+                mix={change({ days, filter, visitor })}
+              >
+                Newest
+              </Button>
+            ) : null}
+            {before ? (
+              <Button
+                variant="outline"
+                disabled={pending}
+                mix={change({ days, filter, visitor, before })}
+              >
+                Older entries
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-xs text-slate-600">
+            Each user’s first click on Export PDF or Export DOCX for a distinct
+            version counts once during retention. The first format is shown.
+            Hours are rounded down. Log filters leave overall totals unchanged.
+          </p>
+        </section>
+      </div>
+    );
+  };
+}

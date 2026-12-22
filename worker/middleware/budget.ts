@@ -1,6 +1,7 @@
 import type { Middleware } from 'remix/router';
 import { RESUME_HEADER } from '../../shared/visitor.ts';
 import type { BudgetPolicy } from '../lib/budget.ts';
+import { networkHash } from '../lib/network.ts';
 import { apiError } from '../lib/response.ts';
 import { challenge, verifyVisitor } from '../lib/turnstile.ts';
 
@@ -25,14 +26,7 @@ export function createBudgetGuard(
         .get('Cookie')
         ?.match(/(?:^|;\s*)__Host-scc-visitor=([a-f0-9-]{36})(?:;|$)/)?.[1];
     }
-    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(ip),
-    );
-    const network = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('');
+    const network = await networkHash(request);
     const verified = requireVerification
       ? await verifyVisitor(env, request)
       : false;

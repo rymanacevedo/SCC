@@ -7,6 +7,7 @@ import {
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { completedSections } from './builder/finish-up.tsx';
 import { FinishUpPage } from './pages/finish-up.tsx';
@@ -129,6 +130,7 @@ afterEach(() => {
 test('Skills markup carries values and errors; finish-up lists completed Sections and discloses tab storage', async () => {
   const html = await renderToString(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{ other: ['Typed skill'] }}
       errors={{ other: ['Field error'], _form: ['Form error'] }}
@@ -140,7 +142,11 @@ test('Skills markup carries values and errors; finish-up lists completed Section
   expect(html).toContain('Form error');
   expect(html).not.toContain('No skills added yet.');
   const empty = await renderToString(
-    <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+    <SkillsPage
+      user={{}}
+      url={new URL('https://scc.example/skills')}
+      values={{}}
+    />,
   );
   expect(empty).toContain('No skills added yet.');
   expect(empty).toContain('6 of 6 remaining');
@@ -154,6 +160,8 @@ test('Skills markup carries values and errors; finish-up lists completed Section
     />,
   );
   expect(finish).not.toContain('Start over');
+  expect(finish).toContain('123-456-7890');
+  expect(finish).not.toContain('1234567890');
   expect(finish).toMatch(
     /<button[^>]*type="submit"[^>]*>Preview Resume<\/button>/,
   );
@@ -191,7 +199,11 @@ test('Skills without employment history shows ten ordered choices without fetchi
     return Response.error();
   }) as unknown as typeof fetch;
   const view = render(
-    <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+    <SkillsPage
+      user={{}}
+      url={new URL('https://scc.example/skills')}
+      values={{}}
+    />,
   );
   cleanups.push(view.cleanup);
   expect(Array.from(view.$$('aside h3'), (node) => node.textContent)).toEqual([
@@ -226,7 +238,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
   globalThis.fetch = (async (path: RequestInfo | URL, init?: RequestInit) => {
     calls++;
     expect(path).toBe('/api/skills');
-    expect(JSON.parse(String(init?.body))).toEqual({ prompt: 'job' });
+    expect(JSON.parse(requestBodyText(init?.body))).toEqual({ prompt: 'job' });
     return Response.json({
       expertRecommended: ['Teamwork'],
       other: ['Communication'],
@@ -234,6 +246,7 @@ test('Skills Suggestions call the API client and become selected only on click; 
   }) as unknown as typeof fetch;
   const view = render(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       prompt="job"
@@ -285,6 +298,7 @@ test('Skills failed Suggestions show fixed unavailable copy and still allow answ
     )) as unknown as typeof fetch;
   const view = render(
     <SkillsPage
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       prompt="job"

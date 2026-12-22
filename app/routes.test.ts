@@ -11,7 +11,7 @@ function record<F>(method: F): F {
     return call(pattern, ...rest);
   }) as unknown as F;
 }
-mock.module('remix/routes', () => ({
+void mock.module('remix/routes', () => ({
   ...remixRoutes,
   get: record(get),
   post: record(post),

@@ -59,10 +59,19 @@ const REQUIRED_WORKER_KEYS = [
   'OPENAI_API_KEY',
 ];
 const OPTIONAL_WORKER_KEYS = [
+  'ADMIN_ORIGIN',
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
+  'EMAIL_HASH_PEPPER',
+  'RESEND_API_KEY',
+  'RESEND_BASE_URL',
+  'RESEND_WEBHOOK_SECRET',
+  'EMAIL_FROM',
+  'TIMELINE_RETENTION_DAYS',
+  'EMAIL_DAILY_LIMIT',
+  'RESEND_COOLDOWN_SECONDS',
 ];
 
 test('the Worker environment schema declares the required and optional keys', () => {
@@ -200,12 +209,16 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the five credentials as secrets and nothing else', () => {
+test('the environment schema marks the nine credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
+    'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
     'GITHUB_TOKEN',
     'OPENAI_API_KEY',
+    'RESEND_API_KEY',
+    'RESEND_WEBHOOK_SECRET',
+    'SCC_E2E_WEBHOOK_SECRET',
     'TURNSTILE_SECRET_KEY',
   ]);
 }, SPAWN_TIMEOUT);
@@ -227,6 +240,8 @@ const FLOW_TEST_VALUES = {
   OPENAI_API_KEY: 'flow-stub',
   OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
   OPENAI_MODEL: 'gpt-5-nano',
+  RESEND_API_KEY: 'flow-stub',
+  RESEND_BASE_URL: 'http://127.0.0.1:8788',
 };
 
 function workerAccepts(values: Record<string, string>): boolean {
@@ -310,7 +325,23 @@ const SCHEMA_CASES: SchemaCase[] = [
     { OPENAI_BASE_URL: ' https://api.example.com/v1 ' },
     true,
   ),
+  changed(
+    'a Resend base URL that is not a URL',
+    { RESEND_BASE_URL: 'nope' },
+    false,
+    { key: 'RESEND_BASE_URL', reason: /Invalid URL/ },
+  ),
   changed('a model id with a slash', { OPENAI_MODEL: 'qwen/qwen3:8b' }, true),
+  changed('a retention in whole days', { TIMELINE_RETENTION_DAYS: '90' }, true),
+  changed('a zero retention', { TIMELINE_RETENTION_DAYS: '0' }, false, {
+    key: 'TIMELINE_RETENTION_DAYS',
+    reason: MATCH,
+  }),
+  changed('a daily email limit', { EMAIL_DAILY_LIMIT: '250' }, true),
+  changed('a zero daily email limit', { EMAIL_DAILY_LIMIT: '0' }, false, {
+    key: 'EMAIL_DAILY_LIMIT',
+    reason: MATCH,
+  }),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {
     key: 'ALLOWED_COUNTRIES',
     reason: MATCH,

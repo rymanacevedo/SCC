@@ -2,7 +2,9 @@
 
 On/off switches served by [Flagship](https://developers.cloudflare.com/flagship/)
 through the `FLAGS` binding in `wrangler.jsonc`. The Worker evaluates flags
-locally, so a flip is live on the next request and needs no deploy.
+locally, so a flip is live on the next request and needs no deploy. Because
+Flagship's binding cannot enumerate flags, `shared/flags.ts` is the canonical
+key set that both the Worker and the app read.
 
 | piece | file |
 |---|---|

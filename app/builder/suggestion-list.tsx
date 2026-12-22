@@ -12,40 +12,75 @@ import {
 
 interface SuggestionPanelProps {
   title: string;
-  suggestions: Pick<Suggestions<unknown>, 'state' | 'failure' | 'retry'>;
+  suggestions: Pick<
+    Suggestions<unknown>,
+    'state' | 'failure' | 'retry' | 'value'
+  >;
+  onRegenerate?: () => void;
   children?: RemixNode;
 }
 
 export function SuggestionPanel(handle: Handle<SuggestionPanelProps>) {
   return () => {
-    const { title, suggestions, children } = handle.props;
-    const { state, failure } = suggestions;
-    let body: RemixNode = children;
-    if (state === 'idle' || state === 'loading') {
-      body = (
-        <Spinner label="Loading Suggestions…" className="h-80 items-start" />
-      );
-    } else if (state === 'error' && failure) {
-      body = (
-        <div className="space-y-3 rounded-md border p-4">
-          <p role="status" className="text-sm text-gray-600">
-            {SUGGESTION_FAILURE_MESSAGES[failure]}
-          </p>
-          {canRetrySuggestions(failure) ? (
+    const { title, suggestions, children, onRegenerate } = handle.props;
+    const { state, failure, value } = suggestions;
+    const loaded = value !== undefined;
+    const pending = state === 'loading' || state === 'idle';
+    return (
+      <div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base text-gray-900">{title}</h2>
+          {onRegenerate && loaded && !failure ? (
             <Button
               variant="outline"
-              mix={on('click', () => suggestions.retry())}
+              className="gap-2"
+              disabled={pending}
+              mix={on('click', onRegenerate)}
             >
-              Retry
+              {pending ? (
+                <Spinner inline label="Regenerating…" />
+              ) : (
+                <>
+                  <svg
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M21 3v6h-6M3 21v-6h6M3 9a9 9 0 0 1 15-3l3 3M21 15a9 9 0 0 1-15 3l-3-3" />
+                  </svg>
+                  Regenerate
+                </>
+              )}
             </Button>
           ) : null}
         </div>
-      );
-    }
-    return (
-      <div>
-        <h2 className="mb-3 text-base text-gray-900">{title}</h2>
-        {body}
+        {pending && !loaded ? (
+          <Spinner label="Loading Suggestions…" className="h-80 items-start" />
+        ) : null}
+        {failure ? (
+          <div className="mb-3 space-y-3 rounded-md border p-4">
+            <p role="status" className="text-sm text-gray-600">
+              {SUGGESTION_FAILURE_MESSAGES[failure]}
+              {loaded
+                ? ' Your previous suggestions are still available.'
+                : null}
+            </p>
+            {canRetrySuggestions(failure) ? (
+              <Button
+                variant="outline"
+                mix={on('click', () => suggestions.retry())}
+              >
+                Retry
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {loaded ? children : null}
       </div>
     );
   };

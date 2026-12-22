@@ -13,15 +13,11 @@ import {
 import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import type { Envelope, UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
-import {
-  checkbox,
-  entryFormValues,
-  type FormValues,
-  isChecked,
-} from './form.ts';
+import { ENTRY_CAP_ERRORS, withEntryCap } from './entry-cap.ts';
+import { entryFormValues, type FormValues, isChecked } from './form.ts';
 import { createEntryHub } from './hub.tsx';
 
-export const EDUCATION_CAP_ERROR = 'You can add up to three schools.';
+export const EDUCATION_CAP_ERROR = ENTRY_CAP_ERRORS.education;
 function findEducation(envelope: Envelope, url: URL) {
   return findEducationEntry(
     envelope.user,
@@ -96,26 +92,17 @@ export function educationControllers(storage: UserStorage) {
     const entry = findEducation(envelope, url);
     if (!entry?.educationLevel || !entry.educationId) return '/education-level';
   };
-  function withEducationCap<T extends z.ZodMiniType>(
+  const withEducationCap = <T extends z.ZodMiniType>(
     schema: T,
     envelope: Envelope,
     url: URL,
-  ) {
-    const id = findEducation(envelope, url)?.educationId;
-    return schema.check(
-      z.superRefine((_value, ctx) => {
-        if (
-          (envelope.user.education?.length ?? 0) >= 3 &&
-          !envelope.user.education?.some((entry) => entry.educationId === id)
-        )
-          ctx.addIssue({
-            code: 'custom',
-            path: ['schoolName'],
-            message: EDUCATION_CAP_ERROR,
-          });
-      }),
+  ) =>
+    withEntryCap(
+      schema,
+      'education',
+      envelope,
+      findEducation(envelope, url)?.educationId,
     );
-  }
   const education = createBuilderController({
     route: 'education',
     schema: (envelope, url) => {
@@ -156,27 +143,25 @@ export function educationControllers(storage: UserStorage) {
               ),
             }),
           ),
-          z
-            .extend(BaseEducationSchema, { currentlyEnrolled: checkbox() })
-            .check(
-              z.superRefine((value, ctx) => {
-                if (!value.degree.trim())
-                  ctx.addIssue({
-                    code: 'custom',
-                    path: ['degree'],
-                    message: 'Degree is required.',
-                  });
-                if (
-                  value.educationLevel !== 'Certificate' &&
-                  !value.location.trim()
-                )
-                  ctx.addIssue({
-                    code: 'custom',
-                    path: ['location'],
-                    message: 'Location is required.',
-                  });
-              }),
-            ),
+          BaseEducationSchema.check(
+            z.superRefine((value, ctx) => {
+              if (!value.degree.trim())
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['degree'],
+                  message: 'Degree is required.',
+                });
+              if (
+                value.educationLevel !== 'Certificate' &&
+                !value.location.trim()
+              )
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['location'],
+                  message: 'Location is required.',
+                });
+            }),
+          ),
         ),
         envelope,
         url,

@@ -15,13 +15,18 @@ import { experienceControllers } from './builder/experience.tsx';
 import { createFinishUpController } from './builder/finish-up.tsx';
 import { skillsFormSchema } from './builder/skills.ts';
 import { isNotFoundResponse, reportErrorTelemetry } from './error-reporting.ts';
+import { flags } from './flags.ts';
 import { ErrorPage, NotFoundPage } from './pages/error.tsx';
 import { HomePage } from './pages/home.tsx';
 import { InfoPage } from './pages/info.tsx';
+import { PrivacyPage } from './pages/privacy.tsx';
 import { Shell } from './pages/shell.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { SummaryPage } from './pages/summary.tsx';
+import { TimelinePage } from './pages/timeline.tsx';
 import { createResumeController } from './resume/controller.tsx';
+import { TIMELINE_PAGE } from './timeline/paths.ts';
+import { syncRunner, withSync } from './timeline/sync-runner.ts';
 import { type UserStorage, userStorage } from './user.ts';
 
 export const builderPageIds = {
@@ -64,13 +69,33 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     },
   });
 
-  const routes = route({ home: get('/') });
+  const routes = route({
+    home: get('/'),
+    admin: get('/admin'),
+    privacy: get('/privacy'),
+    timeline: get(TIMELINE_PAGE),
+  });
   router.map(
     routes,
     createController(routes, {
       actions: {
+        async admin({ render }) {
+          if (!(await flags.load()).adminDashboard) {
+            if (location.pathname === '/admin' && location.hash)
+              history.replaceState(history.state, '', '/admin');
+            return render(<NotFoundPage />, { status: 404 });
+          }
+          const { AdminPage } = await import('./pages/admin.tsx');
+          return render(<AdminPage />);
+        },
         home({ render }) {
           return render(<HomePage />);
+        },
+        privacy({ render }) {
+          return render(<PrivacyPage />);
+        },
+        timeline({ render }) {
+          return render(<TimelinePage />);
         },
       },
     }),
@@ -83,7 +108,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     read: () => storage.read(),
     prepare: () => storage.clearDrafts(),
     write: (value) => storage.write('info', value),
-    next: '/experience',
   });
   const skills = createBuilderController({
     route: builderPageIds.skills,
@@ -91,7 +115,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     page: SkillsPage,
     read: () => storage.read(),
     write: (value) => storage.write('skills', value),
-    next: '/summary',
   });
   const finishUp = createFinishUpController(storage);
   const resume = createResumeController(storage);
@@ -104,7 +127,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
     page: SummaryPage,
     read: () => storage.read(),
     write: (value) => storage.write('summary', value),
-    next: '/finish-up',
   });
   for (const item of experienceControllers(storage))
     router.map(item.routes, item.controller);
@@ -114,7 +136,7 @@ export function createAppRouter(storage: UserStorage = userStorage) {
   router.map(summary.routes, summary.controller);
   return router;
 }
-export const router = createAppRouter();
+export const router = createAppRouter(withSync(userStorage, syncRunner));
 type AppContext = RouterContext<typeof router>;
 declare module 'remix' {
   interface RouterTypes {

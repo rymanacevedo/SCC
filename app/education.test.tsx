@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
+import type { RemixNode } from 'remix/component/jsx-runtime';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { BaseEducationSchema } from '../shared/schemas/education.ts';
 import { UserSchema } from '../shared/schemas/user.ts';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { SAVE_ERROR } from './builder/controller.tsx';
 import {
   EDUCATION_CAP_ERROR,
   educationControllers,
@@ -124,6 +126,7 @@ test('education Controller tests add three, refuse fourth, edit by id at cap, de
       degree: 'Biology',
       location: 'Boston',
       graduationDate: '2024',
+      currentlyEnrolled: 'on',
     }),
   );
   expect(committed.headers.get('Location')).toBe('/education-summary');
@@ -135,9 +138,10 @@ test('education Controller tests add three, refuse fourth, edit by id at cap, de
             educationId: first!.educationId,
             schoolName: 'Edited',
             degree: 'Biology',
+            currentlyEnrolled: true,
           },
-          { educationId: second!.educationId },
-          { schoolName: 'Third' },
+          { educationId: second!.educationId, currentlyEnrolled: false },
+          { schoolName: 'Third', currentlyEnrolled: false },
         ],
       },
       drafts: {},
@@ -238,13 +242,16 @@ test('education Draft reload, guard redirects, Hub clearing and failed commit pr
   ).toBe(500);
   expect(mock.getItem(STORAGE_KEY)).toBe(before);
   expect(
-    builderNav('education-entry', new URL(`https://scc.example${entryPath}`))
-      .previous,
+    builderNav(
+      'education-entry',
+      new URL(`https://scc.example${entryPath}`),
+      {},
+    ).previous,
   ).toBe(`/education?educationId=${id}`);
 });
-test('stored User with four schools parses, reloads and renders, while Hub clears only education Draft', async () => {
+test('stored User with three schools parses, reloads and renders, while Hub clears only education Draft', async () => {
   const { storage, router } = setupEducation();
-  const entries = Array.from({ length: 4 }, (_, index) => ({
+  const entries = Array.from({ length: 3 }, (_, index) => ({
     educationId: `school-${index}`,
     schoolName: `School ${index}`,
     graduationDate: String(2020 + index),
@@ -267,27 +274,28 @@ test('stored User with four schools parses, reloads and renders, while Hub clear
   });
   const html = await renderToString(
     <EducationSummaryPage
+      user={{}}
       url={new URL('https://scc.example/education-summary')}
       values={{}}
       entries={entries}
     />,
   );
   for (const entry of entries) expect(html).toContain(entry.schoolName);
-  expect(html.indexOf('School 3')).toBeLessThan(html.indexOf('School 0'));
+  expect(html.indexOf('School 2')).toBeLessThan(html.indexOf('School 0'));
   expect(html).toContain(
-    'educationId=school-3&amp;returnUrl=%2Feducation-summary',
+    'educationId=school-2&amp;returnUrl=%2Feducation-summary',
   );
   const hub = new DOMParser().parseFromString(html, 'text/html');
   expect(
     Array.from(hub.querySelectorAll('article > span')).map(
       (badge) => badge.textContent,
     ),
-  ).toEqual(['1', '2', '3', '4']);
+  ).toEqual(['1', '2', '3']);
   expect(
     hub
       .querySelector('article input[name="educationId"]')
       ?.getAttribute('value'),
-  ).toBe('school-3');
+  ).toBe('school-2');
   expect(html).toContain('+ Add another education entry');
   expect(
     hub.querySelector('nav button[type="submit"]')?.textContent?.trim(),
@@ -327,9 +335,10 @@ test('education helpers normalize degrees, trim certificate location, sort witho
       }).success,
     ).toBe(true);
 });
-test('education Component tests render inline year and cap errors and retain typed fields', async () => {
+test('education Component tests render inline year errors and retain typed fields', async () => {
   const html = await renderToString(
     <EducationEntryPage
+      user={{}}
       url={new URL('https://scc.example/education-entry')}
       values={{
         educationId: 'id',
@@ -346,15 +355,61 @@ test('education Component tests render inline year and cap errors and retain typ
   expect(html).toContain('value="98"');
   expect(html).toContain('aria-invalid="true"');
   expect(html).toMatch(/id="currentlyEnrolled"[^>]*checked/);
-  const cap = await renderToString(
-    <EducationPage
-      url={new URL('https://scc.example/education')}
-      values={{ schoolName: 'Fourth' }}
-      errors={{ schoolName: [EDUCATION_CAP_ERROR] }}
-    />,
+});
+test('both Education Steps show the school cap as a form error even when Draft saving fails', async () => {
+  const { storage, mock } = setupEducation();
+  storage.write(
+    'education',
+    ['First', 'Second', 'Third'].map((schoolName) => ({
+      educationId: schoolName,
+      schoolName,
+    })),
   );
-  expect(cap).toContain(EDUCATION_CAP_ERROR);
-  expect(cap).toContain('value="Fourth"');
+  storage.writeDraft('education', {
+    educationId: 'fourth',
+    schoolName: 'Fourth',
+    educationLevel: 'Certificate',
+  });
+  const [, school, entry] = educationControllers(storage);
+  for (const [controller, path, field, value] of [
+    [school, '/education', 'schoolName', 'Fourth'],
+    [entry, '/education-entry', 'graduationDate', '2020'],
+  ] as const) {
+    const action = controller?.controller.actions.action;
+    if (typeof action !== 'function') throw Error('Expected submit action');
+    const request = builderRequest(path + '?educationId=fourth', {
+      [field]: value,
+    });
+    let page: RemixNode = null;
+    await action({
+      request,
+      url: new URL(request.url),
+      render(node: RemixNode) {
+        page = node;
+        return new Response();
+      },
+    } as never);
+    const view = render(page);
+    try {
+      const input = view.$(`[name="${field}"]`) as HTMLInputElement;
+      expect(input.value).toBe(value);
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      expect(view.$('form > [role="alert"]')?.textContent).toBe(
+        EDUCATION_CAP_ERROR,
+      );
+      mock.setItem = () => {
+        throw Error('quota');
+      };
+      await view.act(() => {
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(
+        Array.from(view.$$('[role="alert"]'), (alert) => alert.textContent),
+      ).toEqual([EDUCATION_CAP_ERROR, SAVE_ERROR]);
+    } finally {
+      view.cleanup();
+    }
+  }
 });
 test('typing a half-finished school persists its Draft through the real page callback', async () => {
   const { mock, storage, router } = setupEducation();
@@ -405,6 +460,7 @@ test('typing a half-finished school persists its Draft through the real page cal
 test('Education level offers each level as a submit button and marks the saved choice for Revisit', async () => {
   const html = await renderToString(
     <EducationLevelPage
+      user={{}}
       url={new URL('https://scc.example/education-level')}
       values={{ educationLevel: 'Certificate' }}
     />,

@@ -8,6 +8,7 @@ import { guardStep, hrefWithReturn, validatedReturnUrl } from '../steps.ts';
 import { type Envelope, serializePrompt, type UserStorage } from '../user.ts';
 import { createBuilderController, SAVE_ERROR } from './controller.tsx';
 import { detailsFormSchema } from './details.ts';
+import { ENTRY_CAP_ERRORS, withEntryCap } from './entry-cap.ts';
 import {
   checkbox,
   entryFormValues,
@@ -16,6 +17,7 @@ import {
 } from './form.ts';
 import { createEntryHub } from './hub.tsx';
 
+export const EXPERIENCE_CAP_ERROR = ENTRY_CAP_ERRORS.experience;
 const experienceHubPath = '/experience-summary';
 function findExperience(envelope: Envelope, id: string | null) {
   const draft = envelope.drafts.experience;
@@ -57,17 +59,30 @@ export function experienceControllers(storage: UserStorage) {
         : SAVE_ERROR;
     },
   };
-  const experienceSchema = z.pipe(
-    z.extend(BaseExperienceSchema, { currentlyEmployed: checkbox() }),
-    z.transform((job) => ({
+  const serializeExperienceDates = z.transform(
+    (job: z.infer<typeof BaseExperienceSchema>) => ({
       ...job,
       startDate: job.startDate.toISOString(),
       endDate: job.endDate?.toISOString(),
-    })),
+    }),
   );
+  const experienceFormSchema = z.pipe(
+    z.extend(BaseExperienceSchema, { currentlyEmployed: checkbox() }),
+    serializeExperienceDates,
+  );
+  const experienceEntrySchema = z.pipe(
+    BaseExperienceSchema,
+    serializeExperienceDates,
+  );
+  const capped = <T extends z.ZodMiniType>(
+    schema: T,
+    envelope: Envelope,
+    url: URL,
+  ) =>
+    withEntryCap(schema, 'experience', envelope, url.searchParams.get('jobId'));
   const experience = createBuilderController({
     route: 'experience',
-    schema: experienceSchema,
+    schema: (envelope, url) => capped(experienceFormSchema, envelope, url),
     page: ExperiencePage,
     pageProps,
     read: () => storage.read(),
@@ -95,7 +110,7 @@ export function experienceControllers(storage: UserStorage) {
   });
   const entry = createBuilderController({
     route: 'experience-entry',
-    schema: detailsFormSchema,
+    schema: (envelope, url) => capped(detailsFormSchema, envelope, url),
     page: ExperienceEntryPage,
     read: () => storage.read(),
     prepare,
@@ -124,7 +139,7 @@ export function experienceControllers(storage: UserStorage) {
       const id = url.searchParams.get('jobId');
       const job = findExperience(envelope, id);
       if (!job || typed.jobId !== id) return { ok: false, error: 'not-found' };
-      const parsed = experienceSchema.safeParse({
+      const parsed = experienceEntrySchema.safeParse({
         ...job,
         details: typed.details,
       });

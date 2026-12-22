@@ -1,19 +1,14 @@
-import { SkillsSchema } from '../../shared/schemas/skills.ts';
+import { USER_LIMITS } from '../../shared/schemas/limits.ts';
+import {
+  SkillListSchema,
+  skillsTotalCheck,
+} from '../../shared/schemas/skills.ts';
 import { z } from '../../shared/zod.ts';
 import { filledStrings } from './form.ts';
-export const MAX_SKILLS = 6;
+export const MAX_SKILLS = USER_LIMITS.skills.total;
 export const skillsFormSchema = z
-  .extend(SkillsSchema, {
-    expertRecommended: filledStrings(),
-    other: filledStrings(),
+  .object({
+    expertRecommended: z.pipe(filledStrings(), SkillListSchema),
+    other: z.pipe(filledStrings(), SkillListSchema),
   })
-  .check(
-    z.refine(
-      (value) =>
-        value.expertRecommended.length + value.other.length <= MAX_SKILLS,
-      {
-        path: ['other'],
-        message: 'You can add up to six skills.',
-      },
-    ),
-  );
+  .check(skillsTotalCheck);

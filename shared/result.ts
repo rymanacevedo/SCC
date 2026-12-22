@@ -11,4 +11,10 @@ export type FailureCode =
   | 'server';
 export type Result<T> =
   | { ok: true; value: T }
-  | { ok: false; error: FailureCode; status?: number };
+  | {
+      ok: false;
+      error: FailureCode;
+      status?: number;
+      retryAfter?: string;
+      code?: string;
+    };

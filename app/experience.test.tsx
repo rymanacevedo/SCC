@@ -1,8 +1,14 @@
 import { afterEach, expect, test } from 'bun:test';
+import type { RemixNode } from 'remix/component/jsx-runtime';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { builderRequest, experience, info } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import {
+  EXPERIENCE_CAP_ERROR,
+  experienceControllers,
+} from './builder/experience.tsx';
 import { ExperienceEntryPage } from './pages/experience-entry.tsx';
 import { ExperienceSummaryPage } from './pages/experience-summary.tsx';
 import { ExperiencePage } from './pages/experience.tsx';
@@ -26,9 +32,19 @@ const jobForm = Object.fromEntries(
 );
 test('Experience journey adds two jobs, edits first by id, deletes second, reloads Draft, and continues', async () => {
   const { mock, storage, router } = setup();
-  for (const id of ['job-1', 'job-2']) {
+  for (const [id, checked] of [
+    ['job-1', true],
+    ['job-2', false],
+  ] as const) {
+    const submitted = checked
+      ? { ...jobForm, jobId: id }
+      : Object.fromEntries(
+          Object.entries({ ...jobForm, jobId: id }).filter(
+            ([key]) => key !== 'currentlyEmployed',
+          ),
+        );
     const response = await router.fetch(
-      builderRequest('/experience', { ...jobForm, jobId: id }),
+      builderRequest('/experience', submitted),
     );
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe(
@@ -79,8 +95,13 @@ test('Experience journey adds two jobs, edits first by id, deletes second, reloa
     value: {
       user: {
         experience: [
-          { jobId: 'job-1', employer: 'Changed', details: ['Updated'] },
-          { jobId: 'job-2' },
+          {
+            jobId: 'job-1',
+            employer: 'Changed',
+            currentlyEmployed: true,
+            details: ['Updated'],
+          },
+          { jobId: 'job-2', currentlyEmployed: false },
         ],
       },
     },
@@ -110,6 +131,47 @@ test('Experience journey adds two jobs, edits first by id, deletes second, reloa
       )
     ).headers.get('Location'),
   ).toBe('/finish-up');
+});
+test('continuing from the Experience Hub page with saved education opens the Education Hub page, keeping one entry', async () => {
+  const { storage, router } = setup();
+  storage.writeEntry('experience', experience[0]);
+  const school = {
+    educationId: 'school-1',
+    schoolName: 'Lakeside High School',
+  };
+  storage.writeEntry('education', school);
+  const continued = await router.fetch(
+    builderRequest('/experience-summary', {}),
+  );
+  expect(continued.headers.get('Location')).toBe('/education-summary');
+  expect(
+    (await router.fetch(builderRequest('/education-summary'))).status,
+  ).toBe(200);
+  expect(storage.read()).toMatchObject({
+    value: { user: { education: [school] } },
+  });
+  expect(
+    (
+      await router.fetch(
+        builderRequest('/experience-summary?returnUrl=%2Fresume', {}),
+      )
+    ).headers.get('Location'),
+  ).toBe('/resume');
+});
+test('Previous from a new job goes to the Experience Hub page once the User has entries', async () => {
+  const html = await renderToString(
+    <ExperiencePage
+      url={new URL('https://scc.example/experience')}
+      values={{}}
+      user={{ info, experience }}
+    />,
+  );
+  expect(
+    new DOMParser()
+      .parseFromString(html, 'text/html')
+      .querySelector('form nav a')
+      ?.getAttribute('href'),
+  ).toBe('/experience-summary');
 });
 test('unknown ids redirect to Hub; landing on Hub clears Draft; invalid and failed writes preserve User', async () => {
   const { mock, storage, router } = setup();
@@ -170,6 +232,7 @@ test('detail rows preserve identity, DOM nodes and focus while typing, adding an
   }) as unknown as typeof fetch;
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', details: ['First', 'Second'], prompt: 'job' }}
       saveDraft={(values) => {
@@ -225,7 +288,9 @@ test('detail rows preserve identity, DOM nodes and focus while typing, adding an
   expect(reloaded.read()).toMatchObject({
     value: { drafts: { experience: { details: ['Second', 'Third'] } } },
   });
-  expect(JSON.parse(String(request?.body))).toEqual({ prompt: 'job' });
+  expect(JSON.parse(requestBodyText(request?.body))).toEqual({
+    prompt: 'job',
+  });
 });
 test('Experience Suggestions fail with fixed copy and do not overwrite details; Previous and Revisit carry identity', async () => {
   globalThis.fetch = (async () =>
@@ -235,6 +300,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
     )) as unknown as typeof fetch;
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', details: ['Typed'], prompt: 'job' }}
     />,
@@ -250,6 +316,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
   expect(view.$('nav a')?.getAttribute('href')).toBe('/experience?jobId=job-1');
   const html = await renderToString(
     <ExperienceSummaryPage
+      user={{}}
       url={new URL('https://scc.example/experience-summary')}
       values={{}}
       entries={experience}
@@ -284,6 +351,7 @@ test('partially answered Experience fields survive reload through the Draft enve
   const { mock, storage } = setup();
   const view = render(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
       values={{ jobId: 'partial-job' }}
       saveDraft={(typed) => {
@@ -318,13 +386,13 @@ test('partially answered Experience fields survive reload through the Draft enve
 test('Experience lays out month dates and a State select, with stored values preloaded', async () => {
   const html = await renderToString(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience?jobId=job-1')}
       values={{
         jobId: 'job-1',
         state: 'MA',
         startDate: '2020-01-01T00:00:00.000Z',
         endDate: '2024-06-30T00:00:00.000Z',
-        currentlyEmployed: 'false',
       }}
     />,
   );
@@ -342,14 +410,16 @@ test('Experience lays out month dates and a State select, with stored values pre
 test('"I currently work here" disables End date, and unticking enables it again', async () => {
   const stored = await renderToString(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
-      values={{ jobId: 'job-1', currentlyEmployed: 'true' }}
+      values={{ jobId: 'job-1', currentlyEmployed: 'on' }}
     />,
   );
   expect(stored).toMatch(/id="endDate"[^>]*\sdisabled[\s=/>]/);
   expect(stored).toMatch(/id="currentlyEmployed"[^>]*checked/);
   const view = render(
     <ExperiencePage
+      user={{}}
       url={new URL('https://scc.example/experience')}
       values={{ jobId: 'job-1' }}
     />,
@@ -370,7 +440,9 @@ test('"I currently work here" disables End date, and unticking enables it again'
 test('"I currently work here" toggle persists for the same values and resets when new values render', async () => {
   const url = new URL('https://scc.example/experience');
   const firstValues = { jobId: 'job-1' };
-  const view = render(<ExperiencePage url={url} values={firstValues} />);
+  const view = render(
+    <ExperiencePage user={{}} url={url} values={firstValues} />,
+  );
   cleanups.push(view.cleanup);
   const endDate = () => view.$('#endDate') as HTMLInputElement;
   const box = view.$('#currentlyEmployed') as HTMLInputElement;
@@ -386,24 +458,31 @@ test('"I currently work here" toggle persists for the same values and resets whe
   expect(endDate().disabled).toBe(true);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={firstValues} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={firstValues} />,
+    );
   });
   expect(endDate().disabled).toBe(true);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={{ jobId: 'job-2' }} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={{ jobId: 'job-2' }} />,
+    );
   });
   expect(endDate().disabled).toBe(false);
 
   await view.act(() => {
-    view.root.render(<ExperiencePage url={url} values={firstValues} />);
+    view.root.render(
+      <ExperiencePage user={{}} url={url} values={firstValues} />,
+    );
   });
   expect(endDate().disabled).toBe(false);
 
   const currentView = render(
     <ExperiencePage
+      user={{}}
       url={url}
-      values={{ jobId: 'job-3', currentlyEmployed: 'true' }}
+      values={{ jobId: 'job-3', currentlyEmployed: 'on' }}
     />,
   );
   cleanups.push(currentView.cleanup);
@@ -415,8 +494,9 @@ test('"I currently work here" toggle persists for the same values and resets whe
   await currentView.act(() => {
     currentView.root.render(
       <ExperiencePage
+        user={{}}
         url={url}
-        values={{ jobId: 'job-4', currentlyEmployed: 'true' }}
+        values={{ jobId: 'job-4', currentlyEmployed: 'on' }}
       />,
     );
   });
@@ -443,6 +523,7 @@ test('a picked Suggestion becomes a detail row; six details show the cap notice,
   });
   const view = render(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{
         jobId: 'job-1',
@@ -495,6 +576,7 @@ test('a picked Suggestion becomes a detail row; six details show the cap notice,
 test('an Experience entry without details shows the empty state and asks with the right article', async () => {
   const html = await renderToString(
     <ExperienceEntryPage
+      user={{}}
       url={new URL('https://scc.example/experience-entry?jobId=job-1')}
       values={{ jobId: 'job-1', jobTitle: 'Engineer' }}
       errors={{ details: ['You can add up to six details.'] }}
@@ -535,6 +617,7 @@ test('submitted details drop blanks and duplicates and refuse more than six', as
 test('Experience Hub Revisited from the Preview keeps the Preview as the target of card Edit, Delete and Add', async () => {
   const html = await renderToString(
     <ExperienceSummaryPage
+      user={{}}
       url={
         new URL('https://scc.example/experience-summary?returnUrl=%2Fresume')
       }
@@ -562,6 +645,7 @@ test('Experience Hub Revisited from the Preview keeps the Preview as the target 
   const offOrigin = new DOMParser().parseFromString(
     await renderToString(
       <ExperienceSummaryPage
+        user={{}}
         url={
           new URL(
             'https://scc.example/experience-summary?returnUrl=%2F%2Fevil.example',
@@ -592,6 +676,7 @@ test('Experience Hub Delete posts back to the same Hub URL, keeping other query 
       .parseFromString(
         await renderToString(
           <ExperienceSummaryPage
+            user={{}}
             url={new URL(`https://scc.example/experience-summary${search}`)}
             values={{}}
             entries={experience}
@@ -612,6 +697,7 @@ test('Experience Hub outside a Revisit sends Add into the ordinary Builder flow 
   const hub = new DOMParser().parseFromString(
     await renderToString(
       <ExperienceSummaryPage
+        user={{}}
         url={new URL('https://scc.example/experience-summary')}
         values={{}}
         entries={experience}
@@ -670,3 +756,74 @@ for (const [origin, destination] of [
     expect(await location(hub, {})).toBe(destination);
   });
 }
+test('a sixteenth job is refused with a Form error while the fifteen saved jobs stay editable', async () => {
+  const { storage, router } = setup();
+  const jobs = Array.from({ length: 15 }, (_, index) => ({
+    ...experience[0],
+    jobId: `job-${index + 1}`,
+  }));
+  storage.write('experience', jobs);
+  const [form, entry] = experienceControllers(storage);
+  async function formAlert(
+    controller: typeof form,
+    path: string,
+    values: Record<string, string>,
+  ) {
+    const action = controller?.controller.actions.action;
+    if (typeof action !== 'function') throw Error('Expected submit action');
+    const request = builderRequest(path, values);
+    let page: RemixNode = null;
+    let status: number | undefined;
+    await action({
+      request,
+      url: new URL(request.url),
+      render(node: RemixNode, init?: ResponseInit) {
+        page = node;
+        status = init?.status;
+        return new Response();
+      },
+    } as never);
+    const view = render(page);
+    try {
+      return [status, view.$('form > [role="alert"]')?.textContent];
+    } finally {
+      view.cleanup();
+    }
+  }
+  expect(EXPERIENCE_CAP_ERROR).toBe('You can add up to 15 jobs.');
+  expect(
+    await formAlert(form, '/experience', { ...jobForm, jobId: 'job-16' }),
+  ).toEqual([400, EXPERIENCE_CAP_ERROR]);
+  expect(storage.read()).toMatchObject({
+    value: { user: { experience: jobs }, drafts: {} },
+  });
+
+  storage.writeDraft('experience', { ...experience[0], jobId: 'job-16' });
+  expect(
+    await formAlert(entry, '/experience-entry?jobId=job-16', {
+      jobId: 'job-16',
+      details: 'Built software',
+    }),
+  ).toEqual([400, EXPERIENCE_CAP_ERROR]);
+  storage.clearDrafts();
+
+  const edited = await router.fetch(
+    builderRequest('/experience?jobId=job-15', {
+      ...jobForm,
+      jobId: 'job-15',
+      employer: 'Changed',
+    }),
+  );
+  expect(edited.status).toBe(303);
+  const saved = await router.fetch(
+    builderRequest('/experience-entry?jobId=job-15', {
+      jobId: 'job-15',
+      details: 'Built software',
+    }),
+  );
+  expect(saved.status).toBe(303);
+  const stored = storage.read();
+  if (!stored.ok) throw Error('Expected a readable User');
+  expect(stored.value.user.experience).toHaveLength(15);
+  expect(stored.value.user.experience?.[14]?.employer).toBe('Changed');
+});

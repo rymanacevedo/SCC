@@ -1,4 +1,5 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
+import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
 
 const MAX_JSON_BYTES_PER_CODE_UNIT = 6;
 const JSON_STRUCTURE_BYTES = 1024;
@@ -7,14 +8,22 @@ export function jsonBodyLimit(maxStringLength: number) {
   return maxStringLength * MAX_JSON_BYTES_PER_CODE_UNIT + JSON_STRUCTURE_BYTES;
 }
 
+export const saveRequestBodyLimit =
+  jsonBodyLimit(SAVE_REQUEST_SIZE.stringLength) +
+  SAVE_REQUEST_SIZE.structureBytes;
+
 export type BoundedJson =
   | { ok: true; value: unknown }
   | { ok: false; reason: 'too_large' };
 
-export async function readBoundedJson(
+export type BoundedBody =
+  | { ok: true; text: string }
+  | { ok: false; reason: 'too_large' };
+
+export async function readBoundedBody(
   request: Request,
   maxBytes: number,
-): Promise<BoundedJson> {
+): Promise<BoundedBody> {
   const declared = Number(request.headers.get('Content-Length'));
   if (declared > maxBytes) {
     await request.body?.cancel();
@@ -22,5 +31,13 @@ export async function readBoundedJson(
   }
   const { text, truncated } = await readBoundedText(request.body, maxBytes);
   if (truncated) return { ok: false, reason: 'too_large' };
-  return { ok: true, value: JSON.parse(text) };
+  return { ok: true, text };
+}
+
+export async function readBoundedJson(
+  request: Request,
+  maxBytes: number,
+): Promise<BoundedJson> {
+  const body = await readBoundedBody(request, maxBytes);
+  return body.ok ? { ok: true, value: JSON.parse(body.text) } : body;
 }

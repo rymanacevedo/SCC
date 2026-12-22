@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { type FlagsEnv, readFlags } from './flags.ts';
+import { type FlagsEnv, readFlags, workerFlags } from './flags.ts';
 
 const defaults = { alpha: false, beta: false, gamma: true };
 
@@ -25,7 +25,7 @@ test('readFlags asks for every known flag with its schema default', async () => 
     beta: false,
     gamma: true,
   });
-  expect(reads.toSorted()).toEqual([
+  expect(reads.toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
     ['alpha', false],
     ['beta', false],
     ['gamma', true],
@@ -43,4 +43,22 @@ test('a failing key keeps its default while the others still resolve', async () 
     beta: false,
     gamma: false,
   });
+});
+
+test('only the complete Flow setup overrides an off personalHistory flag', async () => {
+  const { env } = stubBinding({ personalHistory: false });
+  const model = {
+    ...env,
+    OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
+    OPENAI_API_KEY: 'flow-stub',
+  };
+  const email = {
+    RESEND_BASE_URL: 'http://127.0.0.1:8788',
+    RESEND_API_KEY: 'flow-stub',
+  };
+  expect((await workerFlags(model)).personalHistory).toBe(false);
+  expect((await workerFlags({ ...env, ...email })).personalHistory).toBe(false);
+  expect((await workerFlags({ ...model, ...email })).personalHistory).toBe(
+    true,
+  );
 });

@@ -3,6 +3,7 @@ import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import {
   builderRequest,
+  info,
   summary,
   summaryUser,
 } from '../../test/builder-fixtures.ts';
@@ -15,6 +16,7 @@ import { renderDocx } from './docx.ts';
 import { createOutline } from './outline.ts';
 import { renderPdf } from './pdf.ts';
 import { Preview } from './preview.tsx';
+import { exportReport } from './submission.ts';
 
 const user = { ...summaryUser, summary: { summary } };
 const outline = createOutline(user);
@@ -24,7 +26,7 @@ test('full User produces the ordered semantic Outline without styling', () => {
     {
       section: 'info',
       kind: 'contact-line',
-      text: 'ada@example.com | 1234567890',
+      text: 'ada@example.com | 123-456-7890',
     },
     { section: 'info', kind: 'spacer', text: '' },
     { section: 'summary', kind: 'section-title', text: 'SUMMARY' },
@@ -72,6 +74,12 @@ test('partial User includes only present content; education sorts without mutati
   ).toEqual(['Current', 'New', 'Old', 'Certificate']);
   expect(education[0]!.schoolName).toBe('Old');
 });
+test('contact line passes an unexpected stored phone through unchanged and omits an empty one', () => {
+  const contact = (phone: string) =>
+    createOutline({ info: { ...summaryUser.info!, phone } })[1]!.text;
+  expect(contact('555-12')).toBe('ada@example.com | 555-12');
+  expect(contact('')).toBe('ada@example.com');
+});
 test('Preview contains every Block in order and one Edit link per Section that Revisits from the Preview', async () => {
   const html = await renderToString(<Preview outline={outline} />);
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -108,6 +116,14 @@ test('Preview contains every Block in order and one Edit link per Section that R
   expect(partial).not.toContain('<script>');
   expect(partial.match(/href=/g)?.length).toBe(1);
 });
+test('a partial Preview links back to the first unfinished builder step', async () => {
+  const partial = { info: user.info };
+  const html = await renderToString(
+    <ResumePage outline={createOutline(partial)} user={partial} />,
+  );
+  expect(html).toMatch(/<a [^>]*href="\/experience"[^>]*>Back to editing<\/a>/);
+});
+
 test('Preview toolbar offers primary Export buttons and blue Edit links without Start over', async () => {
   const html = await renderToString(<ResumePage outline={outline} />);
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -130,7 +146,7 @@ test('Preview toolbar offers primary Export buttons and blue Edit links without 
   expect(empty.querySelectorAll('button[disabled]').length).toBe(2);
 });
 test('an Export failure shows a red alert and leaves the Export buttons usable', async () => {
-  const createObjectURL = URL.createObjectURL;
+  const createObjectURL = URL.createObjectURL.bind(URL);
   URL.createObjectURL = () => {
     throw new Error('blocked');
   };
@@ -218,4 +234,29 @@ test('Preview is GET-only; POST /resume returns 405 and preserves User and Draft
       drafts: { experience: { jobTitle: 'Draft' } },
     },
   });
+});
+
+test('export reports ignore file format and hidden resume fields and isolate visible edits by user and section', async () => {
+  const secret = crypto.randomUUID();
+  const first = await exportReport(outline, 'pdf', secret);
+  const other = await exportReport(outline, 'pdf', crypto.randomUUID());
+  expect(other.visitor).not.toBe(first.visitor);
+  expect(other.sections.info).not.toBe(first.sections.info);
+  const unchanged = await exportReport(
+    createOutline({ ...user, info: { ...info, zipCode: '90001' } }),
+    'docx',
+    secret,
+  );
+  expect(unchanged.sections).toEqual(first.sections);
+  expect(unchanged.visitor).toBe(first.visitor);
+  const edited = await exportReport(
+    createOutline({ ...user, summary: { summary: 'Changed' } }),
+    'pdf',
+    secret,
+  );
+  expect(edited.visitor).toBe(first.visitor);
+  expect(edited.sections.summary).not.toBe(first.sections.summary);
+  expect(edited.sections.info).toBe(first.sections.info);
+  expect(JSON.stringify(first)).not.toContain(secret);
+  expect(JSON.stringify(first)).not.toMatch(/Ada|Lovelace|@|Boston/);
 });

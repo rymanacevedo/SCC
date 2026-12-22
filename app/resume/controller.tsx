@@ -20,7 +20,10 @@ export function createResumeController(storage: UserStorage) {
           });
         if (!Object.keys(stored.value.user).length) return redirect('/', 303);
         return render(
-          <ResumePage outline={createOutline(stored.value.user)} />,
+          <ResumePage
+            outline={createOutline(stored.value.user)}
+            user={stored.value.user}
+          />,
         );
       },
       async jobs({ render }) {

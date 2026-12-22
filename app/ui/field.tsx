@@ -1,5 +1,6 @@
-import { type Handle, ref } from 'remix/component';
+import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
+import type { InputMask } from '../../shared/input-mask.ts';
 import { classes } from './classes.ts';
 
 export interface FieldOption {
@@ -7,7 +8,7 @@ export interface FieldOption {
   label: string;
 }
 
-export interface FieldProps {
+interface FieldBaseProps {
   name: string;
   label: string;
   value?: string;
@@ -19,6 +20,23 @@ export interface FieldProps {
   textarea?: boolean;
   capture?: (element: HTMLTextAreaElement) => void;
 }
+
+interface MaskedInputProps {
+  type?: 'text' | 'tel' | 'email';
+  options?: undefined;
+  textarea?: false;
+  capture?: undefined;
+  mask: InputMask;
+}
+
+export type FieldProps = FieldBaseProps &
+  (MaskedInputProps | { mask?: undefined });
+
+export type FieldConfig = FieldProps extends infer Props
+  ? Props extends FieldProps
+    ? Omit<Props, 'value' | 'errors'>
+    : never
+  : never;
 
 const control = 'mt-1 block w-full border px-3 py-3 text-lg shadow-sm';
 const disabledControl =
@@ -40,9 +58,61 @@ export function controlClass(
   );
 }
 
+const SELECTABLE_TYPES = new Set(['text', 'tel', 'search', 'url', 'password']);
+
+function inputMaskMixins(currentMask: () => InputMask | undefined) {
+  let previous = '';
+  let hadSelection: boolean | undefined;
+  const capture = (input: HTMLInputElement) => {
+    previous = input.value;
+    hadSelection = input.selectionStart !== input.selectionEnd;
+  };
+  const apply = (input: HTMLInputElement, inputType: string) => {
+    const mask = currentMask();
+    if (!mask) {
+      previous = input.value;
+      hadSelection = undefined;
+      return;
+    }
+    const edit = mask.edit({
+      previous,
+      next: input.value,
+      cursor: input.selectionStart ?? input.value.length,
+      inputType,
+      hadSelection,
+    });
+    input.value = edit.value;
+    if (SELECTABLE_TYPES.has(input.type))
+      input.setSelectionRange(edit.cursor, edit.cursor);
+    previous = edit.value;
+    hadSelection = undefined;
+  };
+  const composing = (event: InputEvent) =>
+    event.isComposing || event.inputType === 'insertCompositionText';
+  return [
+    ref((node: HTMLInputElement) => {
+      previous = node.value;
+    }),
+    on<HTMLInputElement, 'compositionstart'>('compositionstart', (event) => {
+      capture(event.currentTarget);
+    }),
+    on<HTMLInputElement, 'compositionend'>('compositionend', (event) => {
+      apply(event.currentTarget, 'insertCompositionText');
+    }),
+    on<HTMLInputElement, 'beforeinput'>('beforeinput', (event) => {
+      if (!composing(event)) capture(event.currentTarget);
+    }),
+    on<HTMLInputElement, 'input'>('input', (event) => {
+      if (!composing(event)) apply(event.currentTarget, event.inputType);
+    }),
+  ];
+}
+
 export function Field(handle: Handle<FieldProps>) {
+  const maskMixins = inputMaskMixins(() => handle.props.mask);
   return () => {
     const {
+      mask,
       name,
       label,
       value = '',
@@ -108,9 +178,16 @@ export function Field(handle: Handle<FieldProps>) {
           {...attributes}
           type={type}
           list={undefined}
-          defaultValue={value}
+          defaultValue={
+            mask
+              ? invalid
+                ? mask.formatRejected(value)
+                : mask.format(value)
+              : value
+          }
           placeholder={placeholder}
           className={controlClass('input', invalid)}
+          mix={maskMixins}
         />
       );
     }

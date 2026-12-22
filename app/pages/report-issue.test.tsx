@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { captureFetchBodies } from '../../test/capture-fetch.ts';
+import { requestBodyText, requestUrl } from '../../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   SENSITIVE_URL,
@@ -78,7 +79,10 @@ test('report modal submits the page and time once, and shows failure then succes
   const requests: { path: string; body: Record<string, unknown> }[] = [];
   let resolve!: (response: Response) => void;
   globalThis.fetch = ((path: RequestInfo | URL, init?: RequestInit) => {
-    requests.push({ path: String(path), body: JSON.parse(String(init?.body)) });
+    requests.push({
+      path: requestUrl(path),
+      body: JSON.parse(requestBodyText(init?.body)),
+    });
     return new Promise<Response>((done) => {
       resolve = done;
     });
@@ -216,7 +220,7 @@ test('a 429 response shows the rate-limit message, disables submit, and resets w
   expect(view.$('button[type="submit"]')?.hasAttribute('disabled')).toBe(false);
 });
 
-test('the Shell has no header bar and a footer with help copy and an outline report button', async () => {
+test('the Shell has no header bar and a footer with help copy, a privacy link and an outline report button', async () => {
   const html = await renderToString(<Shell />);
   expect(html).not.toContain('<header');
   expect(html).toContain(
@@ -224,5 +228,8 @@ test('the Shell has no header bar and a footer with help copy and an outline rep
   );
   const view = render(<Shell />);
   cleanups.push(view.cleanup);
+  const privacy = view.$('footer p + a');
+  expect(privacy?.textContent).toBe('Privacy policy');
+  expect(privacy?.getAttribute('href')).toBe('/privacy');
   expect(view.$('footer button')?.className).toBe(buttonClass('outline'));
 });

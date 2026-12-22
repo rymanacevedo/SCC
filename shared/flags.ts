@@ -1,6 +1,8 @@
 export const FLAG_DEFAULTS = {
+  adminDashboard: false, // Remove after rollout (rymanacevedo/SCC#379).
   // https://github.com/rymanacevedo/SCC/issues/337
   jobSearchDemo: false,
+  personalHistory: false, // Remove after rollout (rymanacevedo/SCC#374).
 } as const satisfies Record<string, false>;
 
 export const FLAGS_PATH = '/api/flags';
@@ -16,19 +18,14 @@ export function flagNames<D extends FlagDefaults>(
   return Object.keys(defaults) as (keyof D & string)[];
 }
 
-export function resolveFlags(raw: Partial<Record<string, unknown>>): Flags;
 export function resolveFlags<D extends FlagDefaults>(
   raw: Partial<Record<string, unknown>>,
   defaults: D,
-): FlagSet<D>;
-export function resolveFlags(
-  raw: Partial<Record<string, unknown>>,
-  defaults: FlagDefaults = FLAG_DEFAULTS,
-): Record<string, boolean> {
+): FlagSet<D> {
   const flags: Record<string, boolean> = { ...defaults };
   for (const name of flagNames(defaults)) {
     const value = raw[name];
     if (typeof value === 'boolean') flags[name] = value;
   }
-  return flags;
+  return flags as FlagSet<D>;
 }

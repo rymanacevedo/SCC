@@ -5,18 +5,42 @@ import {
   type RequestContext,
 } from 'remix/router';
 import type { z } from 'zod';
+import type { Generation, GenerationEvent } from '../shared/admin.ts';
 import {
   ERROR_TELEMETRY_MAX_LENGTH,
   USER_ISSUE_REPORT_MAX_LENGTH,
 } from '../shared/errorReporting.ts';
+import { exportSchema } from '../shared/exports.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
 import {
+  ADMIN_PATHS,
+  AUTH_PATHS,
+  EXPORT_PATH,
+  RESEND_WEBHOOK_PATH,
+  TIMELINE_PATH,
+  TIMELINE_VERSION_PATTERN,
+  TIMELINE_VERSIONS_PATH,
+} from '../shared/routes.ts';
+import {
+  GENERATED_OUTPUT_LIMITS,
   generationRequestSchema,
   MAX_PROMPT_LENGTH,
+  type SummaryRequest,
+  summaryRequestSchema,
 } from '../shared/schemas/generation.ts';
+import {
+  AUTH_REQUEST_STRING_LENGTH,
+  cancelCodeRequestSchema,
+  requestCodeRequestSchema,
+  saveVersionRequestSchema,
+  signOutRequestSchema,
+  verifyCodeRequestSchema,
+} from '../shared/schemas/timeline.ts';
+import { createAdmin, dashboardSchema, redeemSchema } from './admin.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
-import { jsonBodyLimit } from './lib/body.ts';
+import { adminDashboardEnabled, workerFlags } from './flags.ts';
+import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
   validateGeoEnvironment,
@@ -28,16 +52,21 @@ import { createWorkerKnownAssetsLoader } from './lib/report-assets.ts';
 import { apiError } from './lib/response.ts';
 import { createBudgetGuard } from './middleware/budget.ts';
 import {
+  classifyRouteError,
   createRouteErrorMiddleware,
   type RouteErrorPolicy,
 } from './middleware/errors.ts';
 import {
   bodyValidation,
   createGeoRestrictionMiddleware,
+  crossSiteGuard,
   createProfanityFilter,
   sameOriginGuard,
 } from './middleware/guards.ts';
+import { createPersonalHistory } from './personal-history.ts';
+import { createResendWebhook } from './resend-webhook.ts';
 import {
+  type ObserveUsage,
   createExperience,
   createSkills,
   createSummaries,
@@ -52,8 +81,23 @@ import {
 import { resolveModel as defaultResolveModel } from './services/model.ts';
 
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
+// Each previous Suggestion contains two bounded strings and JSON field delimiters.
+const summaryBodyLimit =
+  jsonBodyLimit(
+    MAX_PROMPT_LENGTH +
+      2 * GENERATED_OUTPUT_LIMITS.items * GENERATED_OUTPUT_LIMITS.length,
+  ) +
+  GENERATED_OUTPUT_LIMITS.items *
+    JSON.stringify({ title: '', text: '' }).length;
 const errorTelemetryBodyLimit = jsonBodyLimit(ERROR_TELEMETRY_MAX_LENGTH);
 const userIssueReportBodyLimit = jsonBodyLimit(USER_ISSUE_REPORT_MAX_LENGTH);
+const authBodyLimit = jsonBodyLimit(AUTH_REQUEST_STRING_LENGTH);
+const serverErrors = (errorMessage: string): RouteErrorPolicy => ({
+  unknownErrorStatus: 500,
+  logReportMetadata: false,
+  errorMessage,
+});
+const AUTH_ERROR_POLICY = serverErrors('Failed to verify Sign-in email');
 const ERROR_TELEMETRY_BUDGET: BudgetPolicy = {
   pool: 'errors',
   dailyUnits: 50,
@@ -73,7 +117,11 @@ export function createApiRouter(
   env: object,
   {
     resolveModel = defaultResolveModel,
-  }: { resolveModel?: typeof defaultResolveModel } = {},
+    waitUntil,
+  }: {
+    resolveModel?: typeof defaultResolveModel;
+    waitUntil?: (task: Promise<unknown>) => void;
+  } = {},
 ) {
   const router = createRouter({
     defaultHandler: () => apiError(404, 'Not found'),
@@ -118,26 +166,108 @@ export function createApiRouter(
       },
     });
   }
+  function registerBodiless(
+    path: string,
+    handlers: Partial<
+      Record<
+        'GET' | 'DELETE',
+        {
+          handle: (context: RequestContext) => Promise<Response>;
+          errorMessage: string;
+        }
+      >
+    >,
+  ) {
+    const handlerFor = (method: string) =>
+      Object.hasOwn(handlers, method)
+        ? handlers[method as keyof typeof handlers]
+        : undefined;
+    const methodGuard: Middleware = ({ request }, next) =>
+      handlerFor(request.method)
+        ? next()
+        : apiError(405, 'Method not allowed', undefined, {
+            Allow: Object.keys(handlers).join(', '),
+          });
+    const errorMiddleware = new Map(
+      Object.entries(handlers).map(([method, { errorMessage }]) => [
+        method,
+        createRouteErrorMiddleware(path, undefined, serverErrors(errorMessage)),
+      ]),
+    );
+    const routeErrors: Middleware = (context, next) => {
+      const middleware = errorMiddleware.get(context.request.method);
+      if (!middleware) throw new Error('Missing method handler');
+      return middleware(context, next);
+    };
+    router.route('ANY', path, {
+      middleware: [methodGuard, routeErrors, crossSiteGuard, geoGuard],
+      handler: (context: RequestContext) => {
+        const handler = handlerFor(context.request.method);
+        if (!handler) throw new Error('Missing method handler');
+        return handler.handle(context);
+      },
+    });
+  }
+  function record(event: GenerationEvent) {
+    if (!waitUntil) return;
+    waitUntil(
+      adminDashboardEnabled(env)
+        .then(async (enabled) => {
+          if (enabled)
+            await (env as Env).ADMIN.getByName('dashboard').record(event);
+        })
+        .catch(() => {
+          // oxlint-disable-next-line no-console
+          console.error({ category: 'admin_event_unavailable' });
+        }),
+    );
+  }
   function generationRoute(
+    activity: Generation,
     path: string,
     visitorRequests: number,
     generate: (
       prompt: string,
       model: LanguageModel,
       abortSignal: AbortSignal,
+      observeUsage: ObserveUsage,
+      previous?: SummaryRequest['previous'],
     ) => Promise<unknown>,
   ) {
-    register(
+    const summaries = path === '/api/summaries';
+    register<SummaryRequest>(
       path,
-      generationRequestSchema,
-      generationBodyLimit,
-      async ({ prompt }, request) =>
-        Response.json(await generate(prompt, model(), request.signal)),
-      {
-        unknownErrorStatus: 500,
-        logReportMetadata: false,
-        errorMessage: 'Failed to generate content',
+      summaries ? summaryRequestSchema : generationRequestSchema,
+      summaries ? summaryBodyLimit : generationBodyLimit,
+      async ({ prompt, previous }, request) => {
+        const event: GenerationEvent = {
+          activity,
+          status: 200,
+          input: null,
+          output: null,
+        };
+        try {
+          const output = await generate(
+            prompt,
+            model(),
+            request.signal,
+            (usage) => {
+              event.input = usage.inputTokens ?? null;
+              event.output = usage.outputTokens ?? null;
+            },
+            previous,
+          );
+          return Response.json(output);
+        } catch (error) {
+          event.status = request.signal.aborted
+            ? 499
+            : classifyRouteError(error, 500).status;
+          throw error;
+        } finally {
+          record(event);
+        }
       },
+      serverErrors('Failed to generate content'),
       (key) => [
         createProfanityFilter(key),
         createBudgetGuard(env, path, {
@@ -157,9 +287,15 @@ export function createApiRouter(
   router.route('ANY', FLAGS_PATH, {
     handler: ({ request }) => handleFlagsRequest(request, env),
   });
-  generationRoute('/api/summaries', 6, createSummaries);
-  generationRoute('/api/skills', 6, createSkills);
-  generationRoute('/api/experience', 20, createExperience);
+  generationRoute(
+    'Summary',
+    '/api/summaries',
+    6,
+    (prompt, model, signal, observe, previous) =>
+      createSummaries(prompt, model, signal, previous, observe),
+  );
+  generationRoute('Skills', '/api/skills', 6, createSkills);
+  generationRoute('Experience', '/api/experience', 20, createExperience);
   register(
     '/api/errors',
     errorTelemetrySchema,
@@ -206,5 +342,138 @@ export function createApiRouter(
       createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
     ],
   );
+  const requirePersonalHistory: Middleware = async (_, next) =>
+    (await workerFlags(env)).personalHistory
+      ? next()
+      : apiError(404, 'Not found');
+  const personalHistory = createPersonalHistory(env);
+  const requireAdminDashboard: Middleware = async (_, next) =>
+    (await adminDashboardEnabled(env)) ? next() : apiError(404, 'Not found');
+  const admin = createAdmin(env, personalHistory);
+  register(
+    EXPORT_PATH,
+    exportSchema,
+    jsonBodyLimit(6 * 64 + 4),
+    (data) => admin.recordExport(data),
+    serverErrors('Failed to record export'),
+    () => [
+      requireAdminDashboard,
+      createBudgetGuard(env, EXPORT_PATH, {
+        pool: 'exports',
+        dailyUnits: 10000,
+        unitsPerRequest: 1,
+        visitorRequests: 500,
+        networkRequestsPerMinute: 60,
+        requireVerification: false,
+      }),
+    ],
+  );
+  register(
+    ADMIN_PATHS.link,
+    requestCodeRequestSchema,
+    authBodyLimit,
+    (data, request) => admin.link(data, request),
+    AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.redeem,
+    redeemSchema,
+    authBodyLimit,
+    (data) => admin.redeem(data),
+    AUTH_ERROR_POLICY,
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.dashboard,
+    dashboardSchema,
+    authBodyLimit,
+    (data, request) => admin.dashboard(data, request),
+    serverErrors('Failed to read dashboard'),
+    () => [requireAdminDashboard],
+  );
+  register(
+    ADMIN_PATHS.logout,
+    signOutRequestSchema,
+    authBodyLimit,
+    (data, request) => admin.logout(data, request),
+    serverErrors('Failed to sign out'),
+  );
+  register(
+    AUTH_PATHS.requestCode,
+    requestCodeRequestSchema,
+    authBodyLimit,
+    (data, request) => personalHistory.requestCode(data, request),
+    AUTH_ERROR_POLICY,
+    () => [requirePersonalHistory],
+  );
+  register(
+    AUTH_PATHS.verifyCode,
+    verifyCodeRequestSchema,
+    authBodyLimit,
+    (data, request) => personalHistory.verifyCode(data, request),
+    AUTH_ERROR_POLICY,
+    () => [requirePersonalHistory],
+  );
+  register(
+    AUTH_PATHS.cancelCode,
+    cancelCodeRequestSchema,
+    authBodyLimit,
+    (data, request) => personalHistory.cancelCode(data, request),
+    AUTH_ERROR_POLICY,
+  );
+  register(
+    AUTH_PATHS.signOut,
+    signOutRequestSchema,
+    authBodyLimit,
+    (data, request) => personalHistory.signOut(data, request),
+    serverErrors('Failed to sign out'),
+  );
+  register(
+    TIMELINE_VERSIONS_PATH,
+    saveVersionRequestSchema,
+    saveRequestBodyLimit,
+    (data, request) => personalHistory.saveVersion(data, request),
+    serverErrors('Failed to save Resume version'),
+  );
+  const versionId = ({ params }: RequestContext) =>
+    (params as { versionId?: string }).versionId ?? '';
+  registerBodiless(TIMELINE_PATH, {
+    GET: {
+      handle: ({ request }) => personalHistory.readTimeline(request),
+      errorMessage: 'Failed to read Resume timeline',
+    },
+    DELETE: {
+      handle: ({ request }) => personalHistory.deleteTimeline(request),
+      errorMessage: 'Failed to delete Resume timeline',
+    },
+  });
+  registerBodiless(TIMELINE_VERSION_PATTERN, {
+    GET: {
+      handle: (context) =>
+        personalHistory.readVersion(context.request, versionId(context)),
+      errorMessage: 'Failed to read Resume timeline',
+    },
+    DELETE: {
+      handle: (context) =>
+        personalHistory.deleteVersion(context.request, versionId(context)),
+      errorMessage: 'Failed to delete Resume version',
+    },
+  });
+  const resendWebhook = createResendWebhook(env);
+  router.route('ANY', RESEND_WEBHOOK_PATH, {
+    middleware: [
+      ({ request }, next) =>
+        request.method === 'POST'
+          ? next()
+          : apiError(405, 'Method not allowed', undefined, { Allow: 'POST' }),
+      createRouteErrorMiddleware(
+        RESEND_WEBHOOK_PATH,
+        undefined,
+        serverErrors('Failed to record webhook event'),
+      ),
+    ],
+    handler: ({ request }) => resendWebhook(request),
+  });
   return router;
 }

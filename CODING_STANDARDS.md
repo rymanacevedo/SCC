@@ -2,10 +2,12 @@
 
 - The rules a reviewer applies by judgement. A rule a tool enforces is not
   repeated here.
-- `bun run check` (oxfmt, oxlint, `lint:boundaries`), `bun run typecheck`,
-  `bun run env:check`, `bun test` and `bun run build` run in the `ci`
-  workflow. Pre-commit runs lint-staged on the staged files and
-  `lint:boundaries`; pre-push runs typecheck and the tests.
+- `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
+  `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
+  `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
+  workflow. Pre-commit runs `bun lint --no-script --staged --fix`,
+  `bun fmt --no-script --staged` and `lint:boundaries`; pre-push runs
+  typecheck and the tests.
 - `build/doc-only.sh` is the one doc-only classifier. When every changed
   path is on its allowlist, pre-commit keeps only the secret-filename guard,
   pre-push skips typecheck and tests, and `ci` skips everything after the
@@ -69,9 +71,9 @@ Tests verify observable external behavior through public interfaces using indepe
 
 ## Comments
 
-Source: issue #275 and the ADRs in `docs/adr/`.
+Source: issues #275 and #276, and the ADRs in `docs/adr/` and `<context>/docs/adr/`.
 
-Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. Reasoning behind a decision lives in an existing ADR, not in the code. ADRs are kept sparse: extend an existing one rather than adding a new one for a single comment.
+Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. Architectural decisions—choices that are hard to reverse, surprising without context, and the result of a real trade-off—belong in an ADR (extending an existing ADR when it governs the same concern, or adding a concise one per architectural boundary). Platform or library workarounds are pinned by Tests, and operational or dev-tooling invariants that Tests cannot express belong in a runbook under `docs/runbooks/` or `SECURITY-REVIEW.md`.
 
 ## Review
 

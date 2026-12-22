@@ -3,8 +3,11 @@ import { downloadDocument } from '../resume/download.ts';
 import type { VariantA } from '../resume/job-research-prototype-variants.tsx';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
+import { reportExport } from '../resume/submission.ts';
+import { editingPath } from '../steps.ts';
+import { SaveDock } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
-import { Button } from '../ui/button.tsx';
+import { Button, ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { PageHeading } from '../ui/heading.tsx';
 import type { User } from '../user.ts';
@@ -12,6 +15,7 @@ import { JobSearchLink } from './job-search-link.tsx';
 
 export interface ResumeProps {
   outline: Outline;
+  user?: User;
   workbench?: {
     component: typeof VariantA;
     user: User;
@@ -30,6 +34,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
     void handle.update();
     try {
       const outline = handle.props.outline;
+      void reportExport(outline, format);
       let blob: Blob;
       if (format === 'pdf') {
         const { renderPdf } = await import('../resume/pdf.ts');
@@ -75,6 +80,14 @@ export function ResumePage(handle: Handle<ResumeProps>) {
           subtitle="Check your Resume, then export it as a PDF or Word document."
         />
         <div className="flex flex-wrap gap-4">
+          {handle.props.user ? (
+            <ButtonLink
+              href={editingPath(handle.props.user)}
+              variant="secondary"
+            >
+              Back to editing
+            </ButtonLink>
+          ) : null}
           <Button
             disabled={disabled}
             mix={on('click', () => exportDocument('pdf'))}
@@ -100,6 +113,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         <div className={cardClass('outlined', 'p-8')}>
           <Preview outline={outline} />
         </div>
+        {handle.props.user ? <SaveDock user={handle.props.user} /> : null}
       </div>
     );
   };

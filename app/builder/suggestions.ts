@@ -27,7 +27,7 @@ export const canRetrySuggestions = (failure: SuggestionFailure) =>
 
 export function loadSuggestions<T, P>(
   handle: Handle<P>,
-  load: (signal: AbortSignal) => Promise<Result<T>>,
+  load: (signal: AbortSignal, previous: T | undefined) => Promise<Result<T>>,
 ) {
   let state: 'idle' | 'loading' | 'done' | 'error' = 'idle';
   let value: T | undefined;
@@ -36,7 +36,7 @@ export function loadSuggestions<T, P>(
     state = 'loading';
     failure = undefined;
     void handle.update();
-    const result = await load(handle.signal);
+    const result = await load(handle.signal, value);
     if (handle.signal.aborted) return;
     if (result.ok) {
       state = 'done';
@@ -60,6 +60,10 @@ export function loadSuggestions<T, P>(
     },
     get failure() {
       return failure;
+    },
+    regenerate() {
+      if (state !== 'done' || handle.signal.aborted) return;
+      void start();
     },
     retry() {
       if (state !== 'error' || !failure || !canRetrySuggestions(failure))

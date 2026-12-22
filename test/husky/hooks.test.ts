@@ -77,7 +77,8 @@ function runHook(dir: string, hook: string, args: string[] = [], stdin = '') {
 }
 
 const fullPreCommit = [
-  'bun x lint-staged --concurrent false --relative',
+  'bun lint --no-script --staged --fix',
+  'bun fmt --no-script --staged',
   'bun run lint:boundaries',
 ];
 

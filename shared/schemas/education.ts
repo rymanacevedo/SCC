@@ -1,4 +1,7 @@
 import { z } from '../zod.ts';
+import { maxText, USER_LIMITS } from './limits.ts';
+
+const limits = USER_LIMITS.education;
 
 export const educationLevels = [
   'GED',
@@ -17,10 +20,18 @@ export const EducationLevelSchema = z.union(
 );
 
 export const BaseEducationSchema = z.object({
-  schoolName: z.string().check(z.minLength(1, 'School Name is required.')),
+  schoolName: z
+    .string()
+    .check(
+      z.minLength(1, 'School Name is required.'),
+      maxText('School Name', limits.schoolName),
+    ),
   educationLevel: EducationLevelSchema,
-  degree: z.prefault(z.string(), ''),
-  location: z.prefault(z.string(), ''),
+  degree: z.prefault(z.string().check(maxText('Degree', limits.degree)), ''),
+  location: z.prefault(
+    z.string().check(maxText('Location', limits.location)),
+    '',
+  ),
   graduationDate: z.pipe(
     z.prefault(z.string(), '').check(
       z.refine(

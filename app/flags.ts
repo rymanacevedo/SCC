@@ -75,13 +75,30 @@ export function createFlagClient<D extends FlagDefaults>({
 
 export const flags = createFlagClient({ defaults: FLAG_DEFAULTS });
 
+export function watchFlags(handle: {
+  signal: AbortSignal;
+  update(): Promise<unknown>;
+}) {
+  const unsubscribe = flags.subscribe(() => {
+    if (!handle.signal.aborted) void handle.update().catch(() => {});
+  });
+  handle.signal.addEventListener('abort', unsubscribe, { once: true });
+}
+
 declare const __LOCAL_JOB_SEARCH_DEMO__: boolean;
 
-export async function jobSearchEnabled() {
-  if (
+function localJobSearchDemo() {
+  return (
     typeof __LOCAL_JOB_SEARCH_DEMO__ !== 'undefined' &&
     __LOCAL_JOB_SEARCH_DEMO__
-  )
-    return true;
+  );
+}
+
+export function jobSearchCurrent() {
+  return localJobSearchDemo() || flags.current().jobSearchDemo;
+}
+
+export async function jobSearchEnabled() {
+  if (localJobSearchDemo()) return true;
   return (await flags.load()).jobSearchDemo;
 }

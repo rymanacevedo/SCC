@@ -10,19 +10,26 @@
     "run_worker_first": ["/api/*"],
   },
   "vars": {
+    "ADMIN_ORIGIN": "https://scc.ryan-avocado-6a07yrtc.workers.dev",
     "OPENAI_MODEL": "gpt-6-luna",
     "ALLOWED_COUNTRIES": "US",
     "GITHUB_REPO": "rymanacevedo/SCC",
   },
   "durable_objects": {
     "bindings": [
+      { "name": "ADMIN", "class_name": "AdminDashboard" },
       { "name": "REQUEST_BUDGET", "class_name": "RequestBudget" },
       { "name": "ERROR_DEDUP", "class_name": "ErrorDedup" },
+      { "name": "RESUME_TIMELINE", "class_name": "ResumeTimeline" },
+      { "name": "EMAIL_SUPPRESSION", "class_name": "EmailSuppression" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["RequestBudget"] },
     { "tag": "v2", "new_sqlite_classes": ["ErrorDedup"] },
+    { "tag": "v3", "new_sqlite_classes": ["ResumeTimeline"] },
+    { "tag": "v4", "new_sqlite_classes": ["EmailSuppression"] },
+    { "tag": "v5", "new_sqlite_classes": ["AdminDashboard"] },
   ],
   "observability": {
     "enabled": true,

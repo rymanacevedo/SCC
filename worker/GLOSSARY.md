@@ -19,7 +19,7 @@ A guard on the three generation routes that refuses a Generation request whose p
 ## API surface
 
 ### Generation request
-The body a builder page sends to a generation route: `{ prompt }` with a non-empty string prompt of at most `MAX_PROMPT_LENGTH` (50,000) code units, the section answers already serialized by the frontend. The Worker never sees the User, only the prompt.
+The body a builder page sends to a generation route: `{ prompt }` with a non-empty string prompt of at most `MAX_PROMPT_LENGTH` (50,000) code units, the section answers already serialized by the frontend. When regenerating Summary Suggestions, the request also includes the immediately preceding Suggestions as `previous` to guide variation. Only the job information supplies facts.
 
 ### Error envelope
 The one shape every non-2xx `/api/*` response carries: `{ error }`, plus `issues` on every 400: Zod 4 `flattenError` output, `{ formErrors, fieldErrors }` (validation details, or both empty for a filtered prompt). The status code is the discriminator; the `error` text is for logs and tests, never shown to the user verbatim.
@@ -28,19 +28,13 @@ The one shape every non-2xx `/api/*` response carries: `{ error }`, plus `issues
 The middleware that replaces CORS now that UI and API share one origin: rejects requests marked `Sec-Fetch-Site: cross-site` with 403 and bodies without the `application/json` content type with 415. Absent fetch-site metadata is accepted, including command-line callers. No configuration, no allowed-origin variable.
 
 ### Body limit
-The per-route cap on an `/api/*` JSON body, derived by `jsonBodyLimit` from the string caps the route's schema enforces (the prompt cap, or the report field limits) at the worst-case six bytes per code unit, so every body the schema would accept fits. A declared `Content-Length` over the limit is refused before any byte is read; otherwise the Worker counts streamed bytes, reads at most the limit and cancels the rest, so a body never has to fit in memory whole. A larger body gets a 413 Error envelope before validation or any model call.
+The per-route byte cap on an `/api/*` JSON request body, sized from the route's schema limits so every valid payload reaches validation while oversized payloads are rejected without buffering (see [ADR-0004](docs/adr/0004-bounded-json-body-limits.md)).
 
 ### Generated output limit
-The caps on a section generator's result (`GENERATED_OUTPUT_LIMITS` in the shared context): at most 50 entries in any array and 2,000 code units in any string. Each generator also asks the model for at most its Section output-token limit (`SECTION_MAX_OUTPUT_TOKENS`). Each output shape is declared once and built twice: the unbounded schema (`SkillsSchema`, …) goes to the provider, because strict-mode JSON Schema may reject `maxItems` and `maxLength`, and the bounded schema (`BoundedSkillsSchema`, …) is the server-side enforcement. Each generator validates its result against its own bounded schema after the model returns, before the route responds; an over-limit result is a 502 Error envelope, logged as `generated_output_limit`, like any other bad upstream result.
-
-### Client cancellation
-A request whose client disconnected before the response. `request.signal` aborts, the generation route passes that signal to the provider so the call stops, and the Worker entry logs it once as `client_aborted` with a 499. It is not a route failure: the router rethrows the abort reason once the signal fires, and the route error middleware rethrows it rather than log it.
-
-### Upstream deadline
-The time limit on every call the Worker makes to an upstream (the model provider, GitHub), applied by `withDeadline` in `lib/deadline.ts`. It aborts the call's signal and settles at once, even if the upstream ignores the signal, with an `UpstreamTimeoutError`. A section generator's deadline (`SECTION_GENERATION_DEADLINE_MS`) covers its retries; each GitHub call has its own (`GITHUB_REQUEST_DEADLINE_MS`) and is never retried, so issue creation that timed out is never sent twice. A generation timeout is a 504 logged as `timeout`; a GitHub timeout is a `GitHubIssueCreationError` of kind `timeout`, a 502 logged as `github_timeout`.
+The server-side size cap enforced on every Section generator's returned items and text before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ### Output-token limit
-The cap on how many tokens a section generator's model may produce (`SECTION_MAX_OUTPUT_TOKENS`, one per section). Reasoning tokens count against it, so each limit sits well above the section's visible JSON. A generation that stops at the limit gave no usable output, cut-short JSON or no text at all, and raises `SectionTokenLimitError`: a 502 logged as `token_limit`.
+The per-Section ceiling on tokens a model may produce for one generation, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ## Reporting
 
@@ -69,6 +63,28 @@ The boundary where a serialized section input becomes AI content: the three sect
 The single place that turns validated environment config into a concrete `LanguageModel` — the only module that may name a concrete provider or model id. The section generators never do. It reads `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (omit → OpenAI cloud; set → a self-hosted or local OpenAI-compatible endpoint such as Ollama/LM Studio), and optional `OPENAI_MODEL` (omit → `DEFAULT_MODEL`). The API router composes it once, on the first generation request, from validated environment and reuses it for that env; evals compose it (or any `LanguageModel`) themselves and wrap it for tracing/caching.
 
 Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **accepted and implemented.**
+
+## Personal history
+
+### Email suppression
+The permanent, hash-keyed record that blocks SCC from sending further Verification codes to an address after a permanent bounce or spam complaint. One `EmailSuppression` Durable Object per address, named by its `suppression` hash and written only by the Resend webhook (see [ADR-0007](docs/adr/0007-email-suppression-per-hash-object.md)).
+_Avoid_: blocklist, bounce list, unsubscribe
+
+### Owner key
+The domain-separated HMAC-SHA256 of a canonical Sign-in email under `EMAIL_HASH_PEPPER`. It names the owner's `ResumeTimeline` Durable Object, so no raw address appears in a name or in routing.
+_Avoid_: email hash, user id
+
+### Verification challenge
+The one pending Verification code an Owner key can hold: a challenge id, a per-challenge salted hash of the code, the wrong-attempt count and a 15-minute expiry. A new one supersedes the last; it is deleted when used, cancelled, expired or guessed wrong five times.
+_Avoid_: login attempt, pending code
+
+### Owner session
+A signed-in browser's access to one Resume timeline, carried by a browser-session cookie that names the Owner key, a session id and a secret. The Worker keeps only the secret's SHA-256. An owner holds at most ten; each ends after 80 idle minutes. Only a foreground request counts as activity: a read marked `?background=1` (a clean tab checking for a newer Latest) is authenticated without sliding the idle expiry.
+_Avoid_: login, token
+
+### Owner tag
+An opaque per-owner value, `HMAC-SHA256(EMAIL_HASH_PEPPER, "owner-tag:<Owner key>")`, that verify returns and a tab keeps in `sessionStorage` (`scc:owner`). Every owner request sends it as `X-SCC-Owner`, and the Worker refuses one that does not match the cookie's Owner key with `401` `owner-changed`, so a tab still bound to an earlier Sign-in email never reaches the owner the browser-wide cookie now names. It reveals neither the Sign-in email nor the Owner key.
+_Avoid_: user id, account id
 
 ## Quality measurement
 

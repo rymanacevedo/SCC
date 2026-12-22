@@ -12,6 +12,7 @@ import {
   unlimitedBudget,
 } from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -165,6 +166,45 @@ test('Profanity filter rejects XML terms and multi-word roles without resolving 
   expect(log).toHaveBeenCalledWith(
     expect.objectContaining({ category: 'filtered' }),
   );
+});
+
+test('regeneration uses previous Suggestions as separate reference data and accepts repeats', async () => {
+  const prompt = '<job>Tutor</job>';
+  const previous = [{ title: 'Tutor', text: 'Helps students read.' }];
+  const model = createMockJsonModel({ summaries: previous });
+  const router = createApiRouter(env, { resolveModel: () => model });
+  const response = await router.fetch(
+    contractRequest('/api/summaries', { prompt, previous }),
+  );
+  expect(await response.json()).toEqual(previous);
+  expect(model.doGenerateCalls).toHaveLength(1);
+  const messages = model.doGenerateCalls[0]?.prompt;
+  expect(messages).toContainEqual(
+    expect.objectContaining({
+      role: 'user',
+      content: expect.arrayContaining([
+        expect.objectContaining({
+          text: JSON.stringify({ jobs: prompt, previous }),
+        }),
+      ]),
+    }),
+  );
+  expect(JSON.stringify(messages)).toContain('Vary the wording');
+});
+
+test('previous Suggestions are bounded and filtered before generation', async () => {
+  const resolveModel = mock(() => createMockJsonModel({}));
+  const router = createApiRouter(env, { resolveModel });
+  for (const text of ['x'.repeat(2001), 'OnlyFans']) {
+    const response = await router.fetch(
+      contractRequest('/api/summaries', {
+        prompt: 'job',
+        previous: [{ title: 'Tutor', text }],
+      }),
+    );
+    expect(response.status).toBe(400);
+  }
+  expect(resolveModel).not.toHaveBeenCalled();
 });
 
 test('generation routes return schema-shaped JSON through the injected model', async () => {
@@ -425,7 +465,7 @@ const report = {
 test('both reporting routes preserve GitHub payloads and return ok', async () => {
   const calls = mock(
     async (input: string | URL | Request, _init?: RequestInit) =>
-      String(input).includes('?')
+      requestUrl(input).includes('?')
         ? Response.json([])
         : Response.json({ number: 1 }, { status: 201 }),
   );
@@ -440,10 +480,10 @@ test('both reporting routes preserve GitHub payloads and return ok', async () =>
     ).toEqual({ ok: true });
   expect(calls).toHaveBeenCalledTimes(3);
   const posts = calls.mock.calls.filter(([, init]) => init?.method === 'POST');
-  expect(JSON.parse(String(posts[0]?.[1]?.body))).toMatchObject({
+  expect(JSON.parse(requestBodyText(posts[0]?.[1]?.body))).toMatchObject({
     labels: ['bug', 'auto-reported'],
   });
-  expect(JSON.parse(String(posts[1]?.[1]?.body))).toMatchObject({
+  expect(JSON.parse(requestBodyText(posts[1]?.[1]?.body))).toMatchObject({
     title: 'User-reported issue',
     labels: ['bug', 'user-reported'],
   });
@@ -453,8 +493,8 @@ test('/api/errors keeps only the asset files the ASSETS binding publishes, read 
   const bodies: string[] = [];
   globalThis.fetch = mock(
     async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes('?')) return Response.json([]);
-      bodies.push(String(init?.body));
+      if (requestUrl(input).includes('?')) return Response.json([]);
+      bodies.push(requestBodyText(init?.body));
       return Response.json({ number: 1 }, { status: 201 });
     },
   ) as unknown as typeof fetch;
@@ -493,7 +533,7 @@ test('/api/errors keeps only the asset files the ASSETS binding publishes, read 
 
 test('a browser-sanitized report from a dev URL with an IP host is accepted by both routes', async () => {
   globalThis.fetch = mock(async (input: string | URL | Request) =>
-    String(input).includes('?')
+    requestUrl(input).includes('?')
       ? Response.json([])
       : Response.json({ number: 1 }, { status: 201 }),
   ) as unknown as typeof fetch;
@@ -534,7 +574,7 @@ test("an older client's report with a description is accepted, and the descripti
     }),
   );
   expect(await assertResponse(response, 200)).toEqual({ ok: true });
-  const sent = String(calls.mock.calls[0]?.[1]?.body);
+  const sent = requestBodyText(calls.mock.calls[0]?.[1]?.body);
   expectNoSensitiveValues(sent);
   expect(JSON.parse(sent).body).not.toContain('Description');
 });
@@ -632,7 +672,7 @@ test('concurrent /api/errors requests with the same fingerprint create at most o
   let posts = 0;
   globalThis.fetch = mock(
     async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes('?')) return Response.json([]);
+      if (requestUrl(input).includes('?')) return Response.json([]);
       if (init?.method === 'POST') {
         posts += 1;
         postStarted.resolve();
@@ -773,7 +813,13 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
   );
   expect(response.status).toBe(200);
   expect(response.headers.get('Cache-Control')).toBe('no-store');
-  expect(await response.json()).toEqual({ flags: { jobSearchDemo: false } });
+  expect(await response.json()).toEqual({
+    flags: {
+      adminDashboard: false,
+      jobSearchDemo: false,
+      personalHistory: false,
+    },
+  });
   for (const method of ['POST', 'PUT', 'OPTIONS']) {
     const rejected = await router.fetch(
       new Request('https://example.com/api/flags', { method }),
@@ -784,7 +830,7 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
 });
 
 const bodyLimits = {
-  '/api/summaries': 301_024,
+  '/api/summaries': 1_502_124,
   '/api/errors': 115_696,
   '/api/report-issue': 13_696,
 } as const;
@@ -804,7 +850,7 @@ const streamed = (text: string) =>
 
 test('each route accepts a body of exactly its limit and refuses one byte over with 413', async () => {
   globalThis.fetch = mock(async (input: string | URL | Request) =>
-    String(input).includes('?')
+    requestUrl(input).includes('?')
       ? Response.json([])
       : Response.json({ number: 1 }, { status: 201 }),
   ) as unknown as typeof fetch;

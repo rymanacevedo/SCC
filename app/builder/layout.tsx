@@ -2,10 +2,12 @@ import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import type { FieldErrors } from '../../shared/fieldErrors.ts';
 import { builderNav, type StepId, steps } from '../steps.ts';
+import { SaveDock } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
-import { Field, type FieldProps as UiFieldProps } from '../ui/field.tsx';
+import { Field, type FieldConfig } from '../ui/field.tsx';
 import { PageHeading } from '../ui/heading.tsx';
+import type { User } from '../user.ts';
 import { type FormValues, formPending } from './form.ts';
 export interface BuilderPageProps {
   url: URL;
@@ -13,6 +15,7 @@ export interface BuilderPageProps {
   errors?: FieldErrors;
   prompt?: string;
   saveDraft?: (values: FormValues) => string | undefined;
+  user: User;
 }
 interface LayoutProps extends BuilderPageProps {
   step: StepId;
@@ -40,7 +43,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
         });
       });
     }
-    const nav = builderNav(step, url);
+    const nav = builderNav(step, url, handle.props.user);
     let submitLabel = 'Next Step';
     if (step === 'finish-up') submitLabel = 'Preview Resume';
     else if (step.endsWith('-summary')) {
@@ -69,6 +72,7 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
             data-rmx-history="push"
             data-rmx-reset-scroll="false"
             noValidate
+            data-builder-form
             className="space-y-6"
             aria-busy={pending.pending}
             mix={[
@@ -83,11 +87,12 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
               <Alert tone="error">{message}</Alert>
             ))}
             <nav className="flex items-center justify-between gap-4 pt-4">
-              {!nav.returnUrl ? (
-                <ButtonLink href={nav.previous} variant="secondary">
-                  Previous
-                </ButtonLink>
-              ) : null}
+              <ButtonLink
+                href={nav.returnUrl ?? nav.previous}
+                variant="secondary"
+              >
+                {nav.returnUrl ? 'Back without submitting' : 'Previous'}
+              </ButtonLink>
               {handle.props.hideSubmit ? null : (
                 <Button
                   type="submit"
@@ -111,14 +116,15 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
             </aside>
           ) : null}
         </div>
+        <SaveDock user={handle.props.user} />
       </section>
     );
   };
 }
-interface FieldProps extends Omit<UiFieldProps, 'value' | 'errors'> {
+type FieldProps = FieldConfig & {
   values: FormValues;
   errors?: FieldErrors;
-}
+};
 export function BuilderField(handle: Handle<FieldProps>) {
   return () => {
     const { name, values, errors, ...field } = handle.props;

@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import {
   sanitizeErrorTelemetry,
   sanitizeUserIssueReport,
 } from '../shared/errorReporting.ts';
 import { captureFetchBodies } from '../test/capture-fetch.ts';
+import { requestUrl } from '../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -15,12 +16,18 @@ import {
   createExperience,
   createSkills,
   createSummaries,
+  readTimeline,
+  readVersion,
   reportError,
   reportIssue,
+  onSessionEnded,
+  requestCode,
 } from './api.ts';
+import { ownerTag } from './timeline/owner-tag.ts';
 
 const original = globalThis.fetch;
 afterEach(() => {
+  mock.restore();
   globalThis.fetch = original;
 });
 function mockFetch(
@@ -53,7 +60,7 @@ test('API client sends JSON with signal and parses shared output schemas for all
   const signal = new AbortController().signal;
   const requests: string[] = [];
   mockFetch(async (path, init) => {
-    requests.push(String(path));
+    requests.push(requestUrl(path));
     expect(init?.method).toBe('POST');
     expect(init?.signal).toBe(signal);
     if (path === '/api/summaries')
@@ -255,5 +262,136 @@ test('a verification challenge retries once with the same resume and removes the
     expect(removed).toBe(true);
   } finally {
     delete browser.turnstile;
+  }
+});
+
+test('timeline reads are GET requests without a body, and a background read says so', async () => {
+  const version = {
+    id: 'version-1',
+    createdAt: '2026-12-20T12:00:00.000Z',
+    description: 'First version',
+  };
+  const requests: { path: string; init?: RequestInit }[] = [];
+  mockFetch(async (path, init) => {
+    const url = requestUrl(path);
+    requests.splice(requests.length, 0, { path: url, init });
+    return url.startsWith('/api/timeline/versions/')
+      ? Response.json({ version, resume: { summary: { summary: 'Saved' } } })
+      : Response.json({ versions: [version] });
+  });
+  const signal = new AbortController().signal;
+
+  expect(await readTimeline({}, signal)).toEqual({
+    ok: true,
+    value: { versions: [version] },
+  });
+  expect(await readTimeline({ background: true })).toEqual({
+    ok: true,
+    value: { versions: [version] },
+  });
+  expect(await readVersion('version 1/..', signal)).toEqual({
+    ok: true,
+    value: { version, resume: { summary: { summary: 'Saved' } } },
+  });
+
+  expect(requests.map(({ path }) => path)).toEqual([
+    '/api/timeline',
+    '/api/timeline?background=1',
+    '/api/timeline/versions/version%201%2F..',
+  ]);
+  for (const { init } of requests) {
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+  }
+  expect(requests[0].init?.signal).toBe(signal);
+
+  mockFetch(async () => Response.json({ error: 'private' }, { status: 401 }));
+  expect(await readTimeline()).toEqual({
+    ok: false,
+    error: 'server',
+    status: 401,
+  });
+});
+
+test('a Verification code request whose Turnstile script cannot load keeps the challenge as its answer', async () => {
+  let requests = 0;
+  mockFetch(async () => {
+    requests += 1;
+    return Response.json(
+      { error: 'Verification required.' },
+      { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+    );
+  });
+  const scripts = () =>
+    document.head.querySelectorAll<HTMLScriptElement>(
+      'script[src^="https://challenges.cloudflare.com/turnstile/"]',
+    );
+  expect(scripts()).toHaveLength(0);
+  spyOn(console, 'error').mockImplementation(() => {});
+  const slot = document.createElement('div');
+  const result = requestCode(
+    { email: 'ada@example.com' },
+    undefined,
+    () => slot,
+  );
+  expect(await result).toEqual({ ok: false, error: 'server', status: 401 });
+  expect(requests).toBe(1);
+  expect(scripts()).toHaveLength(0);
+  expect(slot.childElementCount).toBe(0);
+});
+
+test('a refusal carries the code and Retry-After the Worker named', async () => {
+  mockFetch(async () =>
+    Response.json(
+      { error: 'Wait before sending a new code', code: 'cooldown' },
+      { status: 429, headers: { 'Retry-After': '42' } },
+    ),
+  );
+  expect(await requestCode({ email: 'ada@example.com' })).toEqual({
+    ok: false,
+    error: 'rate-limited',
+    status: 429,
+    retryAfter: '42',
+    code: 'cooldown',
+  });
+});
+
+test('a 401 ends the session only when the tab still holds the session the request was sent under', async () => {
+  let ended: (string | undefined)[] = [];
+  const stop = onSessionEnded((code) => {
+    ended = [...ended, code];
+  });
+  let answer: (response: Response) => void = () => {};
+  let owners: (string | null)[] = [];
+  mockFetch(async (_path, init) => {
+    owners = [...owners, new Headers(init?.headers).get('X-SCC-Owner')];
+    return new Promise<Response>((resolve) => (answer = resolve));
+  });
+  const unauthorized = () =>
+    Response.json({ error: 'private', code: 'session-ended' }, { status: 401 });
+  try {
+    for (const next of ['b'.repeat(64), 'a'.repeat(64)]) {
+      ownerTag.hold('a'.repeat(64));
+      const stale = readTimeline();
+      ownerTag.clear();
+      ownerTag.hold(next);
+      answer(unauthorized());
+      expect(await stale).toMatchObject({ ok: false, status: 401 });
+    }
+    const signedOut = readTimeline();
+    ownerTag.clear();
+    answer(unauthorized());
+    await signedOut;
+    expect(ended).toEqual([]);
+
+    ownerTag.hold('a'.repeat(64));
+    const current = readTimeline();
+    answer(unauthorized());
+    await current;
+    expect(ended).toEqual(['session-ended']);
+    expect(owners).toEqual(Array(4).fill('a'.repeat(64)));
+  } finally {
+    stop();
+    ownerTag.clear();
   }
 });

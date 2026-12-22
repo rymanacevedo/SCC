@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
 import { info, summary } from '../../test/builder-fixtures.ts';
+import { requestBodyText } from '../../test/request-text.ts';
 import { BuilderLayout } from '../builder/layout.tsx';
 import { buttonClass } from '../ui/button.tsx';
 import { ExperienceEntryPage } from './experience-entry.tsx';
@@ -20,6 +21,7 @@ afterEach(() => {
 test('Info and Summary string render typed values, Field errors and Form errors', async () => {
   const html = await renderToString(
     <InfoPage
+      user={{}}
       url={url}
       values={info}
       errors={{ firstName: ['Field error'], _form: ['Form error'] }}
@@ -32,6 +34,9 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   expect(html).toContain('data-rmx-reset-scroll="false"');
   expect(html).toContain('novalidate');
   expect(html).toContain('Resubmit');
+  expect(html).toMatch(
+    /<a [^>]*href="\/finish-up"[^>]*>Back without submitting<\/a>/,
+  );
   expect(html).toContain('/info?returnUrl=%2Ffinish-up');
   expect(html).toContain('start with your basic information.');
   expect(html).toContain('grid grid-cols-1 gap-6 sm:grid-cols-2');
@@ -42,6 +47,7 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   );
   const summaryHtml = await renderToString(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{ summary }}
       errors={{
@@ -59,6 +65,64 @@ test('Info and Summary string render typed values, Field errors and Form errors'
     summaryHtml.indexOf('<aside'),
   );
 });
+test('Info Phone field formats the stored phone and a rejected digits-only value, shows a value with letters as submitted, with no placeholder', async () => {
+  const html = await renderToString(
+    <InfoPage url={url} user={{}} values={info} />,
+  );
+  const phone = new DOMParser()
+    .parseFromString(html, 'text/html')
+    .querySelector('#phone') as HTMLInputElement;
+  expect(phone.getAttribute('value')).toBe('123-456-7890');
+  expect(phone.hasAttribute('placeholder')).toBe(false);
+  const errored = await renderToString(
+    <InfoPage
+      url={url}
+      user={{}}
+      values={{ ...info, phone: '72077' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(errored).toContain('value="720-77"');
+  expect(errored).toContain('Phone number must be 10 digits');
+  const lettered = await renderToString(
+    <InfoPage
+      url={url}
+      user={{}}
+      values={{ ...info, phone: 'abc7207755473' }}
+      errors={{ phone: ['Phone number must be 10 digits'] }}
+    />,
+  );
+  expect(lettered).toContain('value="abc7207755473"');
+});
+test('Info Phone field shows a stored legacy value that is not 10 digits as stored', async () => {
+  for (const phone of ['17207755473', '555-12']) {
+    const html = await renderToString(
+      <InfoPage url={url} user={{}} values={{ ...info, phone }} />,
+    );
+    expect(html).toContain(`value="${phone}"`);
+  }
+});
+test('Info masks typing in the Phone field only', async () => {
+  const view = render(
+    <InfoPage url={url} user={{}} values={{ ...info, phone: '' }} />,
+  );
+  cleanups.push(view.cleanup);
+  const type = async (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    await view.act(() => {
+      input.dispatchEvent(
+        new InputEvent('input', { bubbles: true, inputType: 'insertText' }),
+      );
+    });
+  };
+  const phone = view.$('#phone') as HTMLInputElement;
+  await type(phone, '7207');
+  expect(phone.value).toBe('720-7');
+  expect(phone.selectionStart).toBe(5);
+  const email = view.$('#email') as HTMLInputElement;
+  await type(email, '7207');
+  expect(email.value).toBe('7207');
+});
 test('Suggestions reserve space during loading, pick only on click, and retain typed text on updates', async () => {
   let resolve!: (value: Response) => void;
   let calls = 0;
@@ -73,6 +137,7 @@ test('Suggestions reserve space during loading, pick only on click, and retain t
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{ summary: 'Saved' }}
       prompt="job"
@@ -95,14 +160,118 @@ test('Suggestions reserve space during loading, pick only on click, and retain t
     await response;
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(view.$$('aside button')).toHaveLength(2);
+  expect(view.$$('aside button h3')).toHaveLength(2);
   expect(textarea.value).toBe('Typed while loading');
-  await view.act(() => (view.$('aside button') as HTMLButtonElement).click());
+  await view.act(() => (view.$('aside button h3') as HTMLElement).click());
   expect(textarea.value).toBe(summary);
   expect(calls).toBe(1);
   view.cleanup();
   expect(signal?.aborted).toBe(true);
 });
+
+const initial = [{ title: 'Tutor', text: 'Helps students read.' }];
+async function renderRegeneration() {
+  const calls: RequestInit[] = [];
+  let pending = Promise.withResolvers<Response>();
+  globalThis.fetch = (async (_path: RequestInfo | URL, init: RequestInit) => {
+    calls.push(init);
+    return calls.length === 1 ? Response.json(initial) : pending.promise;
+  }) as unknown as typeof fetch;
+  const view = render(
+    <SummaryPage
+      user={{}}
+      url={new URL('https://scc.example/summary')}
+      values={{ summary: 'Saved' }}
+      prompt="job"
+    />,
+  );
+  cleanups.push(view.cleanup);
+  const settle = () =>
+    view.act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  await settle();
+  const button = (label: string) =>
+    [...view.$$('aside button')].find((node) =>
+      node.textContent?.includes(label),
+    ) as HTMLButtonElement | undefined;
+  const click = (label: string) => view.act(() => button(label)?.click());
+  const respond = async (response: Response) => {
+    pending.resolve(response);
+    await settle();
+    pending = Promise.withResolvers<Response>();
+  };
+  return {
+    view,
+    calls,
+    button,
+    click,
+    respond,
+    async resolveAfterNavigation() {
+      pending.resolve(Response.json(initial));
+      await new Promise((done) => setTimeout(done, 0));
+    },
+    field: view.$('textarea') as HTMLTextAreaElement,
+  };
+}
+
+test('regeneration keeps Suggestions selectable, preserves edits and sends only the last set', async () => {
+  const rendered = await renderRegeneration();
+  const { view, calls, button, click, respond, field } = rendered;
+  expect(field.value).toBe('Saved');
+  const regenerate = button('Regenerate');
+  if (!regenerate) throw new Error('Missing Regenerate button');
+  await view.act(() => {
+    regenerate.click();
+    regenerate.click();
+  });
+  expect(calls).toHaveLength(2);
+  expect(button('Regenerating')?.disabled).toBe(true);
+  expect(JSON.parse(requestBodyText(calls[1]?.body))).toEqual({
+    prompt: 'job',
+    previous: initial,
+  });
+  await click('Tutor');
+  expect(field.value).toBe(initial[0]?.text);
+  const next = [{ title: 'Teacher', text: 'Supports reading practice.' }];
+  await respond(Response.json(next));
+  expect(button('Tutor')).toBeUndefined();
+  expect(field.value).toBe(initial[0]?.text);
+  field.value = 'My own answer';
+  await click('Regenerate');
+  expect(JSON.parse(requestBodyText(calls[2]?.body))).toEqual({
+    prompt: 'job',
+    previous: next,
+  });
+  field.value = 'My latest edit';
+  await respond(Response.json(next));
+  expect(field.value).toBe('My latest edit');
+  expect(calls).toHaveLength(3);
+  await click('Regenerate');
+  view.cleanup();
+  expect(calls[3]?.signal?.aborted).toBe(true);
+  await rendered.resolveAfterNavigation();
+  expect(field.value).toBe('My latest edit');
+});
+
+for (const status of [403, 429]) {
+  test(`regeneration Retry keeps the same input and stops on ${status}`, async () => {
+    const { calls, button, click, respond, field } = await renderRegeneration();
+    await click('Regenerate');
+    await respond(new Response(null, { status: 502 }));
+    expect(button('Tutor')).toBeDefined();
+    expect(field.value).toBe('Saved');
+    await click('Retry');
+    expect(calls[2]?.body).toBe(calls[1]?.body);
+    await respond(new Response(null, { status }));
+    expect(button('Regenerate')).toBeUndefined();
+    expect(button('Retry')).toBeUndefined();
+    expect(field.value).toBe('Saved');
+    await click('Tutor');
+    expect(field.value).toBe(initial[0]?.text);
+  });
+}
+
 async function renderFailedSummary(fail: () => Promise<Response>) {
   let calls = 0;
   globalThis.fetch = (async () => {
@@ -113,6 +282,7 @@ async function renderFailedSummary(fail: () => Promise<Response>) {
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       prompt="job"
@@ -174,13 +344,13 @@ for (const [failure, fail, message] of [
     await settle();
     expect(calls()).toBe(2);
     expect(retry()).toBeUndefined();
-    expect(view.$('aside button')?.textContent).toContain('One');
+    expect(view.$('aside button h3')?.textContent).toContain('One');
   });
 }
 test('pending submit disables the button without removing the form or typed answers', async () => {
   const view = render(
     <Shell>
-      <InfoPage url={url} values={info} />
+      <InfoPage user={{}} url={url} values={info} />
     </Shell>,
   );
   cleanups.push(view.cleanup);
@@ -199,6 +369,7 @@ test('pending submit disables the button without removing the form or typed answ
 test('invalid render focuses first Field error', async () => {
   const view = render(
     <InfoPage
+      user={{}}
       url={url}
       values={info}
       errors={{ firstName: ['Required'], email: ['Invalid'] }}
@@ -212,11 +383,12 @@ test('invalid render focuses first Field error', async () => {
 });
 
 test('a reused Builder page focuses new Field errors after submission', async () => {
-  const view = render(<InfoPage url={url} values={info} />);
+  const view = render(<InfoPage user={{}} url={url} values={info} />);
   cleanups.push(view.cleanup);
   await view.act(() => {
     view.root.render(
       <InfoPage
+        user={{}}
         url={url}
         values={info}
         errors={{ email: ['Invalid email'] }}
@@ -240,6 +412,7 @@ test('navigation aborts pending Suggestions and ignores a late response', async 
   }) as unknown as typeof fetch;
   const view = render(
     <SummaryPage
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       prompt="job"
@@ -254,7 +427,11 @@ test('navigation aborts pending Suggestions and ignores a late response', async 
 });
 test('builder navigation uses secondary Previous and primary submit, one column without Suggestions', async () => {
   const view = render(
-    <InfoPage url={new URL('https://scc.example/info')} values={info} />,
+    <InfoPage
+      user={{}}
+      url={new URL('https://scc.example/info')}
+      values={info}
+    />,
   );
   cleanups.push(view.cleanup);
   const previous = view.$('nav a') as HTMLAnchorElement;
@@ -266,7 +443,11 @@ test('builder navigation uses secondary Previous and primary submit, one column 
     'grid-cols-2',
   );
   const withSuggestions = await renderToString(
-    <SummaryPage url={new URL('https://scc.example/summary')} values={{}} />,
+    <SummaryPage
+      user={{}}
+      url={new URL('https://scc.example/summary')}
+      values={{}}
+    />,
   );
   expect(withSuggestions).toContain('md:grid-cols-2');
 });
@@ -279,6 +460,7 @@ function suggestionsAside(html: string) {
 test('BuilderLayout keeps the form first in DOM order and moves Suggestions left only with suggestionsOnLeft', async () => {
   const right = await renderToString(
     <BuilderLayout
+      user={{}}
       url={new URL('https://scc.example/summary')}
       values={{}}
       step="summary"
@@ -295,6 +477,7 @@ test('BuilderLayout keeps the form first in DOM order and moves Suggestions left
 
   const left = await renderToString(
     <BuilderLayout
+      user={{}}
       url={new URL('https://scc.example/skills')}
       values={{}}
       step="skills"
@@ -315,12 +498,17 @@ test('Experience entry and Skills place Suggestions on the left while keeping th
   const pages = await Promise.all([
     renderToString(
       <ExperienceEntryPage
+        user={{}}
         url={new URL('https://scc.example/experience-entry?jobId=job-1')}
         values={{ jobId: 'job-1' }}
       />,
     ),
     renderToString(
-      <SkillsPage url={new URL('https://scc.example/skills')} values={{}} />,
+      <SkillsPage
+        user={{}}
+        url={new URL('https://scc.example/skills')}
+        values={{}}
+      />,
     ),
   ]);
   for (const html of pages) {
@@ -330,7 +518,11 @@ test('Experience entry and Skills place Suggestions on the left while keeping th
     expect(aside?.className).toContain('md:order-first');
   }
   const summaryHtml = await renderToString(
-    <SummaryPage url={new URL('https://scc.example/summary')} values={{}} />,
+    <SummaryPage
+      user={{}}
+      url={new URL('https://scc.example/summary')}
+      values={{}}
+    />,
   );
   const summaryAside = suggestionsAside(summaryHtml);
   expect(summaryAside).not.toBeNull();

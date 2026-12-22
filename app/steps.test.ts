@@ -1,28 +1,77 @@
 import { expect, test } from 'bun:test';
 import { summaryUser } from '../test/builder-fixtures.ts';
-import { builderNav, guardInitialUrl, guardStep, steps } from './steps.ts';
+import {
+  builderNav,
+  continuePath,
+  guardInitialUrl,
+  guardStep,
+  type StepId,
+  steps,
+} from './steps.ts';
+import type { User } from './user.ts';
 
-test('twelve ordered Steps each link Previous to the Step before', () => {
+test('Previous goes back one Step, and a Hub page goes back to the previous Section', () => {
   const previous = Object.fromEntries(
     steps.map((step) => [
       step.path,
-      builderNav(step.id, new URL(`https://scc.example${step.path}`)).previous,
+      builderNav(step.id, new URL(`https://scc.example${step.path}`), {})
+        .previous,
     ]),
   );
   expect(previous).toEqual({
     '/info': '/',
     '/experience': '/info',
     '/experience-entry': '/experience',
-    '/experience-summary': '/experience-entry',
+    '/experience-summary': '/info',
     '/education-level': '/experience-summary',
     '/education': '/education-level',
     '/education-entry': '/education',
-    '/education-summary': '/education-entry',
+    '/education-summary': '/experience-summary',
     '/skills': '/education-summary',
     '/summary': '/skills',
     '/finish-up': '/summary',
     '/resume': '/finish-up',
   });
+});
+
+test('Previous from the start of a Section with entries goes to its Hub page', () => {
+  const previous = (path: string, user: User) =>
+    builderNav(
+      steps.find((step) => step.path === path)!.id,
+      new URL(`https://scc.example${path}`),
+      user,
+    ).previous;
+  expect(previous('/experience', summaryUser)).toBe('/experience-summary');
+  expect(previous('/experience', { ...summaryUser, experience: [] })).toBe(
+    '/info',
+  );
+  expect(previous('/education-level', summaryUser)).toBe('/education-summary');
+  expect(previous('/education-level', { ...summaryUser, education: [] })).toBe(
+    '/experience-summary',
+  );
+  expect(previous('/experience-summary', summaryUser)).toBe('/info');
+  expect(previous('/education-summary', summaryUser)).toBe(
+    '/experience-summary',
+  );
+  expect(previous('/experience-entry', summaryUser)).toBe('/experience');
+  expect(previous('/skills', summaryUser)).toBe('/education-summary');
+});
+
+test('continuing goes to the next Step unless the next Section already has entries', () => {
+  const { education: _education, ...withoutEducation } = summaryUser;
+  expect(continuePath('experience-summary', withoutEducation)).toBe(
+    '/education-level',
+  );
+  expect(
+    continuePath('experience-summary', { ...summaryUser, education: [] }),
+  ).toBe('/education-level');
+  expect(continuePath('experience-summary', summaryUser)).toBe(
+    '/education-summary',
+  );
+  expect(continuePath('education-level', summaryUser)).toBe('/education');
+  expect(continuePath('experience', summaryUser)).toBe('/experience-entry');
+  expect(continuePath('resume', summaryUser)).toBe('/');
+  expect(continuePath('unknown' as StepId, summaryUser)).toBe('/');
 });
 
 test('every Step has a distinct id', () => {
@@ -50,6 +99,7 @@ test('builderNav validates same-origin root-relative Revisit paths', () => {
         new URL(
           `https://scc.example/summary?returnUrl=${encodeURIComponent(value)}`,
         ),
+        {},
       ).returnUrl,
     ).toBeUndefined();
   }
@@ -57,6 +107,7 @@ test('builderNav validates same-origin root-relative Revisit paths', () => {
     builderNav(
       'summary',
       new URL('https://scc.example/summary?returnUrl=%2Ffinish-up%3Fx%3D1'),
+      {},
     ).returnUrl,
   ).toBe('/finish-up?x=1');
 });

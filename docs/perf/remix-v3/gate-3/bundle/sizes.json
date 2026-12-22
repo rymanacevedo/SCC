@@ -1,0 +1,56 @@
+{
+  "assetsDir": "dist/client",
+  "fileCount": 8,
+  "files": [
+    {
+      "file": "dist/client/assets/docx-D0gTG6qN.js",
+      "bytes": 416891,
+      "gzipBytes": 119138
+    },
+    {
+      "file": "dist/client/assets/html2canvas-BPBoh1FK.js",
+      "bytes": 199468,
+      "gzipBytes": 45455
+    },
+    {
+      "file": "dist/client/assets/index-BBiJ8Qep.css",
+      "bytes": 30890,
+      "gzipBytes": 6632
+    },
+    {
+      "file": "dist/client/assets/index-DwLXAZtW.js",
+      "bytes": 289224,
+      "gzipBytes": 90328
+    },
+    {
+      "file": "dist/client/assets/index.es-3MfmT6WD.js",
+      "bytes": 151078,
+      "gzipBytes": 48108
+    },
+    {
+      "file": "dist/client/assets/pdf-DyLFkmtV.js",
+      "bytes": 399852,
+      "gzipBytes": 127327
+    },
+    {
+      "file": "dist/client/assets/purify.es-B9yC1gcw.js",
+      "bytes": 26044,
+      "gzipBytes": 10192
+    },
+    {
+      "file": "dist/client/assets/rolldown-runtime-W7wSyTde.js",
+      "bytes": 979,
+      "gzipBytes": 597
+    }
+  ],
+  "totals": {
+    "js": {
+      "bytes": 1483536,
+      "gzipBytes": 441145
+    },
+    "css": {
+      "bytes": 30890,
+      "gzipBytes": 6632
+    }
+  }
+}

@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { jsonBodyLimit, readBoundedJson } from './body.ts';
+import { UserSchema } from '../../shared/schemas/user.ts';
+import { escapedJson, worstCaseResume } from '../../test/worst-case-resume.ts';
+import {
+  jsonBodyLimit,
+  readBoundedJson,
+  saveRequestBodyLimit,
+} from './body.ts';
 
 function streamOf(...chunks: Uint8Array[]) {
   let cancelled = false;
@@ -104,4 +110,30 @@ test('jsonBodyLimit leaves room for the worst-case JSON encoding of its strings'
   expect(jsonBodyLimit(1_000)).toBe(7_024);
   const worst = JSON.stringify({ prompt: '\u0000'.repeat(1_000) });
   expect(encode(worst).byteLength).toBeLessThanOrEqual(jsonBodyLimit(1_000));
+});
+
+test('the save-request Body limit admits the largest valid Resume fully escaped, near 305 kB', async () => {
+  const id = 'x'.repeat(64);
+  const body = escapedJson({
+    resume: worstCaseResume('\u00e9'),
+    baseVersionId: id,
+    saveId: id,
+    previousSaveId: id,
+    supersededSaveIds: Array.from({ length: 8 }, () => id),
+  });
+  const bytes = encode(body).byteLength;
+  expect(bytes).toBeGreaterThan(300_000);
+  expect(bytes).toBeLessThanOrEqual(saveRequestBodyLimit);
+  expect(saveRequestBodyLimit).toBeLessThan(312_000);
+  const read = await readBoundedJson(post(body), saveRequestBodyLimit);
+  if (!read.ok) throw Error('Expected the body to fit');
+  expect(
+    UserSchema.safeParse((read.value as { resume: unknown }).resume).success,
+  ).toBe(true);
+  expect(
+    await readBoundedJson(
+      post(body + ' '.repeat(saveRequestBodyLimit - bytes + 1)),
+      saveRequestBodyLimit,
+    ),
+  ).toEqual({ ok: false, reason: 'too_large' });
 });

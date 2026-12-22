@@ -1,11 +1,13 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import {
   builderRequest,
   info,
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { flags } from './flags.ts';
 import { createAppRouter } from './router.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
 
@@ -63,6 +65,21 @@ test('Summary validates, saves, and continues through the shared controller', as
   expect(storage.read()).toMatchObject({
     value: { user: { summary: { summary } } },
   });
+});
+test('Info continues to the Experience Hub page once the User has Experience entries', async () => {
+  const { storage, router } = setup();
+  storage.write('info', info);
+  storage.write('experience', []);
+  let result = await router.fetch(builderRequest('/info', info));
+  expect(result.headers.get('Location')).toBe('/experience');
+  storage.write('experience', summaryUser.experience!);
+  result = await router.fetch(builderRequest('/info', info));
+  expect(result.status).toBe(303);
+  expect(result.headers.get('Location')).toBe('/experience-summary');
+  result = await router.fetch(
+    builderRequest('/info?returnUrl=%2Fresume', info),
+  );
+  expect(result.headers.get('Location')).toBe('/resume');
 });
 for (const [returnUrl, target] of [
   ['/finish-up?edit=1', '/finish-up?edit=1'],
@@ -138,7 +155,7 @@ test('router errors return 500 and auto-report once without waiting for reportin
   const original = globalThis.fetch;
   const reports: unknown[] = [];
   globalThis.fetch = (async (_path: RequestInfo | URL, init?: RequestInit) => {
-    reports.push(JSON.parse(String(init?.body)));
+    reports.push(JSON.parse(requestBodyText(init?.body)));
     return new Promise<Response>(() => {});
   }) as unknown as typeof fetch;
   try {
@@ -210,3 +227,30 @@ for (const { section, invalid, valid, saved } of [
     });
   });
 }
+test('the Resume timeline page renders for any tab and never redirects on local state', async () => {
+  const { mock, router } = setup();
+  const result = await router.fetch(builderRequest('/timeline'));
+  expect(result.status).toBe(200);
+  expect(mock.getItem(STORAGE_KEY)).toBeNull();
+});
+
+test('the admin route checks the current rollout independently of Personal history', async () => {
+  const { router } = setup();
+  const load = spyOn(flags, 'load');
+  try {
+    load.mockResolvedValue({
+      adminDashboard: false,
+      jobSearchDemo: false,
+      personalHistory: true,
+    });
+    expect((await router.fetch(builderRequest('/admin'))).status).toBe(404);
+    load.mockResolvedValue({
+      adminDashboard: true,
+      jobSearchDemo: false,
+      personalHistory: false,
+    });
+    expect((await router.fetch(builderRequest('/admin'))).status).toBe(200);
+  } finally {
+    load.mockRestore();
+  }
+});

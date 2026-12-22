@@ -28,7 +28,7 @@ export type RouteErrorPolicy = {
 
 export function createRouteErrorMiddleware<T>(
   path: string,
-  key: ReturnType<typeof bodyValidation<T>>['key'],
+  key: ReturnType<typeof bodyValidation<T>>['key'] | undefined,
   { unknownErrorStatus, logReportMetadata, errorMessage }: RouteErrorPolicy,
 ): Middleware {
   return async (context, next) => {
@@ -36,7 +36,7 @@ export function createRouteErrorMiddleware<T>(
       return await next();
     } catch (error) {
       if (isClientAbort(context.request, error)) throw error;
-      const payload = logReportMetadata ? context.get(key) : undefined;
+      const payload = logReportMetadata && key ? context.get(key) : undefined;
       const reportMetadata =
         payload &&
         typeof payload === 'object' &&
@@ -79,7 +79,7 @@ type RouteErrorClassification = {
   details: Record<string, unknown>;
 };
 
-function classifyRouteError(
+export function classifyRouteError(
   error: unknown,
   unknownErrorStatus: RouteErrorPolicy['unknownErrorStatus'],
 ): RouteErrorClassification {

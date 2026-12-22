@@ -10,6 +10,7 @@ import {
 } from '../../shared/errorReporting.ts';
 import { TRUNCATED } from '../../shared/telemetryRedaction.ts';
 import { createMemoryErrorDedup } from '../../test/contract-request.ts';
+import { requestBodyText, requestUrl } from '../../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -73,7 +74,7 @@ function githubWith(
   let nextNumber = 200;
   const fetchMock = mock(
     async (input: RequestInfo | URL, _init?: RequestInit) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (!url.includes('/issues?')) {
         nextNumber += 1;
         return Response.json({ id: 2, number: nextNumber }, { status: 201 });
@@ -90,8 +91,8 @@ function captureCreatedIssues() {
   const sent: { title: string; body: string }[] = [];
   globalThis.fetch = mock(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).includes('/issues?')) return Response.json([]);
-      sent.push(JSON.parse(String(init?.body)));
+      if (requestUrl(input).includes('/issues?')) return Response.json([]);
+      sent.push(JSON.parse(requestBodyText(init?.body)));
       nextNumber += 1;
       return Response.json({ id: 2, number: nextNumber }, { status: 201 });
     },
@@ -563,13 +564,13 @@ describe('createAutoReportedIssue', () => {
     ).toEqual({ deduped: true, issueNumber: 24 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const requestUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
-    expect(requestUrl.searchParams.get('state')).toBe('open');
-    expect(requestUrl.searchParams.get('labels')).toBe('auto-reported');
-    expect(requestUrl.searchParams.get('sort')).toBe('created');
-    expect(requestUrl.searchParams.get('direction')).toBe('desc');
-    expect(requestUrl.searchParams.get('per_page')).toBe('100');
-    expect(requestUrl.searchParams.get('page')).toBe('1');
+    const requestedUrl = new URL(requestUrl(fetchMock.mock.calls[0]?.[0]));
+    expect(requestedUrl.searchParams.get('state')).toBe('open');
+    expect(requestedUrl.searchParams.get('labels')).toBe('auto-reported');
+    expect(requestedUrl.searchParams.get('sort')).toBe('created');
+    expect(requestedUrl.searchParams.get('direction')).toBe('desc');
+    expect(requestedUrl.searchParams.get('per_page')).toBe('100');
+    expect(requestedUrl.searchParams.get('page')).toBe('1');
 
     expect(
       await createAutoReportedIssue({
@@ -598,8 +599,8 @@ describe('createAutoReportedIssue', () => {
     expect(
       fetchMock.mock.calls.map(([input, init]) => [
         init?.method ?? 'GET',
-        new URL(String(input)).pathname,
-        new URL(String(input)).searchParams.get('page'),
+        new URL(requestUrl(input)).pathname,
+        new URL(requestUrl(input)).searchParams.get('page'),
       ]),
     ).toEqual([
       ['GET', '/repos/acme/scc/issues', '1'],
@@ -622,7 +623,7 @@ describe('createAutoReportedIssue', () => {
     const postStarted = Promise.withResolvers<void>();
     let posts = 0;
     const fetchMock = mock(async (input: RequestInfo | URL) => {
-      if (String(input).includes('/issues?')) return Response.json([]);
+      if (requestUrl(input).includes('/issues?')) return Response.json([]);
       posts += 1;
       postStarted.resolve();
       await releasePost.promise;
@@ -671,7 +672,7 @@ describe('createAutoReportedIssue', () => {
 
     globalThis.fetch = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input));
+        const url = new URL(requestUrl(input));
         const method = init?.method ?? 'GET';
         calls.push(`${method} ${url.pathname}${url.search ? '?list' : ''}`);
         if (url.search) return Response.json([]);
@@ -750,7 +751,7 @@ describe('createAutoReportedIssue', () => {
 
     globalThis.fetch = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input));
+        const url = new URL(requestUrl(input));
         const method = init?.method ?? 'GET';
         if (url.search) return Response.json([]);
         if (method === 'POST') {
@@ -799,7 +800,7 @@ describe('createAutoReportedIssue', () => {
     globalThis.fetch = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const method = init?.method ?? 'GET';
-        if (String(input).includes('/issues?')) {
+        if (requestUrl(input).includes('/issues?')) {
           if (mode === 'fail-get') return new Response('down', { status: 503 });
           return Response.json([]);
         }
@@ -843,7 +844,7 @@ describe('createAutoReportedIssue', () => {
 
     globalThis.fetch = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).includes('/issues?')) {
+        if (requestUrl(input).includes('/issues?')) {
           return Response.json(
             phase === 'created-on-github' ? [{ number: 88, body }] : [],
           );
@@ -883,7 +884,7 @@ describe('createAutoReportedIssue', () => {
 
     globalThis.fetch = mock(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = new URL(String(input));
+        const url = new URL(requestUrl(input));
         const method = init?.method ?? 'GET';
         calls.push(`${method} ${url.pathname}${url.search ? '?list' : ''}`);
         if (url.search) return Response.json([]);
@@ -958,7 +959,7 @@ describe('createAutoReportedIssue', () => {
       string,
       RequestInit | undefined,
     ][])
-      expectNoSensitiveValues(`${input}\n${String(init?.body ?? '')}`);
+      expectNoSensitiveValues(`${input}\n${requestBodyText(init?.body)}`);
   });
 
   test('reports that differ only below the top five frames are deduped together', async () => {
