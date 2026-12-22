@@ -1,6 +1,12 @@
 name: ci
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
 permissions:
   contents: read
 concurrency:
@@ -9,6 +15,7 @@ concurrency:
 jobs:
   ci:
     name: ci
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
