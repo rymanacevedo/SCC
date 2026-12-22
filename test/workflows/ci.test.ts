@@ -47,9 +47,18 @@ describe('ci workflow contract', () => {
     }
   });
 
-  test('keeps the required ci job unconditional', () => {
+  test('skips draft pull requests and triggers again when ready for review', () => {
     expect(job.name).toBe('ci');
-    expect(job.if).toBeUndefined();
+    expect(job.if).toBe(
+      "github.event_name != 'pull_request' || !github.event.pull_request.draft",
+    );
+    expect(workflow.on.pull_request?.types).toEqual([
+      'opened',
+      'synchronize',
+      'reopened',
+      'ready_for_review',
+      'converted_to_draft',
+    ]);
   });
 
   test('pins every action to a commit SHA and uses no path-filter action', () => {
