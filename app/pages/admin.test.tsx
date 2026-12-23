@@ -368,7 +368,7 @@ test('a monthly bookmark loads detail directly and a 401 clears it', async () =>
   const view = await renderAdmin(monthlyDashboard());
   try {
     expect(view.container.textContent).toContain('December 2025 UTC');
-    globalThis.fetch = (async () =>
+    globalThis.fetch = (async (_input: RequestInfo | URL) =>
       new Response(null, { status: 401 })) as typeof fetch;
     await view.act(async () => {
       [...view.$$('button')].find((b) => b.textContent === 'Refresh')!.click();
