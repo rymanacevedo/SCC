@@ -21,10 +21,14 @@ interface JobsProps {
 }
 
 export function JobsPage(handle: Handle<JobsProps>) {
-  handle.queueTask(() => countJobFunnel({ event: 'visit' }));
+  let counted = false;
   return () => {
     const { user, error } = handle.props;
     if (error) return <Alert tone="error">{error}</Alert>;
+    if (!counted) {
+      counted = true;
+      handle.queueTask(() => countJobFunnel({ event: 'visit' }));
+    }
     if (!matchableSections(user).length)
       return (
         <div className="mx-auto max-w-xl py-16 text-center">
