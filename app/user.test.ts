@@ -6,7 +6,9 @@ import {
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
-import { JOB_SEARCH_KEY, jobSearchGeneration } from './jobs/tab-storage.ts';
+import { openJobSearchTab } from './jobs/tab-state.ts';
+import { JOB_SEARCH_KEY } from './jobs/tab-storage.ts';
+import { COMPLETION_TIMER_KEY } from './resume/completion-timer.ts';
 import {
   BACKUP_KEY,
   createUserStorage,
@@ -364,12 +366,25 @@ test('a User stored before the caps keeps its over-cap Sections on read, and its
   });
 });
 
+function openWorkbenchTab() {
+  const tab = openJobSearchTab();
+  return {
+    canSave() {
+      tab.save(tab.restored);
+      const saved = window.sessionStorage.getItem(JOB_SEARCH_KEY) !== null;
+      window.sessionStorage.removeItem(JOB_SEARCH_KEY);
+      return saved;
+    },
+  };
+}
+
 test('clearing or replacing the User also wipes the job search, and a refused replacement or an edit keeps it', () => {
   const { mock, storage } = setup();
   const saved = { summary: { summary: 'x'.repeat(60) } };
 
   storage.write('info', info);
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  mock.setItem(COMPLETION_TIMER_KEY, 'timer');
   storage.write('info', info);
   expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } }).ok).toBe(
     false,
@@ -378,9 +393,12 @@ test('clearing or replacing the User also wipes the job search, and a refused re
 
   expect(storage.replace(saved).ok).toBe(true);
   expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+  expect(mock.getItem(COMPLETION_TIMER_KEY)).toBeNull();
 
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  mock.setItem(COMPLETION_TIMER_KEY, 'timer');
   storage.clear();
+  expect(mock.getItem(COMPLETION_TIMER_KEY)).toBeNull();
   expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
 });
@@ -396,16 +414,27 @@ test.each([
       drafts: {},
     }),
   ],
+  [
+    'has another version',
+    JSON.stringify({
+      version: 0,
+      timestamp: '2026-10-14T05:44:41.000Z',
+      user: { info },
+      drafts: {},
+    }),
+  ],
 ])(
-  'a stored User that %s takes the job search with it, once',
+  'a stored User that %s takes the job search with it, once, and keeps the completion timer',
   (_name, stored) => {
     const { mock, storage } = setup();
     mock.setItem(STORAGE_KEY, stored);
     mock.setItem(JOB_SEARCH_KEY, 'shortlist');
-    const opened = jobSearchGeneration();
+    mock.setItem(COMPLETION_TIMER_KEY, 'timer');
+    const workbench = openWorkbenchTab();
     expect(storage.read().ok).toBe(true);
     expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
-    expect(jobSearchGeneration()).not.toBe(opened);
+    expect(mock.getItem(COMPLETION_TIMER_KEY)).toBe('timer');
+    expect(workbench.canSave()).toBe(false);
 
     mock.setItem(JOB_SEARCH_KEY, 'new shortlist');
     storage.read();
@@ -417,33 +446,33 @@ test('reading a valid User keeps the job search', () => {
   const { mock, storage } = setup();
   storage.write('info', info);
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
-  const opened = jobSearchGeneration();
+  const workbench = openWorkbenchTab();
   storage.read();
   storage.write('info', info);
   expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
-  expect(jobSearchGeneration()).toBe(opened);
+  expect(workbench.canSave()).toBe(true);
 });
 
 test('a job search left without its User is wiped by the next read, and an empty tab is left alone', () => {
   const { mock, storage } = setup();
-  const empty = jobSearchGeneration();
+  const workbench = openWorkbenchTab();
   storage.read();
-  expect(jobSearchGeneration()).toBe(empty);
+  expect(workbench.canSave()).toBe(true);
 
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
   expect(storage.read()).toMatchObject({ ok: true, value: { user: {} } });
   expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
-  const wiped = jobSearchGeneration();
-  expect(wiped).not.toBe(empty);
+  expect(workbench.canSave()).toBe(false);
+  const next = openWorkbenchTab();
   storage.read();
-  expect(jobSearchGeneration()).toBe(wiped);
+  expect(next.canSave()).toBe(true);
 });
 
 test('clearing the User closes an open job search even when tab storage is blocked', () => {
   const storage = createUserStorage(() => {
     throw new DOMException('blocked', 'SecurityError');
   });
-  const opened = jobSearchGeneration();
+  const workbench = openWorkbenchTab();
   storage.clear();
-  expect(jobSearchGeneration()).not.toBe(opened);
+  expect(workbench.canSave()).toBe(false);
 });
