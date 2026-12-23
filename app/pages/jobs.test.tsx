@@ -1223,11 +1223,15 @@ for (const [name, property] of [
   ['cannot be opened', () => ({ get: refuse })],
   [
     'refuses every write',
-    () => ({ value: { ...createSessionStorageMock(), setItem: refuse } }),
+    () => ({
+      value: Object.assign(createSessionStorageMock(), { setItem: refuse }),
+    }),
   ],
   [
     'refuses every read',
-    () => ({ value: { ...createSessionStorageMock(), getItem: refuse } }),
+    () => ({
+      value: Object.assign(createSessionStorageMock(), { getItem: refuse }),
+    }),
   ],
 ] as [string, () => PropertyDescriptor][]) {
   test(`the Split Workbench works while tab storage ${name}`, async () => {

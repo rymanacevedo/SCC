@@ -163,10 +163,12 @@ test('the Job search funnel shows totals and breakdowns for the selected UTC day
     events: [],
     expires: Date.now() + 3600_000,
   });
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) =>
-    Response.json(
-      reply((JSON.parse(String(init?.body)) as { days: number }).days),
-    )) as typeof fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof init?.body !== 'string')
+      throw new Error('Expected a JSON dashboard request');
+    const { days } = JSON.parse(init.body) as { days: number };
+    return Response.json(reply(days));
+  }) as typeof fetch;
   const view = render(<AdminPage />);
   const settle = () => new Promise((done) => setTimeout(done, 0));
   await view.act(settle);

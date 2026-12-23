@@ -43,7 +43,7 @@ function setUp({
     send: (...args: Parameters<typeof request>) =>
       router.fetch(request(...args)),
     fetch: (value: Request) => router.fetch(value),
-    async recorded() {
+    recorded: async () => {
       await Promise.all(tasks);
       return record.mock.calls.map(([event]) => event);
     },
