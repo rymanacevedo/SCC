@@ -10,11 +10,13 @@ const COOKIE = '__Host-scc-visitor';
 export function createBudgetGuard(
   env: object,
   route: string,
-  policy: BudgetPolicy,
+  budgetPolicy: BudgetPolicy | (() => BudgetPolicy),
 ): Middleware {
   return async ({ request }, next) => {
     const namespace = (env as Partial<Env>).REQUEST_BUDGET;
     if (!namespace) throw new Error('Missing request budget binding');
+    const policy =
+      typeof budgetPolicy === 'function' ? budgetPolicy() : budgetPolicy;
     const requireVerification = policy.requireVerification !== false;
     let resume = '';
     let session: string | undefined;

@@ -1,4 +1,11 @@
-export type Upstream = 'provider' | 'github' | 'turnstile' | 'resend';
+import type { JobProvider } from '../../shared/schemas/jobs.ts';
+
+export type Upstream =
+  | 'provider'
+  | 'github'
+  | 'turnstile'
+  | 'resend'
+  | JobProvider;
 
 export class UpstreamTimeoutError extends Error {
   readonly upstream: Upstream;

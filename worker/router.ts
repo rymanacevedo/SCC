@@ -16,6 +16,7 @@ import {
   ADMIN_PATHS,
   AUTH_PATHS,
   EXPORT_PATH,
+  JOB_SEARCH_PATH,
   RESEND_WEBHOOK_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSION_PATTERN,
@@ -29,6 +30,10 @@ import {
   summaryRequestSchema,
 } from '../shared/schemas/generation.ts';
 import {
+  jobSearchRequestSchema,
+  jobSearchTexts,
+} from '../shared/schemas/jobs.ts';
+import {
   AUTH_REQUEST_STRING_LENGTH,
   cancelCodeRequestSchema,
   requestCodeRequestSchema,
@@ -40,11 +45,16 @@ import { createAdmin, dashboardSchema, redeemSchema } from './admin.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
 import { adminDashboardEnabled, workerFlags } from './flags.ts';
-import { jsonBodyLimit, saveRequestBodyLimit } from './lib/body.ts';
+import {
+  jobSearchBodyLimit,
+  jsonBodyLimit,
+  saveRequestBodyLimit,
+} from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
 import {
   validateGeoEnvironment,
   validateGithubEnvironment,
+  validateJobsEnvironment,
   validateOpenAiEnvironment,
 } from './lib/environment.ts';
 import { lazy } from './lib/lazy.ts';
@@ -78,6 +88,12 @@ import {
   errorTelemetrySchema,
   userIssueReportSchema,
 } from './services/github.ts';
+import { JOB_MATCH_MAX_RETRIES } from './services/job-match.ts';
+import {
+  createJobProviders,
+  newJobSearchUsage,
+  searchJobs,
+} from './services/jobs/search.ts';
 import { resolveModel as defaultResolveModel } from './services/model.ts';
 
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
@@ -136,6 +152,10 @@ export function createApiRouter(
   );
   const geoGuard: Middleware = (context, next) => geo()(context, next);
   const model = lazy(() => resolveModel(validateOpenAiEnvironment(env)));
+  const jobMatchModel = lazy(() =>
+    resolveModel(validateOpenAiEnvironment(env), 'job-match'),
+  );
+  const jobs = lazy(() => validateJobsEnvironment(env));
   const github = lazy(() => validateGithubEnvironment(env));
   const knownAssets = createWorkerKnownAssetsLoader(env);
   function register<T>(
@@ -147,6 +167,7 @@ export function createApiRouter(
     guards: (
       key: ReturnType<typeof bodyValidation<T>>['key'],
     ) => Middleware[] = () => [],
+    guardsBeforeBody: Middleware[] = [],
   ) {
     const body = bodyValidation(schema, maxBodyBytes);
     const errorGuard = createRouteErrorMiddleware(path, body.key, errorPolicy);
@@ -160,6 +181,7 @@ export function createApiRouter(
         errorGuard,
         sameOriginGuard,
         geoGuard,
+        ...guardsBeforeBody,
         body.middleware,
         ...guards(body.key),
       ],
@@ -227,6 +249,33 @@ export function createApiRouter(
         }),
     );
   }
+  async function recorded<T>(
+    activity: Generation,
+    { signal }: Request,
+    generate: (observeUsage: ObserveUsage) => Promise<T>,
+    settled?: (event: GenerationEvent) => void,
+  ) {
+    const event: GenerationEvent = {
+      activity,
+      status: 200,
+      input: null,
+      output: null,
+    };
+    try {
+      return await generate((usage) => {
+        event.input = usage.inputTokens ?? null;
+        event.output = usage.outputTokens ?? null;
+      });
+    } catch (error) {
+      event.status = signal.aborted
+        ? 499
+        : classifyRouteError(error, 500).status;
+      throw error;
+    } finally {
+      settled?.(event);
+      record(event);
+    }
+  }
   function generationRoute(
     activity: Generation,
     path: string,
@@ -244,34 +293,12 @@ export function createApiRouter(
       path,
       summaries ? summaryRequestSchema : generationRequestSchema,
       summaries ? summaryBodyLimit : generationBodyLimit,
-      async ({ prompt, previous }, request) => {
-        const event: GenerationEvent = {
-          activity,
-          status: 200,
-          input: null,
-          output: null,
-        };
-        try {
-          const output = await generate(
-            prompt,
-            model(),
-            request.signal,
-            (usage) => {
-              event.input = usage.inputTokens ?? null;
-              event.output = usage.outputTokens ?? null;
-            },
-            previous,
-          );
-          return Response.json(output);
-        } catch (error) {
-          event.status = request.signal.aborted
-            ? 499
-            : classifyRouteError(error, 500).status;
-          throw error;
-        } finally {
-          record(event);
-        }
-      },
+      async ({ prompt, previous }, request) =>
+        Response.json(
+          await recorded(activity, request, async (observeUsage) =>
+            generate(prompt, model(), request.signal, observeUsage, previous),
+          ),
+        ),
       serverErrors('Failed to generate content'),
       (key) => [
         createProfanityFilter(key, generationTexts),
@@ -301,6 +328,57 @@ export function createApiRouter(
   );
   generationRoute('Skills', '/api/skills', 6, createSkills);
   generationRoute('Experience', '/api/experience', 20, createExperience);
+  const requireJobSearch: Middleware = async (_, next) =>
+    (await workerFlags(env)).jobSearchDemo
+      ? next()
+      : apiError(404, 'Not found');
+  register(
+    JOB_SEARCH_PATH,
+    jobSearchRequestSchema,
+    jobSearchBodyLimit,
+    async (payload, request) => {
+      const started = Date.now();
+      const usage = newJobSearchUsage(payload);
+      return Response.json(
+        await recorded(
+          'JobSearch',
+          request,
+          async (observeUsage) =>
+            searchJobs(payload, {
+              adapters: createJobProviders(jobs()),
+              model: jobMatchModel(),
+              signal: request.signal,
+              usage,
+              observeUsage,
+            }),
+          ({ status, input, output }) => {
+            // oxlint-disable-next-line no-console
+            console.log({
+              category: 'job_search_usage',
+              status,
+              ...usage,
+              inputTokens: input,
+              outputTokens: output,
+              totalLatencyMs: Date.now() - started,
+            });
+          },
+        ),
+      );
+    },
+    serverErrors('Failed to search jobs'),
+    (key) => [
+      createProfanityFilter(key, jobSearchTexts, { code: 'filtered' }),
+      createBudgetGuard(env, JOB_SEARCH_PATH, () => ({
+        pool: 'openai',
+        bucket: 'jobs',
+        dailyUnits: jobs().dailyLimit,
+        networkRequestsPerMinute: 20,
+        unitsPerRequest: 1 + JOB_MATCH_MAX_RETRIES,
+        visitorRequests: 10,
+      })),
+    ],
+    [requireJobSearch],
+  );
   register(
     '/api/errors',
     errorTelemetrySchema,

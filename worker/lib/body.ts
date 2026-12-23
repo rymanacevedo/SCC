@@ -1,4 +1,5 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
+import { JOB_SEARCH_REQUEST_SIZE } from '../../shared/schemas/jobs.ts';
 import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
 
 const MAX_JSON_BYTES_PER_CODE_UNIT = 6;
@@ -11,6 +12,10 @@ export function jsonBodyLimit(maxStringLength: number) {
 export const saveRequestBodyLimit =
   jsonBodyLimit(SAVE_REQUEST_SIZE.stringLength) +
   SAVE_REQUEST_SIZE.structureBytes;
+
+export const jobSearchBodyLimit =
+  jsonBodyLimit(JOB_SEARCH_REQUEST_SIZE.stringLength) +
+  JOB_SEARCH_REQUEST_SIZE.structureBytes;
 
 export type BoundedJson =
   | { ok: true; value: unknown }

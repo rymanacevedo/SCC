@@ -18,6 +18,17 @@ export const openAiEnvironmentSchema = z.object({
   JOBS_OPENAI_MODEL: z.string().min(1).optional(),
 });
 
+export const DEFAULT_JOB_SEARCH_DAILY_LIMIT = 100;
+
+export const jobsEnvironmentSchema = z.object({
+  JOB_SEARCH_DAILY_LIMIT: z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/)
+    .optional(),
+  USAJOBS_API_KEY: z.string().min(1).optional(),
+  USAJOBS_USER_AGENT: z.string().min(1).optional(),
+});
+
 export const turnstileEnvironmentSchema = z.object({
   TURNSTILE_SITE_KEY: z.string().min(1).optional(),
   TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
@@ -59,7 +70,8 @@ export const environmentSchema = geoEnvironmentSchema
   .extend(timelineEnvironmentSchema.partial().shape)
   .extend(webhookEnvironmentSchema.partial().shape)
   .extend(githubEnvironmentSchema.shape)
-  .extend(openAiEnvironmentSchema.shape);
+  .extend(openAiEnvironmentSchema.shape)
+  .extend(jobsEnvironmentSchema.shape);
 
 export type GeoEnvSchema = {
   allowedCountries: string[];
@@ -78,6 +90,11 @@ export type TimelineEnvSchema = {
   resendCooldownMs: number;
 };
 
+export type JobsEnvSchema = {
+  dailyLimit: number;
+  usajobs: { apiKey: string; userAgent: string };
+};
+
 export type WebhookEnvSchema = {
   emailHashPepper: string;
   webhookSecret: string;
@@ -87,6 +104,7 @@ export type EnvScope =
   | 'geo'
   | 'github'
   | 'openai'
+  | 'jobs'
   | 'timeline'
   | 'webhook'
   | 'all';
@@ -150,6 +168,26 @@ export function validateOpenAiEnvironment(
   envFromContext: object,
 ): OpenAiEnvSchema {
   return parseEnvironment(openAiEnvironmentSchema, envFromContext, 'openai');
+}
+
+export function validateJobsEnvironment(envFromContext: object): JobsEnvSchema {
+  const parsed = parseEnvironment(
+    jobsEnvironmentSchema,
+    envFromContext,
+    'jobs',
+  );
+  const { USAJOBS_API_KEY: apiKey, USAJOBS_USER_AGENT: userAgent } = parsed;
+  if (!apiKey || !userAgent)
+    throw new EnvironmentValidationError(
+      'jobs',
+      new Error('No Job provider is configured.'),
+    );
+  return {
+    dailyLimit: Number(
+      parsed.JOB_SEARCH_DAILY_LIMIT ?? DEFAULT_JOB_SEARCH_DAILY_LIMIT,
+    ),
+    usajobs: { apiKey, userAgent },
+  };
 }
 
 export function validateTimelineEnvironment(

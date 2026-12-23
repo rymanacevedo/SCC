@@ -14,7 +14,7 @@ A function that maps one section's input to AI-generated content. There are thre
 A safety constant in `services/generation.ts` listing roles the generators must not write resume content for; on a match the generator returns general advice instead. Interpolated into every section generator's system prompt. Safety-critical — editing it changes what the product will and won't produce. Steers the model's *output*; refusing *input* is the Profanity filter's job.
 
 ### Profanity filter
-A guard that refuses a request whose extracted text contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered: each route supplies a text extractor and, optionally, the Error envelope `code` to refuse with. The three generation routes scan the prompt and any `previous` Suggestions, and send no `code`. A refusal names the matched term in the Error envelope.
+A guard that refuses a request whose extracted text contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered: each route supplies a text extractor and, optionally, the Error envelope `code` to refuse with. The three Section generation routes scan the prompt and any `previous` Suggestions, and send no `code`. Job search scans the target role and every text in the selected Sections, and sends `filtered`. A refusal names the matched term in the Error envelope.
 
 ## API surface
 
@@ -95,6 +95,14 @@ _Avoid_: listing, posting, job result
 ### Job provider
 A deterministic external source adapter that returns normalized Openings for a Colorado query.
 _Avoid_: scraper, feed client, job API
+
+### Colorado area
+One of the seven closed choices a job search is scoped to: the whole state or one named region. `services/jobs/areas.ts` is the one table of the cities each region covers; every Job provider query and the scope check read it.
+_Avoid_: region, metro, location filter
+
+### Candidate opening
+A normalized Opening that passed the deterministic checks (https link, not expired, Colorado area, work arrangement, not a copy) and is offered to Match analysis under a positional candidate ID. It becomes a Matched opening only when the analysis returns that ID.
+_Avoid_: raw job, prospect
 
 ### Match analysis
 The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts.

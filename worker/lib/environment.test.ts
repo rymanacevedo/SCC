@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   EnvironmentValidationError,
   validateEnvironment,
+  validateJobsEnvironment,
   validateOpenAiEnvironment,
   validateTimelineEnvironment,
   validateWebhookEnvironment,
@@ -109,6 +110,34 @@ describe('environment validation', () => {
     ],
   ])('the timeline scope rejects %s', (_case, values) => {
     expect(() => validateTimelineEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
+  });
+
+  test('the jobs scope defaults to 100 searches a day and reads a configured limit', () => {
+    const usajobs = {
+      USAJOBS_API_KEY: 'key',
+      USAJOBS_USER_AGENT: 'jobs@example.com',
+    };
+    expect(validateJobsEnvironment(usajobs)).toEqual({
+      dailyLimit: 100,
+      usajobs: { apiKey: 'key', userAgent: 'jobs@example.com' },
+    });
+    expect(
+      validateJobsEnvironment({ ...usajobs, JOB_SEARCH_DAILY_LIMIT: '7' })
+        .dailyLimit,
+    ).toBe(7);
+  });
+
+  test.each([
+    ['no Job provider', {}],
+    ['a USAJOBS key without its registered email', { USAJOBS_API_KEY: 'key' }],
+    [
+      'a USAJOBS email without its key',
+      { USAJOBS_USER_AGENT: 'jobs@example.com' },
+    ],
+  ])('the jobs scope rejects %s', (_case, values) => {
+    expect(() => validateJobsEnvironment(values)).toThrow(
       EnvironmentValidationError,
     );
   });

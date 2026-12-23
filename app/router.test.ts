@@ -234,13 +234,26 @@ test('the Resume timeline page renders for any tab and never redirects on local 
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
 });
 
+test('the job search page is not found', async () => {
+  const { router } = setup();
+  expect((await router.fetch(builderRequest('/jobs'))).status).toBe(404);
+});
+
 test('the admin route checks the current rollout independently of Personal history', async () => {
   const { router } = setup();
   const load = spyOn(flags, 'load');
   try {
-    load.mockResolvedValue({ adminDashboard: false, personalHistory: true });
+    load.mockResolvedValue({
+      adminDashboard: false,
+      jobSearchDemo: false,
+      personalHistory: true,
+    });
     expect((await router.fetch(builderRequest('/admin'))).status).toBe(404);
-    load.mockResolvedValue({ adminDashboard: true, personalHistory: false });
+    load.mockResolvedValue({
+      adminDashboard: true,
+      jobSearchDemo: false,
+      personalHistory: false,
+    });
     expect((await router.fetch(builderRequest('/admin'))).status).toBe(200);
   } finally {
     load.mockRestore();

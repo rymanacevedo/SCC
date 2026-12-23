@@ -72,6 +72,7 @@ export function createAppRouter(storage: UserStorage = userStorage) {
   const routes = route({
     home: get('/'),
     admin: get('/admin'),
+    jobs: get('/jobs'),
     privacy: get('/privacy'),
     timeline: get(TIMELINE_PAGE),
   });
@@ -90,6 +91,9 @@ export function createAppRouter(storage: UserStorage = userStorage) {
         },
         home({ render }) {
           return render(<HomePage />);
+        },
+        jobs({ render }) {
+          return render(<NotFoundPage />, { status: 404 });
         },
         privacy({ render }) {
           return render(<PrivacyPage />);

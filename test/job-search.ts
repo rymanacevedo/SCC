@@ -1,0 +1,140 @@
+import { mock } from 'bun:test';
+import { contractRequest, unlimitedBudget } from './contract-request.ts';
+
+export const jobSearchFlags = {
+  getBooleanValue: async (key: string) => key === 'jobSearchDemo',
+};
+
+export const jobSearchEnv = {
+  ALLOWED_COUNTRIES: 'US',
+  FLAGS: jobSearchFlags,
+  OPENAI_API_KEY: 'test',
+  REQUEST_BUDGET: unlimitedBudget,
+  USAJOBS_API_KEY: 'usajobs-key',
+  USAJOBS_USER_AGENT: 'registered@example.com',
+};
+
+export const jobSearchBody = {
+  area: 'denver-metro',
+  workMode: 'any',
+  targetRole: 'Records Clerk',
+  resume: {
+    experience: [
+      {
+        jobTitle: 'Office Assistant',
+        employer: 'Acme',
+        city: 'Denver',
+        state: 'CO',
+        startDate: '2020',
+        currentlyEmployed: true,
+        details: ['Filed patient records'],
+      },
+    ],
+  },
+};
+
+export const jobSearchRequest = (
+  body: unknown = jobSearchBody,
+  init?: Parameters<typeof contractRequest>[2],
+) => contractRequest('/api/jobs/search', body, init);
+
+export type UsaJobsItemOptions = {
+  id?: string;
+  title?: string;
+  employer?: string;
+  url?: string;
+  display?: string;
+  places?: { city: string; state?: string; country?: string }[];
+  duties?: string | string[];
+  summary?: string;
+  pay?: { min: string; max: string; code: string };
+  posted?: string;
+  closes?: string;
+  remote?: boolean;
+  telework?: boolean;
+};
+
+export function usaJobsItem({
+  id = '1',
+  title = 'Records Clerk',
+  employer = 'Veterans Health Administration',
+  url = `https://www.usajobs.gov:443/GetJob/ViewDetails/${id}`,
+  display = 'Denver, Colorado',
+  places = [{ city: 'Denver', state: 'Colorado' }],
+  duties = ['Maintains patient records and answers routine questions.'],
+  summary = 'Applicants need one year of experience filing, scanning and retrieving records in an office.',
+  pay = { min: '41000.0', max: '53000.0', code: 'PA' },
+  posted = '2026-01-01T00:00:00.0000',
+  closes = '2026-01-20T23:59:59.9970',
+  remote = false,
+  telework,
+}: UsaJobsItemOptions = {}) {
+  return {
+    MatchedObjectId: id,
+    MatchedObjectDescriptor: {
+      PositionTitle: title,
+      OrganizationName: employer,
+      PositionURI: url,
+      PositionLocationDisplay: display,
+      PositionLocation: places.map(
+        ({ city, state, country = 'United States' }) => ({
+          LocationName: state ? `${city}, ${state}` : city,
+          CountryCode: country,
+          CountrySubDivisionCode: state,
+          CityName: state ? `${city}, ${state}` : city,
+        }),
+      ),
+      PositionRemuneration: [
+        {
+          MinimumRange: pay.min,
+          MaximumRange: pay.max,
+          RateIntervalCode: pay.code,
+        },
+      ],
+      PublicationStartDate: posted,
+      ApplicationCloseDate: closes,
+      QualificationSummary: summary,
+      UserArea: {
+        Details: {
+          MajorDuties: duties,
+          RemoteIndicator: remote,
+          TeleworkEligible: telework,
+        },
+      },
+    },
+  };
+}
+
+export const usaJobsBody = (items: unknown[]) => ({
+  SearchResult: {
+    SearchResultCount: items.length,
+    SearchResultItems: items,
+  },
+});
+
+export function stubUsaJobs(
+  respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+) {
+  const calls: { url: URL; headers: Headers }[] = [];
+  const fetchStub = mock(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin !== 'https://data.usajobs.gov')
+        throw new Error(`Unexpected request to ${url.origin}`);
+      calls.push({ url, headers: new Headers(init?.headers) });
+      return respond(url, init);
+    },
+  );
+  globalThis.fetch = fetchStub as unknown as typeof fetch;
+  return calls;
+}
+
+export const matchFor = (candidateId: string, overrides: object = {}) => ({
+  candidateId,
+  fitLevel: 'strong',
+  whyItFits: 'Your records work lines up with this role.',
+  matchedSkills: ['Filing'],
+  qualificationGaps: [],
+  gapActionSection: null,
+  ...overrides,
+});

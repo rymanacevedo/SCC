@@ -68,6 +68,9 @@ const OPTIONAL_WORKER_KEYS = [
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
   'JOBS_OPENAI_MODEL',
+  'JOB_SEARCH_DAILY_LIMIT',
+  'USAJOBS_API_KEY',
+  'USAJOBS_USER_AGENT',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
@@ -215,7 +218,7 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the nine credentials as secrets and nothing else', () => {
+test('the environment schema marks the eleven credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
@@ -226,6 +229,8 @@ test('the environment schema marks the nine credentials as secrets and nothing e
     'RESEND_WEBHOOK_SECRET',
     'SCC_E2E_WEBHOOK_SECRET',
     'TURNSTILE_SECRET_KEY',
+    'USAJOBS_API_KEY',
+    'USAJOBS_USER_AGENT',
   ]);
 }, SPAWN_TIMEOUT);
 
@@ -368,6 +373,13 @@ const SCHEMA_CASES: SchemaCase[] = [
     key: 'EMAIL_DAILY_LIMIT',
     reason: MATCH,
   }),
+  changed('a daily job search limit', { JOB_SEARCH_DAILY_LIMIT: '250' }, true),
+  changed(
+    'a zero daily job search limit',
+    { JOB_SEARCH_DAILY_LIMIT: '0' },
+    false,
+    { key: 'JOB_SEARCH_DAILY_LIMIT', reason: MATCH },
+  ),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {
     key: 'ALLOWED_COUNTRIES',
     reason: MATCH,

@@ -12,6 +12,7 @@ export const APP_ROUTE_PATTERNS = [
   '/experience-summary',
   '/finish-up',
   '/info',
+  '/jobs',
   '/privacy',
   '/resume',
   '/skills',
@@ -19,6 +20,7 @@ export const APP_ROUTE_PATTERNS = [
   '/timeline',
 ] as const;
 
+export const JOB_SEARCH_PATH = '/api/jobs/search';
 export const EXPORT_PATH = '/api/exports';
 
 export const ADMIN_PATHS = {
@@ -52,6 +54,7 @@ export const API_ROUTE_PATTERNS = [
   '/api/errors',
   '/api/experience',
   FLAGS_PATH,
+  JOB_SEARCH_PATH,
   '/api/report-issue',
   '/api/skills',
   '/api/summaries',
