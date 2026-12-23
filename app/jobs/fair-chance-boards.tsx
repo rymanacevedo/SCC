@@ -14,21 +14,27 @@ const BOARD_URLS: Record<FairChanceBoard, string> = {
 
 export function FairChanceBoards(_handle: Handle) {
   return () => (
-    <p className="flex flex-wrap gap-x-3 px-1 text-sm text-slate-600">
-      More places to look for fair-chance jobs:
-      {FAIR_CHANCE_BOARDS.map((board) => (
-        <TextLink
-          key={board}
-          href={BOARD_URLS[board]}
-          target="_blank"
-          rel="noopener noreferrer"
-          mix={on('click', () =>
-            countJobFunnel({ event: 'fair_chance_click', board }),
-          )}
-        >
-          {FAIR_CHANCE_BOARD_LABELS[board]} ↗
-        </TextLink>
-      ))}
-    </p>
+    <div className="space-y-1 px-1 text-sm text-slate-600">
+      <p>
+        Colorado search results here come from general job boards and are not
+        pre-verified as fair-chance.
+      </p>
+      <p className="flex flex-wrap gap-x-3">
+        More places to look:
+        {FAIR_CHANCE_BOARDS.map((board) => (
+          <TextLink
+            key={board}
+            href={BOARD_URLS[board]}
+            target="_blank"
+            rel="noopener noreferrer"
+            mix={on('click', () =>
+              countJobFunnel({ event: 'fair_chance_click', board }),
+            )}
+          >
+            {FAIR_CHANCE_BOARD_LABELS[board]} ↗
+          </TextLink>
+        ))}
+      </p>
+    </div>
   );
 }
