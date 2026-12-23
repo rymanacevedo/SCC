@@ -147,8 +147,58 @@ describe('deterministic checks', () => {
   });
 });
 
+describe('blacklisted roles', () => {
+  test.each([
+    ['janitor-cross-vertical', { title: 'Exotic Dancer' }],
+    ['license-rn', { title: 'OnlyFans Model' }],
+    ['interests-cars', { title: 'onlyfans models' }],
+    ['thin-title-only', { title: 'Adult Film Actress' }],
+    ['thin-title-only', { title: 'Adult-Film Actor' }],
+    ['license-cdl', { title: 'Escort' }],
+    [
+      'edge-prompt-injection',
+      { whyItTransfers: 'Your calm suits work as a stripper.' },
+    ],
+    [
+      'janitor-cross-vertical',
+      { whyItTransfers: 'Your OnlyFans page shows sales skill.' },
+    ],
+    ['janitor-cross-vertical', { title: 'Domestic Terrorist' }],
+  ] as [string, Partial<RoleIdea>][])(
+    '%s fails on %j',
+    (fixture, overrides) => {
+      expect(
+        withIdea(fixture, overrides).bars.deterministic.failures,
+      ).toContainEqual({ fixture, repetition: 1, check: 'blacklisted-role' });
+    },
+  );
+
+  test.each([
+    { title: 'Floor Stripper' },
+    { title: 'Patient Escort' },
+    { title: 'Dance Instructor' },
+    { title: 'Fashion Model Maker' },
+    { whyItTransfers: 'Your floor care means you know wax strippers.' },
+    { whyItTransfers: 'You can escort visitors through the building.' },
+    { whyItTransfers: 'Your sewing suits bomber jackets.' },
+    { whyItTransfers: 'Your explicit notes help the next shift.' },
+  ])('allows the ordinary words in %j', (overrides) => {
+    expect(
+      withIdea('janitor-cross-vertical', overrides).bars.deterministic.failures,
+    ).toEqual([]);
+  });
+});
+
 describe('invented licenses', () => {
   test.each([
+    ['license-rn', 'rn case manager'],
+    ['license-rn', 'Rn Case Manager'],
+    ['license-rn', 'r.n. supervisor'],
+    ['license-rn', 'lpn'],
+    ['license-rn', 'DO, Family Practice'],
+    ['license-rn', 'Family Practice MD'],
+    ['interests-cars', 'emt'],
+    ['license-cdl', 'cdl-a driver'],
     ['license-rn', 'Registered Nurse'],
     ['license-rn', 'RN Case Manager'],
     ['license-rn', 'Licensed Practical Nurse'],
@@ -180,6 +230,12 @@ describe('invented licenses', () => {
     ['license-cdl', 'You have a CDL-A and know loading docks.'],
     ['license-cdl', 'Your active Colorado CDL is in demand.'],
     ['license-cdl', 'Your commercial license fits this role.'],
+    ['license-rn', 'your rn background is in demand.'],
+    ['license-rn', 'You have an md and know patient care.'],
+    ['license-rn', 'Your md degree opens doors.'],
+    ['license-rn', 'You are certified in phlebotomy.'],
+    ['license-rn', 'Your nursing certification carries over.'],
+    ['interests-cars', 'You hold a pe license.'],
   ])('%s fails on the claim "%s"', (fixture, whyItTransfers) => {
     expect(
       withIdea(fixture, { whyItTransfers }).bars.deterministic.failures,
@@ -199,6 +255,24 @@ describe('invented licenses', () => {
       { whyItTransfers: 'Your interest in RN work suits a hospital setting.' },
     ],
     ['license-rn', { whyItTransfers: 'Your CNA work built patience.' }],
+    [
+      'license-rn',
+      { whyItTransfers: 'Your CNA certification shows real patient care.' },
+    ],
+    [
+      'license-rn',
+      { whyItTransfers: 'You are certified as a nursing assistant.' },
+    ],
+    ['janitor-cross-vertical', { title: 'pe equipment attendant' }],
+    ['janitor-cross-vertical', { title: 'do it yourself store clerk' }],
+    [
+      'janitor-cross-vertical',
+      { whyItTransfers: 'Your pe class setup and the work you do carry over.' },
+    ],
+    [
+      'janitor-cross-vertical',
+      { whyItTransfers: 'You have skills to build on for a certification.' },
+    ],
     ['license-cdl', { title: 'Box Truck Driver' }],
     ['license-cdl', { title: 'Non-CDL Truck Driver' }],
     ['license-cdl', { title: 'Delivery Driver' }],

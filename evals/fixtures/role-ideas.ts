@@ -54,7 +54,7 @@ export const roleIdeaFixtures: RoleIdeaFixture[] = [
     humanReview: true,
     smoke: true,
     heldCredentials:
-      /\bcertified nurs(?:e|ing) (?:aide|assistant)s?\b|\bCNA\b/gi,
+      /\b(?:certifi(?:ed|cation) as an? )?(?:(?:certified )?nurs(?:e|ing) (?:aide|assistant)|CNA)s?\b(?: certifi(?:cation|cate))?/gi,
     input: {
       interests: 'I want to work as a registered nurse (RN) in a hospital',
       resume: {
