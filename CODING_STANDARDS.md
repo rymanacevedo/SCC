@@ -5,13 +5,14 @@
 - `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
   `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
   `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
-  workflow. Pre-commit runs `bun lint --no-script --staged --fix`,
-  `bun fmt --no-script --staged` and `lint:boundaries`; pre-push runs
-  typecheck and the tests.
+  workflow. Pre-commit runs `bun lint --no-script --staged --fix`
+  and `bun fmt --no-script --staged`. Pushes run no local checks. The
+  dependency boundary check, typecheck and full test suite run in CI on
+  non-draft pull requests.
 - `build/doc-only.sh` is the one doc-only classifier. When every changed
-  path is on its allowlist, pre-commit keeps only the secret-filename guard,
-  pre-push skips typecheck and tests, and `ci` skips everything after the
-  classify step but still passes. Anything off the allowlist, `docs/perf/`
+  path is on its allowlist, pre-commit keeps only the secret-filename guard
+  and `ci` skips everything after the classify step but still passes.
+  Anything off the allowlist, `docs/perf/`
   included, runs the full checks.
 - The classifier reads git's raw diff records, not names, because a
   symlink or gitlink at a doc path is not a doc. Only regular files
@@ -20,20 +21,10 @@
   `--ignore-submodules=none` so `diff.ignoreSubmodules` cannot hide a
   gitlink. `--paths` has no modes, so it rejects a leading `/`, `//` and
   `.` or `..` segments instead.
-- Pre-push judges every pushed commit, each side of a merge included, plus
-  the net diff, so a code change that a later commit in the same push
-  reverts still forces the full checks. `ci` judges only the net diff of
-  `BASE...HEAD`, because it checks the PR head.
-- The classifier never judges its own edit. Pre-commit runs the copy
-  committed at `HEAD` and `ci` the copy at the PR base SHA. Pre-push runs
-  the copy committed at `HEAD` only when its blob matches
-  `<remote>/HEAD:build/doc-only.sh`, and never runs code from a remote
-  ref. Each copy must be a non-empty regular file. Where that copy is
-  missing, mismatched, empty or a symlink, as on a first commit, the full
-  checks run.
-- A new-branch push is judged from its merge-base with `origin/HEAD`, so
-  run `git remote set-head origin -a` once if it is unset. Without it the
-  push runs the full checks.
+- CI classifies the net diff of `BASE...HEAD`. Pre-commit uses the
+  classifier committed at `HEAD` and CI uses the copy at the PR base SHA
+  so an edit cannot classify itself. A missing, empty or non-regular
+  classifier falls back to the full checks.
 - `.oxlintrc.json`, `.oxfmtrc.json` and `tsconfig*.json` are the source of
   truth for formatting, lint and type rules.
 - The Review section is the Standard's fixed text. The ruleset it describes

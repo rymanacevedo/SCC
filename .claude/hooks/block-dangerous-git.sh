@@ -10,7 +10,8 @@ NORMALIZED=$(printf '%s\n' "$COMMAND" | tr -d "'\"\\\\")
 PROTECTED_BRANCHES="main|master"
 TRUSTED_PUSH_URLS="(https://github\.com/|git@github\.com:|ssh://git@github\.com/)rymanacevedo/SCC(\.git)?/?"
 PUSH_FLAGS="-u|--set-upstream|-v|--verbose|-q|--quiet|-n|--dry-run"
-SIMPLE_PUSH="run 'git push [-u] <remote> <branch>' as its own command"
+SIMPLE_PUSH="run 'git push [-u] <remote> <branch>' or 'git push <remote> HEAD:<branch>' as its own command"
+PUSH_REQUESTED=false
 PUSH_PLUMBING="send-pack|http-push"
 SHELL_PREFIX="[A-Za-z_][A-Za-z0-9_]*=.*|!|if|then|elif|else|do|while|until"
 WRAPPERS="env|sudo|doas|su|exec|command|builtin|eval|nohup|time|nice|ionice|xargs|timeout|stdbuf|watch|setsid|flock|chroot|script|unbuffer|sh|bash|zsh|dash|ksh"
@@ -97,6 +98,7 @@ check_git_invocation() {
   done
   local sub=$1
   [ -n "$sub" ] || return 0
+  [ "$sub" = push ] && PUSH_REQUESTED=true
   [[ "$sub" == *'$'* ]] && block "runs a dynamic git subcommand '$sub'"
   [[ "$sub" =~ ^($PUSH_PLUMBING)$ ]] && block "runs git $sub, which pushes without git push"
   [[ "$GIT_COMMANDS" == *" $sub "* ]] || block "runs git '$sub', which is not a git command (an alias, or a typo git may autocorrect)"
@@ -125,7 +127,7 @@ parse_push() {
   local trimmed words w positional=()
   trimmed=$(printf '%s\n' "$COMMAND" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
   [ "$(printf '%s\n' "$COMMAND" | wc -l)" -le 1 ] || block "spans multiple lines; $SIMPLE_PUSH"
-  [[ "$trimmed" =~ ^[A-Za-z0-9\ ._/-]+$ ]] || block "contains shell syntax or refspec characters; $SIMPLE_PUSH"
+  [[ "$trimmed" =~ ^[A-Za-z0-9\ ._/:-]+$ ]] || block "contains shell syntax or refspec characters; $SIMPLE_PUSH"
 
   read -ra words <<< "$trimmed"
   [ "${words[0]}" = "git" ] && [ "${words[1]}" = "push" ] || block "is not a plain git push; $SIMPLE_PUSH"
@@ -140,6 +142,17 @@ parse_push() {
   [ "${#positional[@]}" -le 2 ] || block "pushes more than one ref; $SIMPLE_PUSH"
   REMOTE=${positional[0]}
   BRANCH=${positional[1]}
+  DESTINATION=
+  if [[ "$BRANCH" == *:* ]]; then
+    DESTINATION=${BRANCH#*:}
+    BRANCH=${BRANCH%%:*}
+    [ -n "$BRANCH" ] || block "deletes a remote ref"
+    case "$DESTINATION" in
+      refs/heads/*) DESTINATION=${DESTINATION#refs/heads/} ;;
+      refs/*) block "targets a non-branch ref" ;;
+    esac
+    repo_git check-ref-format "refs/heads/$DESTINATION" || block "has an invalid branch destination"
+  fi
 }
 
 check_push_config() {
@@ -169,7 +182,8 @@ check_push_target() {
     BRANCH=$(repo_git symbolic-ref --short -q HEAD)
     [ -n "$BRANCH" ] || block "pushes a detached HEAD"
   fi
-  printf '%s\n' "${BRANCH##*/}" | grep -qxE "$PROTECTED_BRANCHES" && block "targets protected branch '$BRANCH'"
+  DESTINATION=${DESTINATION:-$BRANCH}
+  [[ "${DESTINATION##*/}" =~ ^($PROTECTED_BRANCHES)$ ]] && block "targets protected branch '$DESTINATION'"
   if [ -z "$REMOTE" ]; then
     REMOTE=$(repo_git config --get "branch.$BRANCH.pushRemote" || repo_git config --get remote.pushDefault ||
       repo_git config --get "branch.$BRANCH.remote" || echo origin)
@@ -189,9 +203,9 @@ check_push_url() {
 }
 
 check_dangerous_patterns
-has_word "$NORMALIZED" 'git|push' || exit 0
+has_word "$NORMALIZED" git || exit 0
 check_git_subcommands
-has_word "$NORMALIZED" push || exit 0
+[ "$PUSH_REQUESTED" = true ] || has_word "$NORMALIZED" 'git[[:space:]]+push' || exit 0
 parse_push
 check_push_config
 check_push_target

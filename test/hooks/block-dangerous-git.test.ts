@@ -102,6 +102,12 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const allowed: [string, Where][] = [
+  ['git stash push -m wip', 'feature'],
+  ['git commit -m "chore: remove push checks"', 'main'],
+  ['git push origin HEAD:feat', 'feature'],
+  ['git push origin HEAD:review/new', 'main'],
+  ['git push -u origin HEAD:refs/heads/feature/new', 'feature'],
+  ['git push origin feat:review/feat', 'main'],
   ['git push origin feat', 'main'],
   ['git push -u origin feat', 'main'],
   ['git push --set-upstream origin feat', 'main'],
@@ -152,6 +158,10 @@ const blocked: [string, Where][] = [
   ['git push origin refs/tags/v1.0', 'feature'],
   ['git push origin no-such-branch', 'feature'],
   ['git push origin feat:main', 'feature'],
+  ['git push origin HEAD:refs/heads/main', 'feature'],
+  ['git push origin HEAD:refs/tags/v2', 'feature'],
+  ['git push origin HEAD:', 'feature'],
+  ['git push origin +HEAD:feat', 'feature'],
   ['git push origin +feat', 'feature'],
   ['git push origin :feat', 'feature'],
   ['git push origin "refs/heads/*:refs/heads/*"', 'feature'],
@@ -193,7 +203,6 @@ const blocked: [string, Where][] = [
   ['git push origin feat; git push origin main', 'feature'],
   ['git push origin feat\ngit push origin main', 'feature'],
   ['git push origin feat | cat', 'feature'],
-  ['git stash push -m wip', 'feature'],
   ['git push', 'matching'],
   ['git push origin feat', 'matching'],
   ['git push', 'upstream'],

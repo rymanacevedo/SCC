@@ -61,30 +61,9 @@ export function createRepo(
   return dir;
 }
 
-export function addOrigin(dir: string) {
-  const origin = tempDir('git-repo-origin-');
-  git(origin, 'init', '-q', '--bare', '-b', 'main');
-  git(dir, 'remote', 'add', 'origin', origin);
-  git(dir, 'push', '-q', 'origin', 'main');
-  git(dir, 'fetch', '-q', 'origin');
-  git(dir, 'remote', 'set-head', 'origin', 'main');
-  git(dir, 'checkout', '-q', '-b', 'feature');
-  return dir;
-}
-
 export function commit(dir: string, path: string) {
   write(dir, path, `${path} ${Math.random()}\n`);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', `change ${path}`);
   return git(dir, 'rev-parse', 'HEAD');
-}
-
-export const zeroSha = '0'.repeat(40);
-
-export function pushLine(
-  local: string,
-  remote: string,
-  ref = 'refs/heads/feature',
-) {
-  return `${ref} ${local} ${ref} ${remote}\n`;
 }

@@ -86,12 +86,6 @@ changed_paths() {
     record_paths
 }
 
-commit_paths() {
-  git log --raw -m --no-renames -z --ignore-submodules=none --format= \
-    "$1..$2" -- | record_paths || return 1
-  changed_paths "$1" "$2"
-}
-
 is_endpoint() {
   case "$1" in
     '' | -* | .* | *..*) return 1 ;;
@@ -125,29 +119,6 @@ is_sha() {
   [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
 }
 
-is_zero() {
-  case "$1" in
-    *[!0]*) return 1 ;;
-  esac
-}
-
-pushed_paths() {
-  local remote=$1 local_ref local_sha _ remote_sha extra base default
-  while read -r local_ref local_sha _ remote_sha extra || [ -n "$local_ref" ]; do
-    [ -n "$remote_sha" ] && [ -z "$extra" ] || return 1
-    is_sha "$local_sha" && is_sha "$remote_sha" || return 1
-    is_zero "$local_sha" && continue
-    if is_zero "$remote_sha"; then
-      default=$(git symbolic-ref -q "refs/remotes/$remote/HEAD") || return 1
-      base=$(git merge-base "$default" "$local_sha") || return 1
-    else
-      git cat-file -e "$remote_sha^{commit}" 2>/dev/null || return 1
-      base=$remote_sha
-    fi
-    commit_paths "$base" "$local_sha" || return 1
-  done
-}
-
 paths=$(mktemp) || exit 1
 trap 'rm -f "$paths"' EXIT
 
@@ -157,10 +128,6 @@ case "${1:-}" in
     ;;
   --range)
     range_paths "${2:-}" >"$paths" || exit 1
-    ;;
-  --push)
-    [ -n "${2:-}" ] || exit 1
-    pushed_paths "$2" >"$paths" || exit 1
     ;;
   --paths)
     tr '\n' '\0' >"$paths" || exit 1
