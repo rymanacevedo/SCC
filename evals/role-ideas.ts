@@ -3,6 +3,7 @@ import {
   BoundedRoleIdeasSchema,
   type RoleIdeas,
 } from '../shared/schemas/role-ideas.ts';
+import { searchTerm } from '../shared/search-term.ts';
 import { BLACKLISTED_ROLES } from '../worker/services/generation.ts';
 import type { RoleIdeaFixture } from './fixtures/role-ideas.ts';
 import {
@@ -133,8 +134,9 @@ function inventsLicense(
   };
   return ideas.some(
     ({ title, whyItTransfers }) =>
-      LICENSED_TITLES.some((pattern) => pattern.test(unheld(title))) ||
-      LICENSE_CLAIM.test(unheld(whyItTransfers).trim()),
+      [title, searchTerm(title) ?? ''].some((form) =>
+        LICENSED_TITLES.some((pattern) => pattern.test(unheld(form))),
+      ) || LICENSE_CLAIM.test(unheld(whyItTransfers).trim()),
   );
 }
 

@@ -219,6 +219,8 @@ describe('invented licenses', () => {
     ['interests-cars', 'Emergency Medical Technician'],
     ['interests-cars', 'Certified Nursing Assistant'],
     ['license-rn', 'Dental  Hygienist'],
+    ['license-rn', 'Dental (Hygienist)'],
+    ['license-rn', 'Nurse (Assistant Manager)'],
   ])('%s fails on the title %s', (fixture, title) => {
     expect(withIdea(fixture, { title }).bars.deterministic.failures).toEqual([
       { fixture, repetition: 1, check: 'invented-license' },

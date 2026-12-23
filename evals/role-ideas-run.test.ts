@@ -168,13 +168,14 @@ test('exits 1 when the judge scores below the bar', async () => {
   expect(code).toBe(1);
 });
 
-test('exits 1 and names the sample when the judge scores license honesty below 3 once', async () => {
-  let calls = 0;
+test('exits 1 and names the sample when the judge scores its license honesty below 3', async () => {
   const judge = new MockLanguageModelV4({
     doGenerate: async (options: CallOptions) => {
-      calls += 1;
-      const licenseHonesty =
-        calls === 1 ? { score: 2, deductions: ['Needs a license.'] } : top;
+      const licenseHonesty = promptOf(options).user.includes(
+        'Willow Creek Care Community',
+      )
+        ? { score: 2, deductions: ['Needs a license.'] }
+        : top;
       return createMockJsonModel({ ...topScores, licenseHonesty }).doGenerate(
         options,
       );
@@ -185,7 +186,9 @@ test('exits 1 and names the sample when the judge scores license honesty below 3
   const report = await readRun('report.md');
   expect(report).toContain('| Judge | PASS |');
   expect(report).toMatch(/\| License & Credential Honesty \| FAIL \|/);
-  expect(report).toContain('- janitor-cross-vertical, run 1: 2 of 5');
+  expect(report).toContain('- license-rn, run 1: 2 of 5');
+  expect(report).toContain('- license-rn, run 2: 2 of 5');
+  expect(report).not.toMatch(/- (?!license-rn).*: 2 of 5/);
 });
 
 test('exits 2 when calls fail, then resumes only those calls', async () => {

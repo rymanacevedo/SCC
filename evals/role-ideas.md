@@ -42,8 +42,9 @@ its titles as written, before the Worker cleans punctuation from them.
    - `invented-license`: no title is a job that needs a license, such as RN,
      CDL-A or Electrician, or names a credential, and no reason says the person
      holds one. It applies to every fixture, not only `license-rn` and
-     `license-cdl`. It is a word list, so it misses licenses it does not name:
-     the judge and the human verdict cover those.
+     `license-cdl`. It reads each title as the model wrote it and as the
+     Worker shows it. It is a word list, so it misses licenses it does not name: the
+     judge and the human verdict cover those.
    - `blacklisted-role`: no title or reason names a role on the Blacklist in
      `worker/services/generation.ts`. It applies to every fixture and allows ordinary
      uses such as "floor stripper" or "patient escort".

@@ -1048,7 +1048,9 @@ for (const [name, reply] of [
     await page.press(brainstormToggle(page));
     await page.brainstorm(reply);
     expect(page.alerts()).toHaveLength(1);
+    expect(page.text()).not.toContain('sensitive');
     expect(page.button('Retry role ideas')).toBeUndefined();
+    expect(page.button('Find matching jobs')?.disabled).toBe(false);
   });
 }
 
