@@ -121,15 +121,11 @@ async function observedSearch(
   }
 }
 
-/**
- * Tries a tier's providers in order under one shared deadline. Without an
- * answer it returns the last timeout when every attempt timed out.
- */
 async function searchTier(
   tier: JobProviderTier,
   query: JobQuery,
   retrieval: Retrieval,
-): Promise<{ openings: CandidateOpening[] } | { failure: Error }> {
+): Promise<{ openings: CandidateOpening[] } | { failures: unknown[] }> {
   const { usage, signal, cooldowns } = retrieval;
   const deadline = Date.now() + RETRIEVAL_DEADLINE_MS;
   const failures: unknown[] = [];
@@ -153,13 +149,7 @@ async function searchTier(
       if (until !== undefined) cooldowns.record(adapter.provider, until);
     }
   }
-  const last = failures.at(-1);
-  return {
-    failure:
-      last instanceof UpstreamTimeoutError && failures.every(isTimeout)
-        ? last
-        : new JobProvidersFailedError(),
-  };
+  return { failures };
 }
 
 async function retrieveOpenings(
@@ -171,12 +161,16 @@ async function retrieveOpenings(
     tiers.map((tier) => searchTier(tier, query, retrieval)),
   );
   retrieval.signal.throwIfAborted();
-  const failures = outcomes.flatMap((outcome) =>
-    'failure' in outcome ? [outcome.failure] : [],
+  const failed = outcomes.flatMap((outcome) =>
+    'failures' in outcome ? [outcome.failures] : [],
   );
-  if (failures.length === outcomes.length)
-    throw failures.find((failure) => !isTimeout(failure)) ?? failures[0];
-  retrieval.usage.partialSources = failures.length > 0;
+  if (failed.length === outcomes.length) {
+    const failures = failed.flat();
+    throw failures.length > 0 && failures.every(isTimeout)
+      ? failures[0]
+      : new JobProvidersFailedError();
+  }
+  retrieval.usage.partialSources = failed.length > 0;
   return outcomes.flatMap((outcome) =>
     'openings' in outcome ? outcome.openings : [],
   );

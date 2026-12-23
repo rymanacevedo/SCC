@@ -552,13 +552,21 @@ describe('deadlines', () => {
     expect((await result).response.status).toBe(504);
   });
 
-  test('is a 502 when USAJOBS times out and the rest are out of quota', async () => {
+  test('is a 504 when USAJOBS times out and the rest are cooling down', async () => {
     const { asked, advance, result } = clocked({
       cooldowns: { jsearch: NOW + HOUR, jooble: NOW + HOUR },
     });
     await asked.usajobs.promise;
     await advance(4_000);
-    expect((await result).response.status).toBe(502);
+    expect((await result).response.status).toBe(504);
+  });
+
+  test('is a 502 when USAJOBS fails and the rest are cooling down', async () => {
+    const { response } = await searcher({
+      respond: { usajobs: status(503) },
+      cooldowns: { jsearch: NOW + HOUR, jooble: NOW + HOUR },
+    }).send();
+    expect(response.status).toBe(502);
   });
 });
 
