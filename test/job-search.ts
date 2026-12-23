@@ -15,7 +15,12 @@ export const jobSearchFlags = {
 };
 
 export const jobSearchEnv = {
-  ADMIN: { getByName: () => ({ record: async () => {} }) },
+  ADMIN: {
+    getByName: () => ({
+      record: async () => {},
+      countJobFunnel: async () => {},
+    }),
+  },
   ALLOWED_COUNTRIES: 'US',
   FLAGS: jobSearchFlags,
   OPENAI_API_KEY: 'test',
