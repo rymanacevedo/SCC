@@ -13,10 +13,12 @@ import {
 } from '../shared/errorReporting.ts';
 import { exportSchema } from '../shared/exports.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
+import { jobFunnelEventSchema } from '../shared/job-funnel.ts';
 import {
   ADMIN_PATHS,
   AUTH_PATHS,
   EXPORT_PATH,
+  JOB_FUNNEL_PATH,
   JOB_SEARCH_PATH,
   RESEND_WEBHOOK_PATH,
   ROLE_IDEAS_PATH,
@@ -143,6 +145,16 @@ const USER_ISSUE_REPORT_BUDGET: BudgetPolicy = {
   requireVerification: false,
 };
 
+/** Generous and unverified: a report must never ask its sender for a challenge. */
+const REPORT_BUDGET: Omit<BudgetPolicy, 'pool'> = {
+  dailyUnits: 10000,
+  unitsPerRequest: 1,
+  visitorRequests: 500,
+  networkRequestsPerMinute: 60,
+  requireVerification: false,
+};
+const JOB_FUNNEL_EVENT_MAX_LENGTH = 128;
+
 const generationTexts = ({ prompt, previous = [] }: SummaryRequest) => [
   prompt,
   ...previous.flatMap(({ title, text }) => [title, text]),
@@ -268,11 +280,12 @@ export function createApiRouter(
       },
     });
   }
-  function record(event: GenerationEvent) {
+  type AdminStub = ReturnType<Env['ADMIN']['getByName']>;
+  function record(send: (admin: AdminStub) => Promise<unknown>) {
     if (!waitUntil) return;
     async function write() {
       try {
-        await (env as Env).ADMIN.getByName('dashboard').record(event);
+        await send((env as Env).ADMIN.getByName('dashboard'));
       } catch {
         // oxlint-disable-next-line no-console
         console.error({ category: 'admin_event_unavailable' });
@@ -300,7 +313,7 @@ export function createApiRouter(
       event.status = failureStatus(signal, error);
       throw error;
     } finally {
-      record(event);
+      record((admin) => admin.record(event));
     }
   }
   function generationRoute(
@@ -402,22 +415,26 @@ export function createApiRouter(
     JOB_SEARCH_PATH,
     jobSearchRequestSchema,
     jobSearchBodyLimit,
-    async (payload, request, context) =>
-      Response.json(
-        await recorded('JobSearch', request, async (observeUsage) =>
-          searchJobs(payload, {
-            tiers: createJobProviders(jobs()),
-            cooldowns: {
-              active: context.get(providerCooldowns),
-              record: recordCooldown,
-            },
-            model: jobMatchModel(),
-            signal: request.signal,
-            usage: usageOf(context),
-            observeUsage,
-          }),
-        ),
-      ),
+    async (payload, request, context) => {
+      const found = await recorded('JobSearch', request, async (observeUsage) =>
+        searchJobs(payload, {
+          tiers: createJobProviders(jobs()),
+          cooldowns: {
+            active: context.get(providerCooldowns),
+            record: recordCooldown,
+          },
+          model: jobMatchModel(),
+          signal: request.signal,
+          usage: usageOf(context),
+          observeUsage,
+        }),
+      );
+      if (found.results.length)
+        record((admin) =>
+          admin.countJobFunnel({ event: 'search_with_results' }),
+        );
+      return Response.json(found);
+    },
     serverErrors('Failed to search jobs'),
     {
       guards: (key) => [
@@ -536,11 +553,22 @@ export function createApiRouter(
       guards: () => [
         createBudgetGuard(env, EXPORT_PATH, {
           pool: 'exports',
-          dailyUnits: 10000,
-          unitsPerRequest: 1,
-          visitorRequests: 500,
-          networkRequestsPerMinute: 60,
-          requireVerification: false,
+          ...REPORT_BUDGET,
+        }),
+      ],
+    },
+  );
+  register(
+    JOB_FUNNEL_PATH,
+    jobFunnelEventSchema,
+    jsonBodyLimit(JOB_FUNNEL_EVENT_MAX_LENGTH),
+    (event) => admin.countJobFunnel(event),
+    serverErrors('Failed to record job-search activity'),
+    {
+      guards: () => [
+        createBudgetGuard(env, JOB_FUNNEL_PATH, {
+          pool: 'job-funnel',
+          ...REPORT_BUDGET,
         }),
       ],
     },

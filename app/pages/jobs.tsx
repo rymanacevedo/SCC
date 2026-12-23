@@ -1,5 +1,6 @@
 import type { Handle } from 'remix/component';
 import { EnrichmentHint } from '../jobs/enrichment-hint.tsx';
+import { countJobFunnel } from '../jobs/funnel.ts';
 import { JobRail } from '../jobs/job-rail.tsx';
 import { matchableSections } from '../jobs/request.ts';
 import { ExportControls } from '../resume/export-controls.tsx';
@@ -19,6 +20,7 @@ interface JobsProps {
 }
 
 export function JobsPage(handle: Handle<JobsProps>) {
+  handle.queueTask(() => countJobFunnel({ event: 'visit' }));
   return () => {
     const { user, error } = handle.props;
     if (error) return <Alert tone="error">{error}</Alert>;

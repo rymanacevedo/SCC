@@ -128,6 +128,10 @@ _Avoid_: role suggestion, recommended role, career path
 An Opening paired with its nested Match analysis, returned by `POST /api/jobs/search` with source facts intact.
 _Avoid_: job match, search result, scored listing
 
+### Job-search funnel
+The hourly totals of job-search activity AdminDashboard keeps: visits, searches with at least one Matched opening, Shortlist saves and apply clicks by fit level, and fair-chance board clicks. Each is a bare count per hour and metric, never tied to a visitor or an Opening.
+_Avoid_: job analytics, user tracking, conversion events
+
 ## Quality measurement
 
 Test, Component test, Controller test, Contract test, Flow test, Eval, and Bake-off are system-wide terms; they live in the root [`GLOSSARY.md`](../GLOSSARY.md). The generation seam is the surface Tests and Evals drive.

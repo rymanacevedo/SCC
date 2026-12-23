@@ -25,6 +25,14 @@ function mockDashboard(data: Dashboard) {
   }) as typeof fetch;
 }
 
+const emptyFunnel: Dashboard['jobFunnel'] = {
+  visits: 0,
+  searchesWithResults: 0,
+  shortlistSaves: { strong: 0, good: 0, stretch: 0 },
+  applyClicks: { strong: 0, good: 0, stretch: 0 },
+  fairChanceClicks: { 'honest-jobs': 0, 'connecting-colorado': 0 },
+};
+
 async function renderAdmin(data: Dashboard) {
   mockDashboard(data);
   const view = render(<AdminPage />);
@@ -58,6 +66,7 @@ test('overview shows median completion time and count, and Activity log shows mi
       },
     ],
     completion: { medianMinutes: 12.5, count: 2 },
+    jobFunnel: emptyFunnel,
     events: [
       {
         id: 4,
@@ -128,6 +137,7 @@ test('overview shows — and No timed completions when there are no eligible com
   const view = await renderAdmin({
     totals: [],
     completion: { medianMinutes: null, count: 0 },
+    jobFunnel: emptyFunnel,
     events: [],
     expires: Date.now() + 3600_000,
   });
@@ -138,6 +148,68 @@ test('overview shows — and No timed completions when there are no eligible com
       node.textContent?.startsWith('Completion time'),
     );
     expect(cards.some((node) => node.textContent?.includes('—'))).toBe(true);
+  } finally {
+    view.cleanup();
+  }
+});
+
+test('the Job search funnel shows totals and breakdowns for the selected UTC days', async () => {
+  const reply = (days: number): Dashboard => ({
+    totals: [],
+    completion: { medianMinutes: null, count: 0 },
+    jobFunnel:
+      days === 7
+        ? {
+            visits: 1234,
+            searchesWithResults: 56,
+            shortlistSaves: { strong: 7, good: 5, stretch: 3 },
+            applyClicks: { strong: 4, good: 2, stretch: 1 },
+            fairChanceClicks: { 'honest-jobs': 6, 'connecting-colorado': 2 },
+          }
+        : emptyFunnel,
+    events: [],
+    expires: Date.now() + 3600_000,
+  });
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) =>
+    Response.json(
+      reply((JSON.parse(String(init?.body)) as { days: number }).days),
+    )) as typeof fetch;
+  const view = render(<AdminPage />);
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  await view.act(settle);
+  const funnel = () => {
+    const section = [...view.$$('section')].find(
+      (node) => node.querySelector('h2')?.textContent === 'Job search funnel',
+    );
+    return [...(section?.querySelectorAll('dl > div') ?? [])].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+  };
+  try {
+    expect(funnel()).toEqual([
+      ['Visits to /jobs', '1,234'],
+      ['Searches with a match', '56'],
+      ['Shortlist saves', '15', 'Strong fit 7 · Good fit 5 · Stretch fit 3'],
+      ['Apply clicks', '7', 'Strong fit 4 · Good fit 2 · Stretch fit 1'],
+      [
+        'Fair-chance board clicks',
+        '8',
+        'Honest Jobs 6 · Connecting Colorado 2',
+      ],
+    ]);
+    await view.act(async () => {
+      [...view.$$('button')]
+        .find((button) => button.textContent === 'Today')!
+        .click();
+      await settle();
+    });
+    expect(funnel().map(([, total]) => total)).toEqual([
+      '0',
+      '0',
+      '0',
+      '0',
+      '0',
+    ]);
   } finally {
     view.cleanup();
   }

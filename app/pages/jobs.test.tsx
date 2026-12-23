@@ -552,6 +552,89 @@ test('the rail says results are not pre-verified as fair-chance, and links to bo
   }
 });
 
+const pinged = () => api.pings.map(({ body }) => body);
+
+test('opening the workbench counts one visit, however often it updates', async () => {
+  const page = openWorkbench();
+  await page.settle();
+  expect(pinged()).toEqual([{ event: 'visit' }]);
+  await page.fill('Colorado area', 'pueblo');
+  await page.search(found(matchedOpening()));
+  expect(pinged()).toEqual([{ event: 'visit' }]);
+  expect(api.pings[0].init).toMatchObject({
+    method: 'POST',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    keepalive: true,
+  });
+});
+
+test('saving counts the fit level, and unsaving counts nothing', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening(), second));
+  const [first, last] = page.openings();
+  await page.press(saveButton(first));
+  await page.press(saveButton(first));
+  await page.press(saveButton(last));
+  expect(pinged()).toEqual([
+    { event: 'visit' },
+    { event: 'shortlist_save', fitLevel: 'strong' },
+    { event: 'shortlist_save', fitLevel: 'stretch' },
+  ]);
+});
+
+test('following an apply link counts its fit level, and a board link counts the board', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening({ match: { fitLevel: 'good' } })));
+  const follow = async (label: string) => {
+    const target = link(page.container, label)!;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    let prevented = true;
+    // Runs after the page's own handlers; happy-dom must not really navigate.
+    const stop = (event: Event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    };
+    window.addEventListener('click', stop, { once: true });
+    target.dispatchEvent(click);
+    await page.settle();
+    expect(prevented).toBe(false);
+  };
+  await follow('Apply on USAJOBS ↗');
+  await follow('Honest Jobs ↗');
+  await follow('Connecting Colorado ↗');
+  expect(pinged()).toEqual([
+    { event: 'visit' },
+    { event: 'apply_click', fitLevel: 'good' },
+    { event: 'fair_chance_click', board: 'honest-jobs' },
+    { event: 'fair_chance_click', board: 'connecting-colorado' },
+  ]);
+});
+
+for (const [name, reply] of [
+  ['refused', () => new Response(null, { status: 404 })],
+  [
+    'lost',
+    () => {
+      throw new TypeError('Failed to fetch');
+    },
+  ],
+  ['never answered', () => new Promise<Response>(() => {})],
+] as [string, Reply][]) {
+  test(`a ${name} count leaves searching and saving working, and is not retried`, async () => {
+    api.answerPings(reply);
+    const page = openWorkbench();
+    await page.search(found(matchedOpening()));
+    await page.press(saveButton(page.openings()[0]));
+    expect(page.text()).toContain('1 saved');
+    expect(page.alerts()).toEqual([]);
+    expect(pinged()).toEqual([
+      { event: 'visit' },
+      { event: 'shortlist_save', fitLevel: 'strong' },
+    ]);
+  });
+}
+
 test('an empty result names the filters searched, and one press widens them and searches again', async () => {
   const page = openWorkbench();
   await page.fill('Colorado area', 'pueblo');

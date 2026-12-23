@@ -1,3 +1,4 @@
+import type { FairChanceBoard } from '../../shared/job-funnel.ts';
 import type {
   ColoradoArea,
   FitLevel,
@@ -31,6 +32,11 @@ export const FIT_LABELS: Record<FitLevel, string> = {
   strong: 'Strong fit',
   good: 'Good fit',
   stretch: 'Stretch fit',
+};
+
+export const FAIR_CHANCE_BOARD_LABELS: Record<FairChanceBoard, string> = {
+  'honest-jobs': 'Honest Jobs',
+  'connecting-colorado': 'Connecting Colorado',
 };
 
 export function outboundLabel({

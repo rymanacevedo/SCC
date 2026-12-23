@@ -13,6 +13,7 @@ import { buttonClass } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
 import { TextLink } from '../ui/link.tsx';
+import { countJobFunnel } from './funnel.ts';
 import {
   FIT_LABELS,
   formatOpeningDate,
@@ -90,6 +91,12 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
             rel="noopener noreferrer"
             aria-describedby={applyHelpId}
             className={buttonClass('dark', 'shrink-0')}
+            mix={on('click', () =>
+              countJobFunnel({
+                event: 'apply_click',
+                fitLevel: handle.props.opening.match.fitLevel,
+              }),
+            )}
           >
             {outboundLabel(opening)}
           </a>
