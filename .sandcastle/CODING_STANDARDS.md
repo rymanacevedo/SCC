@@ -17,8 +17,10 @@ for both phases.
 ## Style (enforced by oxlint and oxfmt, `.oxlintrc.json` and `.oxfmtrc.json` at the root)
 
 - Two-space indent, single quotes in TS, double quotes in JSX, trailing commas,
-  semicolons, parentheses around arrow parameters. Run `bun run check` to see
-  what the pre-commit hook will flag.
+  semicolons, parentheses around arrow parameters. Pre-commit runs staged lint
+  and formatting (`bun lint --no-script --staged --fix` and
+  `bun fmt --no-script --staged`); `bun run check` runs full format, type-aware
+  lint, and boundary checks in CI.
 - `typescript/no-explicit-any` is an error: no `any`, no unchecked casts to escape the type
   system. `react/no-array-index-key` is an error: never use an array index as a key.
 - `no-console` warns: no stray `console.*` in committed code outside scripts.
