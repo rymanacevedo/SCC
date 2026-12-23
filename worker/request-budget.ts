@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   type BudgetPolicy,
   type Visitor,
+  recordProviderCooldown,
   reserveBudget,
 } from './lib/budget.ts';
 import { createEmailBudget, type EmailSender } from './lib/email-budget.ts';
@@ -41,6 +42,13 @@ export class RequestBudget extends DurableObject {
     const storage = this.ctx.storage;
     return storage.transactionSync(() =>
       reserveBudget(storage.kv, policy, route, visitor, Date.now()),
+    );
+  }
+
+  recordProviderCooldown(provider: string, until: number) {
+    const storage = this.ctx.storage;
+    storage.transactionSync(() =>
+      recordProviderCooldown(storage.kv, provider, until),
     );
   }
 }

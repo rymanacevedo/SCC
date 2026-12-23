@@ -160,6 +160,10 @@ test('Profanity filter rejects XML terms and multi-word roles without resolving 
         400,
       );
       expect(String(body.error).toLowerCase()).toContain(term.toLowerCase());
+      expect(body).toEqual({
+        error: expect.any(String),
+        issues: { formErrors: [], fieldErrors: {} },
+      });
     }
   }
   expect(resolveModel).not.toHaveBeenCalled();
@@ -814,7 +818,11 @@ test('GET /api/flags returns every known flag and rejects other methods', async 
   expect(response.status).toBe(200);
   expect(response.headers.get('Cache-Control')).toBe('no-store');
   expect(await response.json()).toEqual({
-    flags: { adminDashboard: false, personalHistory: false },
+    flags: {
+      adminDashboard: false,
+      jobSearchDemo: false,
+      personalHistory: false,
+    },
   });
   for (const method of ['POST', 'PUT', 'OPTIONS']) {
     const rejected = await router.fetch(

@@ -21,6 +21,7 @@ import {
   STUB_SECRETS,
   useEnvironmentProjects,
 } from './environment-fixture.ts';
+import { TARGET_ALLOWLIST } from './secrets.ts';
 
 const project = useEnvironmentProjects();
 
@@ -67,6 +68,15 @@ const OPTIONAL_WORKER_KEYS = [
   'ADMIN_ORIGIN',
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
+  'JOBS_OPENAI_MODEL',
+  'JOB_SEARCH_DAILY_LIMIT',
+  'USAJOBS_API_KEY',
+  'USAJOBS_USER_AGENT',
+  'USAJOBS_BASE_URL',
+  'JSEARCH_API_KEY',
+  'JSEARCH_BASE_URL',
+  'JOOBLE_API_KEY',
+  'JOOBLE_BASE_URL',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
@@ -214,19 +224,30 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the ten credentials as secrets and nothing else', () => {
+test('the environment schema marks the fourteen credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'BWS_ACCESS_TOKEN',
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
     'GITHUB_TOKEN',
+    'JOOBLE_API_KEY',
+    'JSEARCH_API_KEY',
     'OPENAI_API_KEY',
     'RESEND_API_KEY',
     'RESEND_WEBHOOK_SECRET',
     'SCC_E2E_WEBHOOK_SECRET',
     'TURNSTILE_SECRET_KEY',
+    'USAJOBS_API_KEY',
+    'USAJOBS_USER_AGENT',
   ]);
+}, SPAWN_TIMEOUT);
+
+test('every secret can be synced from Bitwarden or is never stored there', () => {
+  const neverStored = ['BWS_ACCESS_TOKEN', 'SCC_E2E_WEBHOOK_SECRET'];
+  const synced = new Set(Object.values(TARGET_ALLOWLIST).flat());
+
+  expect([...synced, ...neverStored].sort()).toEqual(loadedSchema().secretKeys);
 }, SPAWN_TIMEOUT);
 
 test('every Wrangler var is a declared key that is not a secret', () => {
@@ -268,6 +289,13 @@ const FLOW_TEST_VALUES = {
   OPENAI_MODEL: 'gpt-5-nano',
   RESEND_API_KEY: 'flow-stub',
   RESEND_BASE_URL: 'http://127.0.0.1:8788',
+  USAJOBS_API_KEY: 'flow-stub',
+  USAJOBS_USER_AGENT: 'flow-stub',
+  USAJOBS_BASE_URL: 'http://127.0.0.1:8788',
+  JSEARCH_API_KEY: 'flow-stub',
+  JSEARCH_BASE_URL: 'http://127.0.0.1:8788',
+  JOOBLE_API_KEY: 'flow-stub',
+  JOOBLE_BASE_URL: 'http://127.0.0.1:8788',
 };
 
 function workerAccepts(values: Record<string, string>): boolean {
@@ -368,6 +396,29 @@ const SCHEMA_CASES: SchemaCase[] = [
     key: 'EMAIL_DAILY_LIMIT',
     reason: MATCH,
   }),
+  changed('a daily job search limit', { JOB_SEARCH_DAILY_LIMIT: '250' }, true),
+  changed(
+    'a zero daily job search limit',
+    { JOB_SEARCH_DAILY_LIMIT: '0' },
+    false,
+    { key: 'JOB_SEARCH_DAILY_LIMIT', reason: MATCH },
+  ),
+  ...['USAJOBS_BASE_URL', 'JSEARCH_BASE_URL', 'JOOBLE_BASE_URL'].flatMap(
+    (key) => [
+      changed(
+        `a ${key} that is not loopback`,
+        { [key]: 'https://jobs.example' },
+        false,
+        { key, reason: MATCH },
+      ),
+      changed(
+        `a ${key} that hides another host behind loopback`,
+        { [key]: 'http://127.0.0.1:8788@jobs.example' },
+        false,
+        { key, reason: MATCH },
+      ),
+    ],
+  ),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {
     key: 'ALLOWED_COUNTRIES',
     reason: MATCH,
@@ -408,6 +459,11 @@ const SCHEMA_CASES: SchemaCase[] = [
   changed('an empty model id', { OPENAI_MODEL: '' }, false, {
     key: 'OPENAI_MODEL',
     reason: /^Empty env vars: OPENAI_MODEL\./m,
+    reportedBy: 'check',
+  }),
+  changed('an empty job-match model id', { JOBS_OPENAI_MODEL: '' }, false, {
+    key: 'JOBS_OPENAI_MODEL',
+    reason: /^Empty env vars: JOBS_OPENAI_MODEL\./m,
     reportedBy: 'check',
   }),
 ];

@@ -18,10 +18,12 @@ export function stubApi() {
   const original = globalThis.fetch;
   let calls: ApiCall[] = [];
   let headers: Headers[] = [];
+  let signals: (AbortSignal | undefined)[] = [];
   const replies: Record<string, Reply[]> = {};
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = requestUrl(input);
     headers = [...headers, new Headers(init?.headers)];
+    signals = [...signals, init?.signal ?? undefined];
     calls = [
       ...calls,
       {
@@ -41,6 +43,9 @@ export function stubApi() {
     },
     get headers() {
       return headers;
+    },
+    get signals() {
+      return signals;
     },
     paths: () => calls.map(({ path }) => path),
     restore() {
@@ -107,7 +112,9 @@ type WidgetOptions = {
   'error-callback': () => void;
 };
 
-export function stubTurnstile(outcome: 'proof' | 'error' = 'proof') {
+export function stubTurnstile(
+  outcome: 'proof' | 'error' | 'pending' = 'proof',
+) {
   const browser = window as Window & { turnstile?: unknown };
   let renders: { parent: Element | null; sitekey: string; action: string }[] =
     [];
@@ -124,7 +131,8 @@ export function stubTurnstile(outcome: 'proof' | 'error' = 'proof') {
       ];
       live += 1;
       if (outcome === 'error') options['error-callback']();
-      else options.callback(`${outcome}-${renders.length}`);
+      else if (outcome === 'proof')
+        options.callback(`${outcome}-${renders.length}`);
       return `widget-${renders.length}`;
     },
     remove() {

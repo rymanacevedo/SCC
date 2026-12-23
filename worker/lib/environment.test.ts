@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   EnvironmentValidationError,
   validateEnvironment,
+  validateJobsEnvironment,
   validateOpenAiEnvironment,
   validateTimelineEnvironment,
   validateWebhookEnvironment,
@@ -111,6 +112,100 @@ describe('environment validation', () => {
     expect(() => validateTimelineEnvironment(values)).toThrow(
       EnvironmentValidationError,
     );
+  });
+
+  test('the jobs scope defaults to 100 searches a day and reads a configured limit', () => {
+    const usajobs = {
+      USAJOBS_API_KEY: 'key',
+      USAJOBS_USER_AGENT: 'jobs@example.com',
+    };
+    expect(validateJobsEnvironment(usajobs)).toEqual({
+      dailyLimit: 100,
+      usajobs: { apiKey: 'key', userAgent: 'jobs@example.com' },
+    });
+    expect(
+      validateJobsEnvironment({ ...usajobs, JOB_SEARCH_DAILY_LIMIT: '7' })
+        .dailyLimit,
+    ).toBe(7);
+  });
+
+  test.each([
+    [
+      'JSearch alone',
+      { JSEARCH_API_KEY: 'key' },
+      { dailyLimit: 100, jsearch: { apiKey: 'key' } },
+    ],
+    [
+      'Jooble alone',
+      { JOOBLE_API_KEY: 'key' },
+      { dailyLimit: 100, jooble: { apiKey: 'key' } },
+    ],
+    [
+      'JSearch with half of the USAJOBS pair',
+      { JSEARCH_API_KEY: 'key', USAJOBS_API_KEY: 'other' },
+      { dailyLimit: 100, jsearch: { apiKey: 'key' } },
+    ],
+  ])('the jobs scope accepts %s', (_case, values, expected) => {
+    expect(validateJobsEnvironment(values)).toEqual(expected);
+  });
+
+  test.each([
+    ['no Job provider', {}],
+    ['a USAJOBS key without its registered email', { USAJOBS_API_KEY: 'key' }],
+    [
+      'a USAJOBS email without its key',
+      { USAJOBS_USER_AGENT: 'jobs@example.com' },
+    ],
+  ])('the jobs scope rejects %s', (_case, values) => {
+    expect(() => validateJobsEnvironment(values)).toThrow(
+      EnvironmentValidationError,
+    );
+  });
+
+  test('the jobs scope hands each Job provider its loopback base URL', () => {
+    expect(
+      validateJobsEnvironment({
+        USAJOBS_API_KEY: 'key',
+        USAJOBS_USER_AGENT: 'jobs@example.com',
+        USAJOBS_BASE_URL: 'http://127.0.0.1:8788',
+        JSEARCH_API_KEY: 'key',
+        JSEARCH_BASE_URL: 'http://127.0.0.1:8788/',
+        JOOBLE_API_KEY: 'key',
+        JOOBLE_BASE_URL: 'http://127.0.0.1:9000',
+      }),
+    ).toEqual({
+      dailyLimit: 100,
+      usajobs: {
+        apiKey: 'key',
+        userAgent: 'jobs@example.com',
+        baseUrl: 'http://127.0.0.1:8788',
+      },
+      jsearch: { apiKey: 'key', baseUrl: 'http://127.0.0.1:8788/' },
+      jooble: { apiKey: 'key', baseUrl: 'http://127.0.0.1:9000' },
+    });
+  });
+
+  test.each(
+    ['USAJOBS_BASE_URL', 'JSEARCH_BASE_URL', 'JOOBLE_BASE_URL'].flatMap((key) =>
+      [
+        '',
+        'nope',
+        'https://jobs.example',
+        'https://127.0.0.1:8788',
+        'http://127.0.0.1',
+        'http://127.0.0.1:8788@jobs.example',
+        'http://127.0.0.1:8788.jobs.example',
+        'http://127.0.0.1.jobs.example:8788',
+        'http://user@127.0.0.1:8788',
+        'http://127.0.0.1:8788/api',
+        'http://127.0.0.1:8788\n',
+        'http://localhost:8788',
+      ].map((url) => [key, url]),
+    ),
+  )('the jobs scope refuses to send keys to %s=%p', (key, url) => {
+    expect(() =>
+      validateJobsEnvironment({ JSEARCH_API_KEY: 'key', [key]: url }),
+    ).toThrow(EnvironmentValidationError);
   });
 
   test('the webhook scope needs only the pepper and a Svix signing secret', () => {

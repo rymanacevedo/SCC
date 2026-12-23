@@ -72,7 +72,7 @@ export function HubLayout(handle: Handle<HubLayoutProps>) {
           </article>
         ))}
       >
-        <ButtonLink href={addHref} variant="add" className="w-full">
+        <ButtonLink href={addHref} variant="add" className="min-h-14 w-full">
           <svg
             aria-hidden="true"
             className="size-6 shrink-0 rounded-full bg-blue-600 text-white"

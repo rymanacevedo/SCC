@@ -4,7 +4,8 @@ import {
   sanitizeUserIssueReport,
 } from '../shared/errorReporting.ts';
 import { captureFetchBodies } from '../test/capture-fetch.ts';
-import { requestUrl } from '../test/request-text.ts';
+import { jobSearchReply, matchedOpening } from '../test/matched-openings.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import {
   expectNoSensitiveValues,
   KNOWN_TEST_ASSETS,
@@ -22,6 +23,7 @@ import {
   reportIssue,
   onSessionEnded,
   requestCode,
+  searchJobs,
 } from './api.ts';
 import { ownerTag } from './timeline/owner-tag.ts';
 
@@ -243,6 +245,9 @@ test('a verification challenge retries once with the same resume and removes the
     ) {
       expect(options.sitekey).toBe('public');
       expect(options.action).toBe('suggestions');
+      expect(document.querySelector('dialog')?.textContent).toBe(
+        'Verify to get suggestionsSkip suggestions',
+      );
       options.callback('proof');
       return 'widget';
     },
@@ -263,6 +268,69 @@ test('a verification challenge retries once with the same resume and removes the
   } finally {
     delete browser.turnstile;
   }
+});
+
+const jobSearch = {
+  area: 'denver-metro' as const,
+  workMode: 'any' as const,
+  resume: { summary: { summary: 'Filed patient records.' } },
+};
+
+test('a job search posts through the verified-visitor flow and returns Matched openings', async () => {
+  const signal = new AbortController().signal;
+  const requests: { path: string; init?: RequestInit }[] = [];
+  mockFetch(async (path, init) => {
+    requests.push({ path: requestUrl(path), init });
+    return Response.json(jobSearchReply());
+  });
+  const result = await searchJobs(jobSearch, signal);
+  expect(result).toMatchObject({
+    ok: true,
+    value: { results: [{ title: 'Records Clerk' }] },
+  });
+  expect(requests.map(({ path }) => path)).toEqual(['/api/jobs/search']);
+  const init = requests[0]?.init;
+  expect(init?.method).toBe('POST');
+  expect(init?.signal).toBe(signal);
+  expect(new Headers(init?.headers).get('X-SCC-Resume')).toBeTruthy();
+  expect(JSON.parse(requestBodyText(init?.body))).toEqual(jobSearch);
+});
+
+test('a job search returns refusals and invalid replies without throwing', async () => {
+  mockFetch(async () =>
+    Response.json(
+      { error: 'Too many requests' },
+      { status: 429, headers: { 'Retry-After': '60' } },
+    ),
+  );
+  expect(await searchJobs(jobSearch)).toEqual({
+    ok: false,
+    error: 'rate-limited',
+    status: 429,
+    retryAfter: '60',
+  });
+  mockFetch(async () =>
+    Response.json({ error: 'Refused', code: 'filtered' }, { status: 400 }),
+  );
+  expect(await searchJobs(jobSearch)).toEqual({
+    ok: false,
+    error: 'validation',
+    status: 400,
+    code: 'filtered',
+  });
+  mockFetch(async () =>
+    Response.json(
+      jobSearchReply([matchedOpening({ sourceUrl: 'javascript:alert(1)' })]),
+    ),
+  );
+  expect(await searchJobs(jobSearch)).toEqual({
+    ok: false,
+    error: 'validation',
+  });
+  mockFetch(async () => {
+    throw new TypeError('offline');
+  });
+  expect(await searchJobs(jobSearch)).toEqual({ ok: false, error: 'network' });
 });
 
 test('timeline reads are GET requests without a body, and a background read says so', async () => {

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
+import { unstable_readConfig } from 'wrangler';
 import {
   checkEnvironment,
   localWorkerValues,
@@ -8,6 +9,7 @@ import {
   wranglerVars,
 } from './environment-check.ts';
 import {
+  ROOT,
   SPAWN_TIMEOUT,
   STUB_SECRETS,
   WRANGLER_VARS,
@@ -120,3 +122,10 @@ test('running Varlock reports a failure to start it instead of throwing', () => 
   expect(run.stdout).toBe('');
   expect(run.output).toMatch(/Could not run .*varlock: .*ENOENT/);
 }, SPAWN_TIMEOUT);
+
+test('Workers traces stay off, because a Job provider key is in its request URL', () => {
+  const { observability } = unstable_readConfig({
+    config: join(ROOT, 'wrangler.jsonc'),
+  });
+  expect(observability?.traces?.enabled).toBe(false);
+});

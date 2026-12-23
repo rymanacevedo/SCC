@@ -49,7 +49,10 @@ const KNOWN_ERROR_NAMES = new Set([
   'EnvironmentValidationError',
   'GeneratedOutputLimitError',
   'GitHubIssueCreationError',
-  'SectionTokenLimitError',
+  'InvalidGroundingError',
+  'JobProviderError',
+  'JobProvidersFailedError',
+  'OutputTokenLimitError',
   'UpstreamTimeoutError',
 ]);
 const UNKNOWN_ERROR_NAME = 'Error';

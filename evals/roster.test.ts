@@ -13,7 +13,7 @@ describe('modelRoster', () => {
     });
 
     expect(models).toEqual([
-      ['openai.responses', 'gpt-5-nano'],
+      ['openai.responses', 'gpt-6-luna'],
       ['google.generative-ai', 'gemini-2.5-flash-lite'],
       ['google.generative-ai', 'gemini-2.5-flash'],
     ]);

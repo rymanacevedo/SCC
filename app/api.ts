@@ -6,6 +6,7 @@ import {
 import type { FailureCode, Result } from '../shared/result.ts';
 import {
   AUTH_PATHS,
+  JOB_SEARCH_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSIONS_PATH,
   timelineVersionPath,
@@ -17,6 +18,10 @@ import {
   type SummaryRequest,
   SummarySchema,
 } from '../shared/schemas/generation.ts';
+import {
+  type JobSearchRequest,
+  jobSearchResponseSchema,
+} from '../shared/schemas/jobs.ts';
 import {
   cancelCodeResponseSchema,
   deleteTimelineResponseSchema,
@@ -34,7 +39,7 @@ import {
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
 import { ownerTag } from './timeline/owner-tag.ts';
-import { emailCodeFetch, fetchSuggestions } from './visitor.ts';
+import { emailCodeFetch, fetchJobSearch, fetchSuggestions } from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
   400: 'validation',
@@ -121,6 +126,8 @@ export const createExperience = (
   input: GenerationRequest,
   signal?: AbortSignal,
 ) => post('/api/experience', input, ExperienceSchema, signal, fetchSuggestions);
+export const searchJobs = (input: JobSearchRequest, signal?: AbortSignal) =>
+  post(JOB_SEARCH_PATH, input, jobSearchResponseSchema, signal, fetchJobSearch);
 export const reportError = (
   input: SanitizedErrorTelemetry,
   signal?: AbortSignal,

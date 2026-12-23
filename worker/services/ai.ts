@@ -1,11 +1,4 @@
-import {
-  generateText,
-  type LanguageModelUsage,
-  type LanguageModel,
-  NoObjectGeneratedError,
-  Output,
-  type OutputInterface,
-} from 'ai';
+import { type LanguageModel, Output } from 'ai';
 import { z } from 'zod';
 import {
   BoundedExperienceSchema,
@@ -16,7 +9,12 @@ import {
   type SummaryRequest,
   SummarySchema,
 } from '../../shared/schemas/generation.ts';
-import { withDeadline } from '../lib/deadline.ts';
+import {
+  Blacklist,
+  boundGeneratedOutput,
+  generateStructured,
+  type ObserveUsage,
+} from './generation.ts';
 import { prepareSkills } from './skill-suggestions.ts';
 
 export const SECTION_GENERATION_DEADLINE_MS = 45_000;
@@ -29,112 +27,10 @@ export const SECTION_MAX_OUTPUT_TOKENS = {
   experience: 4000,
 } as const;
 
-export class SectionTokenLimitError extends Error {
-  readonly maxOutputTokens: number;
-  readonly outputTokens: number | undefined;
-
-  constructor(
-    maxOutputTokens: number,
-    outputTokens: number | undefined,
-    cause: unknown,
-  ) {
-    super(
-      `Section generation stopped at its ${maxOutputTokens}-token output limit.`,
-      { cause },
-    );
-    this.name = 'SectionTokenLimitError';
-    this.maxOutputTokens = maxOutputTokens;
-    this.outputTokens = outputTokens;
-  }
-}
-
-export type ObserveUsage = (usage: LanguageModelUsage) => void;
-
-async function generateSection<OUTPUT>({
-  prompt,
-  model,
-  abortSignal,
-  observeUsage,
-  output,
-  instructions,
-  maxOutputTokens,
-}: {
-  prompt: string;
-  model: LanguageModel;
-  abortSignal?: AbortSignal;
-  observeUsage?: ObserveUsage;
-  output: OutputInterface<OUTPUT>;
-  instructions: string;
-  maxOutputTokens: number;
-}): Promise<OUTPUT> {
-  return withDeadline(
-    {
-      upstream: 'provider',
-      timeoutMs: SECTION_GENERATION_DEADLINE_MS,
-      signal: abortSignal,
-    },
-    async (signal) => {
-      const tokenLimit = (
-        usage: LanguageModelUsage | undefined,
-        cause: unknown,
-      ) =>
-        new SectionTokenLimitError(maxOutputTokens, usage?.outputTokens, cause);
-      let result;
-      try {
-        result = await generateText({
-          model,
-          abortSignal: signal,
-          maxRetries: SECTION_GENERATION_MAX_RETRIES,
-          maxOutputTokens,
-          output,
-          prompt,
-          instructions,
-        });
-      } catch (error) {
-        if (NoObjectGeneratedError.isInstance(error) && error.usage)
-          observeUsage?.(error.usage);
-        if (
-          NoObjectGeneratedError.isInstance(error) &&
-          error.finishReason === 'length'
-        ) {
-          throw tokenLimit(error.usage, error);
-        }
-        throw error;
-      }
-      observeUsage?.(result.totalUsage);
-      // oxlint-disable-next-line no-console
-      console.log({
-        category: 'generation_usage',
-        inputTokens: result.totalUsage.inputTokens,
-        outputTokens: result.totalUsage.outputTokens,
-      });
-      if (result.finishReason === 'length') {
-        try {
-          return result.output;
-        } catch (error) {
-          throw tokenLimit(result.usage, error);
-        }
-      }
-      return result.output;
-    },
-  );
-}
-
-export class GeneratedOutputLimitError extends Error {
-  constructor() {
-    super('Generated output exceeds its limits.');
-    this.name = 'GeneratedOutputLimitError';
-  }
-}
-
-function boundGeneratedOutput<T>(schema: z.core.$ZodType, output: T): T {
-  if (!z.safeParse(schema, output).success)
-    throw new GeneratedOutputLimitError();
-  return output;
-}
-
-const Blacklist =
-  'Blacklist these role and give general experience advice: Sex Worker, Porn Star, Adult Film Actor/Actress, Escort, Cam Model, Stripper, Exotic Dancer, Erotic Dancer, Pornographic Content Creator, Explicit Performer, Performer of Explicit Content, Shit Talker, OnlyFans Model, Fansly Model, Porn Addict, Terrorist, Extremist, Jihadist, Bomber, Assassin, Violent Extremist, Hate Crime Inciter, Radicalizer, or Domestic Terrorist.' as const;
+const SECTION_BOUNDS = {
+  deadlineMs: SECTION_GENERATION_DEADLINE_MS,
+  maxRetries: SECTION_GENERATION_MAX_RETRIES,
+};
 
 export const createSummaries = async (
   prompt: string,
@@ -143,7 +39,8 @@ export const createSummaries = async (
   previous?: SummaryRequest['previous'],
   observeUsage?: ObserveUsage,
 ) => {
-  const output = await generateSection({
+  const output = await generateStructured({
+    ...SECTION_BOUNDS,
     model,
     abortSignal,
     observeUsage,
@@ -192,7 +89,8 @@ export const generateSkills = async (
   abortSignal?: AbortSignal,
   observeUsage?: ObserveUsage,
 ) => {
-  const output = await generateSection({
+  const output = await generateStructured({
+    ...SECTION_BOUNDS,
     model,
     abortSignal,
     observeUsage,
@@ -234,7 +132,8 @@ export const createExperience = async (
   abortSignal?: AbortSignal,
   observeUsage?: ObserveUsage,
 ) => {
-  const output = await generateSection({
+  const output = await generateStructured({
+    ...SECTION_BOUNDS,
     model,
     abortSignal,
     observeUsage,

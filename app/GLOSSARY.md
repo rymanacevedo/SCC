@@ -74,7 +74,7 @@ Anything that turns the Outline into a surface: the Preview, the PDF Export, the
 _Avoid_: formatter, generator, exporter
 
 **Preview**:
-The read-only on-screen rendering of the Outline on the resume page, with a link from each Section back to its Builder page.
+The read-only on-screen rendering of the Outline on the resume page and in the Split Workbench, with a link from each Section back to its Builder page.
 _Avoid_: editor, resume editor, rich-text editor
 
 **Export**:
@@ -118,7 +118,7 @@ _Avoid_: session id, epoch
 ## API
 
 **API client**:
-The one browser module through which every builder page talks to the Worker's `/api/*` routes: three generators, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
+The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
 _Avoid_: fetcher, proxy, resource route, service
 
 ## Reporting
@@ -129,6 +129,22 @@ _Avoid_: fetcher, proxy, resource route, service
 
 ## Job matching
 
+**Split Workbench**:
+The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
+_Avoid_: job board, job research page, variant A
+
+**Role focus**:
+The one text a job search sends to Job providers. It starts as the term the chosen Sections suggest (current job title, other job titles, skills, then degree) and follows the Section toggles until the user types or clears it; after that only the user changes it. Blank searches all jobs.
+_Avoid_: keyword, query, target job
+
+**Shortlist**:
+The Matched openings the user has saved on the Split Workbench, kept in memory by Opening id. It lasts across searches, and the ones missing from the latest results stay readable in their own list. It is cleared when the user leaves the page, and never stored or sent.
+_Avoid_: favorites, bookmarks, saved jobs
+
+**Job search failure**:
+Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. Retry sends the failed search again, whatever the form now says. The Resume and Exports are never affected.
+_Avoid_: search error, fallback
+
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
 - **Match analysis**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#match-analysis).
-- **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Variant A split workbench renders Matched openings alongside the Preview without mutating the Resume.
+- **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Split Workbench shows them beside the Preview.

@@ -82,18 +82,27 @@ async function token(
   }
 }
 
-async function verify(sitekey: string, signal?: AbortSignal) {
+interface VerificationCopy {
+  title: string;
+  skip: string;
+}
+
+async function verify(
+  sitekey: string,
+  { title, skip }: VerificationCopy,
+  signal?: AbortSignal,
+) {
   const api = await loadTurnstile();
   signal?.throwIfAborted();
   const dialog = document.createElement('dialog');
   dialog.className = 'm-auto rounded-lg p-4 shadow-lg';
-  dialog.setAttribute('aria-label', 'Verify to get suggestions');
+  dialog.setAttribute('aria-label', title);
   const widget = document.createElement('div');
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.className = 'mt-3 underline';
-  cancel.textContent = 'Skip suggestions';
-  dialog.append('Verify to get suggestions', widget, cancel);
+  cancel.textContent = skip;
+  dialog.append(title, widget, cancel);
   document.body.append(dialog);
   try {
     return await token(
@@ -153,7 +162,11 @@ export function emailCodeFetch(slot: () => HTMLElement | undefined) {
   };
 }
 
-export async function fetchSuggestions(path: string, init: RequestInit) {
+async function verifiedFetch(
+  copy: VerificationCopy,
+  path: string,
+  init: RequestInit,
+) {
   const headers = new Headers(init.headers);
   const storage = window.sessionStorage;
   let resume = storage.getItem(RESUME_KEY);
@@ -166,7 +179,7 @@ export async function fetchSuggestions(path: string, init: RequestInit) {
   const sitekey = response.headers.get(CHALLENGE_HEADER);
   if (response.status !== 401 || !sitekey) return response;
   try {
-    const token = await verify(sitekey, init.signal ?? undefined);
+    const token = await verify(sitekey, copy, init.signal ?? undefined);
     if (storage.getItem(RESUME_KEY) !== resume) return response;
     headers.set(CHALLENGE_HEADER, token);
   } catch (error) {
@@ -175,3 +188,17 @@ export async function fetchSuggestions(path: string, init: RequestInit) {
   }
   return fetch(path, { ...init, headers });
 }
+
+export const fetchSuggestions = (path: string, init: RequestInit) =>
+  verifiedFetch(
+    { title: 'Verify to get suggestions', skip: 'Skip suggestions' },
+    path,
+    init,
+  );
+
+export const fetchJobSearch = (path: string, init: RequestInit) =>
+  verifiedFetch(
+    { title: 'Verify to search for jobs', skip: 'Cancel search' },
+    path,
+    init,
+  );

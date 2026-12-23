@@ -5,6 +5,7 @@ import {
 } from '../../shared/visitor.ts';
 import { withDeadline } from './deadline.ts';
 import { type EnvSchema, turnstileEnvironmentSchema } from './environment.ts';
+import { emailStubbed, modelStubbed } from './flow-stub.ts';
 import { apiError } from './response.ts';
 
 export function challenge(env: object) {
@@ -12,25 +13,12 @@ export function challenge(env: object) {
     turnstileEnvironmentSchema.parse(env);
   if (!TURNSTILE_SITE_KEY || !TURNSTILE_SECRET_KEY)
     throw new Error('Missing Turnstile configuration');
-  return apiError(401, 'Verification required.', undefined, {
-    [CHALLENGE_HEADER]: TURNSTILE_SITE_KEY,
-    'Cache-Control': 'no-store',
+  return apiError(401, 'Verification required.', {
+    headers: {
+      [CHALLENGE_HEADER]: TURNSTILE_SITE_KEY,
+      'Cache-Control': 'no-store',
+    },
   });
-}
-
-const FLOW_STUB = 'http://127.0.0.1:8788';
-const FLOW_STUB_KEY = 'flow-stub';
-
-export function flowStubbed(env: Partial<EnvSchema>, action: string) {
-  const model =
-    env.OPENAI_BASE_URL === `${FLOW_STUB}/v1` &&
-    env.OPENAI_API_KEY === FLOW_STUB_KEY;
-  if (action !== EMAIL_CODE_ACTION) return model;
-  return (
-    model &&
-    env.RESEND_BASE_URL?.replace(/\/+$/, '') === FLOW_STUB &&
-    env.RESEND_API_KEY === FLOW_STUB_KEY
-  );
 }
 
 export async function verifyVisitor(
@@ -38,7 +26,8 @@ export async function verifyVisitor(
   request: Request,
   action: string = CHALLENGE_ACTION,
 ) {
-  if (flowStubbed(env, action)) return true;
+  const stubbed = action === EMAIL_CODE_ACTION ? emailStubbed : modelStubbed;
+  if (stubbed(env)) return true;
   const token = request.headers.get(CHALLENGE_HEADER);
   if (!token || token.length > 2048) return false;
   const { TURNSTILE_SECRET_KEY: secret, TURNSTILE_SITE_KEY } =

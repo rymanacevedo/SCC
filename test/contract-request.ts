@@ -1,4 +1,10 @@
 import {
+  type BudgetPolicy,
+  recordProviderCooldown,
+  reserveBudget,
+  type Visitor,
+} from '../worker/lib/budget.ts';
+import {
   createEmailBudget,
   type EmailBudgetNamespace,
 } from '../worker/lib/email-budget.ts';
@@ -42,7 +48,8 @@ export function contractRequest(
 
 export const unlimitedBudget = {
   getByName: () => ({
-    reserve: async () => ({ allowed: true }),
+    reserve: async () => ({ allowed: true, cooldowns: {} }),
+    recordProviderCooldown: async () => {},
     admitSend: async () => ({ allowed: true, at: 0 }) as const,
     reserveDailySend: async () => ({ allowed: true, day: 0 }) as const,
     refundSend: async () => {},
@@ -50,6 +57,35 @@ export const unlimitedBudget = {
     admitCancel: async () => ({ allowed: true }) as const,
   }),
 };
+
+/** One in-memory Request budget pool that treats every visitor as verified. */
+export function createMemoryRequestBudget(
+  clock: () => number = () => Date.now(),
+) {
+  const entries = new Map<string, number>();
+  const counters = {
+    get: (key: string) => entries.get(key),
+    put: (key: string, value: number) => entries.set(key, value),
+    list: ({ prefix = '' }: { prefix?: string } = {}) =>
+      [...entries].filter(([key]) => key.startsWith(prefix)),
+    delete: (key: string) => entries.delete(key),
+  };
+  return {
+    entries,
+    getByName: (_pool: string) => ({
+      reserve: async (policy: BudgetPolicy, route: string, visitor: Visitor) =>
+        reserveBudget(
+          counters,
+          policy,
+          route,
+          { ...visitor, verified: true },
+          clock(),
+        ),
+      recordProviderCooldown: async (provider: string, until: number) =>
+        recordProviderCooldown(counters, provider, until),
+    }),
+  };
+}
 
 export function createMemoryEmailBudget(
   clock: () => number = () => Date.now(),

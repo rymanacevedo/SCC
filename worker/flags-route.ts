@@ -6,7 +6,7 @@ export async function handleFlagsRequest(
   env: object,
 ): Promise<Response> {
   if (request.method !== 'GET') {
-    return apiError(405, 'Method not allowed', undefined, { Allow: 'GET' });
+    return apiError(405, 'Method not allowed', { headers: { Allow: 'GET' } });
   }
   const flags = await workerFlags(env);
   return Response.json({ flags }, { headers: { 'Cache-Control': 'no-store' } });

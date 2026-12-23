@@ -34,6 +34,7 @@
   ],
   "observability": {
     "enabled": true,
+    "traces": { "enabled": false },
   },
   "flagship": [
     { "binding": "FLAGS", "app_id": "60edd5e7-cc0b-4bb1-a9cd-db6decd34208" },
@@ -43,6 +44,7 @@
       "OPENAI_MODEL": "gpt-6-luna",
       "ALLOWED_COUNTRIES": "US",
       "EMAIL_DAILY_LIMIT": "10",
+      "JOB_SEARCH_DAILY_LIMIT": "10",
       "GITHUB_REPO": "rymanacevedo/SCC",
     },
     "durable_objects": {

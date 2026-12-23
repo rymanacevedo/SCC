@@ -33,6 +33,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   const flag = spyOn(flags, 'current').mockReturnValue({
     adminDashboard: false,
+    jobSearchDemo: false,
     personalHistory: true,
   });
   cleanups.push(() => flag.mockRestore());

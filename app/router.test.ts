@@ -1,15 +1,18 @@
-import { expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import {
   builderRequest,
   info,
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
-import { requestBodyText } from '../test/request-text.ts';
+import { requestBodyText, requestUrl } from '../test/request-text.ts';
+import { closePages, openPage } from '../test/routed-page.tsx';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { flags } from './flags.ts';
 import { createAppRouter } from './router.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
+
+afterEach(closePages);
 
 function setup() {
   const mock = createSessionStorageMock();
@@ -234,15 +237,98 @@ test('the Resume timeline page renders for any tab and never redirects on local 
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
 });
 
+async function withRollout(
+  rollout: Record<string, boolean>,
+  run: () => Promise<void>,
+) {
+  const original = globalThis.fetch;
+  const serve = async (served: Record<string, boolean>) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      requestUrl(input) === '/api/flags'
+        ? Response.json({ flags: served })
+        : new Response(null, { status: 404 })) as unknown as typeof fetch;
+    await flags.load();
+  };
+  try {
+    await serve(rollout);
+    await run();
+  } finally {
+    await serve({});
+    globalThis.fetch = original;
+  }
+}
+const linksTo = (page: Element, href: string) =>
+  [...page.querySelectorAll('a')]
+    .filter((link) => link.getAttribute('href') === href)
+    .map((link) => link.textContent);
+
+test('while job search is off, the Split Workbench is not found and the Preview does not offer it', async () => {
+  const { storage, router } = setup();
+  storage.replace(summaryUser);
+  await withRollout({ jobSearchDemo: false }, async () => {
+    const jobs = await openPage(router, builderRequest('/jobs'));
+    expect(jobs.status).toBe(404);
+    expect(jobs.container.textContent).not.toContain('Ada Lovelace');
+    const preview = await openPage(router, builderRequest('/resume'));
+    expect(preview.status).toBe(200);
+    expect(linksTo(preview.container, '/jobs')).toEqual([]);
+  });
+});
+
+test('while job search is on, the Preview alone leads to the Split Workbench', async () => {
+  const { mock, storage, router } = setup();
+  storage.replace(summaryUser);
+  const before = mock.getItem(STORAGE_KEY);
+  await withRollout({ jobSearchDemo: true }, async () => {
+    const preview = await openPage(router, builderRequest('/resume'));
+    expect(linksTo(preview.container, '/jobs')).toEqual(['Find matching jobs']);
+    const home = await openPage(router, builderRequest('/'));
+    expect(linksTo(home.container, '/jobs')).toEqual([]);
+
+    const jobs = await openPage(router, builderRequest('/jobs'));
+    expect(jobs.status).toBe(200);
+    expect(
+      jobs.container.querySelector('[aria-label="Resume Preview"]')
+        ?.textContent,
+    ).toContain('Ada Lovelace');
+    expect(linksTo(jobs.container, '/resume')).toEqual(['← Preview']);
+    const buttons = [...jobs.container.querySelectorAll('button')].map(
+      (button) => button.textContent,
+    );
+    expect(buttons).toEqual(
+      expect.arrayContaining(['Export PDF', 'Export DOCX']),
+    );
+    expect(mock.getItem(STORAGE_KEY)).toBe(before);
+  });
+});
+
+for (const [name, user, next] of [
+  ['an empty User', {}, '/info'],
+  ['a User with only Info', { info }, '/experience'],
+] as const) {
+  test(`the Split Workbench guides ${name} back to the builder`, async () => {
+    const { storage, router } = setup();
+    storage.replace(user);
+    await withRollout({ jobSearchDemo: true }, async () => {
+      const jobs = await openPage(router, builderRequest('/jobs'));
+      expect(jobs.status).toBe(200);
+      expect(linksTo(jobs.container, next)).toHaveLength(1);
+      expect(jobs.container.querySelector('select')).toBeNull();
+      expect(
+        jobs.container.querySelector('[aria-label="Resume Preview"]'),
+      ).toBeNull();
+    });
+  });
+}
+
 test('the admin route checks the current rollout independently of Personal history', async () => {
   const { router } = setup();
-  const load = spyOn(flags, 'load');
-  try {
-    load.mockResolvedValue({ adminDashboard: false, personalHistory: true });
-    expect((await router.fetch(builderRequest('/admin'))).status).toBe(404);
-    load.mockResolvedValue({ adminDashboard: true, personalHistory: false });
-    expect((await router.fetch(builderRequest('/admin'))).status).toBe(200);
-  } finally {
-    load.mockRestore();
-  }
+  const status = async () =>
+    (await router.fetch(builderRequest('/admin'))).status;
+  await withRollout({ personalHistory: true }, async () => {
+    expect(await status()).toBe(404);
+  });
+  await withRollout({ adminDashboard: true }, async () => {
+    expect(await status()).toBe(200);
+  });
 });

@@ -1,0 +1,41 @@
+import type { Result } from '../../shared/result.ts';
+import {
+  canRetrySuggestions,
+  suggestionFailure,
+  type SuggestionFailure,
+} from '../builder/suggestions.ts';
+
+type FailedResult = Extract<Result<unknown>, { ok: false }>;
+
+export type JobSearchFailure =
+  | SuggestionFailure
+  | 'unverified'
+  | 'filtered'
+  | 'rejected';
+
+const UNAFFECTED = "Your Resume and Exports aren't affected.";
+export const JOB_SEARCH_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
+  region: `Job search isn't available in your region. ${UNAFFECTED}`,
+  offline: `The job search couldn't connect. Check your internet connection and try again. ${UNAFFECTED}`,
+  'rate-limited': `Job search limit reached. Please try again later. ${UNAFFECTED}`,
+  generator: `The job search couldn't be completed right now. Please try again. ${UNAFFECTED}`,
+  unverified: `We need to verify you before searching for jobs. Try again to verify. ${UNAFFECTED}`,
+  filtered: `Some of the wording can't be used in a job search. Edit your role focus, or the Resume Sections you're matching with, then search again. ${UNAFFECTED}`,
+  rejected: `This search couldn't be sent. Check your search options and Sections, then search again. ${UNAFFECTED}`,
+};
+
+export function jobSearchFailure({
+  error,
+  status,
+  code,
+}: FailedResult): JobSearchFailure {
+  if (status === 401) return 'unverified';
+  if (status === 400) return code === 'filtered' ? 'filtered' : 'rejected';
+  return suggestionFailure(error);
+}
+
+export const canRetryJobSearch = (failure: JobSearchFailure) =>
+  failure === 'unverified' ||
+  (failure !== 'filtered' &&
+    failure !== 'rejected' &&
+    canRetrySuggestions(failure));

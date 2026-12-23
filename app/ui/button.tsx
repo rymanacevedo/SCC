@@ -27,7 +27,7 @@ const mediumSizes: Record<ButtonVariant, string> = {
   primary: 'rounded-md px-4 py-2 text-base font-medium shadow-md',
   secondary: 'rounded-md px-4 py-2 text-base font-medium shadow-md',
   outline: 'rounded-md px-4 py-2 text-sm font-medium',
-  add: 'min-h-14 gap-3 rounded-lg px-4 py-2 text-base font-semibold',
+  add: 'gap-3 rounded-lg px-3.5 py-1.5 text-base font-semibold',
   dark: 'rounded-md px-4 py-2 text-sm font-medium',
 };
 const large =

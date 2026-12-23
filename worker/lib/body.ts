@@ -1,4 +1,5 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
+import { JOB_SEARCH_REQUEST_SIZE } from '../../shared/schemas/jobs.ts';
 import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
 
 const MAX_JSON_BYTES_PER_CODE_UNIT = 6;
@@ -12,6 +13,10 @@ export const saveRequestBodyLimit =
   jsonBodyLimit(SAVE_REQUEST_SIZE.stringLength) +
   SAVE_REQUEST_SIZE.structureBytes;
 
+export const jobSearchBodyLimit =
+  jsonBodyLimit(JOB_SEARCH_REQUEST_SIZE.stringLength) +
+  JOB_SEARCH_REQUEST_SIZE.structureBytes;
+
 export type BoundedJson =
   | { ok: true; value: unknown }
   | { ok: false; reason: 'too_large' };
@@ -21,23 +26,29 @@ export type BoundedBody =
   | { ok: false; reason: 'too_large' };
 
 export async function readBoundedBody(
-  request: Request,
+  message: Request | Response,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<BoundedBody> {
-  const declared = Number(request.headers.get('Content-Length'));
+  const declared = Number(message.headers.get('Content-Length'));
   if (declared > maxBytes) {
-    await request.body?.cancel();
+    await message.body?.cancel();
     return { ok: false, reason: 'too_large' };
   }
-  const { text, truncated } = await readBoundedText(request.body, maxBytes);
+  const { text, truncated } = await readBoundedText(
+    message.body,
+    maxBytes,
+    signal,
+  );
   if (truncated) return { ok: false, reason: 'too_large' };
   return { ok: true, text };
 }
 
 export async function readBoundedJson(
-  request: Request,
+  message: Request | Response,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<BoundedJson> {
-  const body = await readBoundedBody(request, maxBytes);
+  const body = await readBoundedBody(message, maxBytes, signal);
   return body.ok ? { ok: true, value: JSON.parse(body.text) } : body;
 }

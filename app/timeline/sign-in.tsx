@@ -1,6 +1,7 @@
 import { type Handle, on, ref } from 'remix/component';
 import type { Result } from '../../shared/result.ts';
 import { submittedSections } from '../../shared/resumeDiff.ts';
+import { retryAfterMs } from '../../shared/retry-after.ts';
 import {
   AUTH_REFUSALS,
   normalizeVerificationCode,
@@ -17,7 +18,6 @@ import {
   verifyCode,
 } from '../api.ts';
 import { resumeLimitErrors } from '../builder/entry-cap.ts';
-import { retryAfterMs } from '../retry-after.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';

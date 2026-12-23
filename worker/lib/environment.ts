@@ -15,6 +15,28 @@ export const openAiEnvironmentSchema = z.object({
   OPENAI_API_KEY: z.string().min(1),
   OPENAI_BASE_URL: z.url().optional(),
   OPENAI_MODEL: z.string().min(1).optional(),
+  JOBS_OPENAI_MODEL: z.string().min(1).optional(),
+});
+
+export const DEFAULT_JOB_SEARCH_DAILY_LIMIT = 100;
+
+const loopbackUrlSchema = z
+  .string()
+  .regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/?$/)
+  .optional();
+
+export const jobsEnvironmentSchema = z.object({
+  JOB_SEARCH_DAILY_LIMIT: z
+    .string()
+    .regex(/^[1-9]\d{0,8}$/)
+    .optional(),
+  USAJOBS_API_KEY: z.string().min(1).optional(),
+  USAJOBS_USER_AGENT: z.string().min(1).optional(),
+  USAJOBS_BASE_URL: loopbackUrlSchema,
+  JSEARCH_API_KEY: z.string().min(1).optional(),
+  JSEARCH_BASE_URL: loopbackUrlSchema,
+  JOOBLE_API_KEY: z.string().min(1).optional(),
+  JOOBLE_BASE_URL: loopbackUrlSchema,
 });
 
 export const turnstileEnvironmentSchema = z.object({
@@ -58,7 +80,8 @@ export const environmentSchema = geoEnvironmentSchema
   .extend(timelineEnvironmentSchema.partial().shape)
   .extend(webhookEnvironmentSchema.partial().shape)
   .extend(githubEnvironmentSchema.shape)
-  .extend(openAiEnvironmentSchema.shape);
+  .extend(openAiEnvironmentSchema.shape)
+  .extend(jobsEnvironmentSchema.shape);
 
 export type GeoEnvSchema = {
   allowedCountries: string[];
@@ -77,6 +100,13 @@ export type TimelineEnvSchema = {
   resendCooldownMs: number;
 };
 
+export type JobsEnvSchema = {
+  dailyLimit: number;
+  usajobs?: { apiKey: string; userAgent: string; baseUrl?: string };
+  jsearch?: { apiKey: string; baseUrl?: string };
+  jooble?: { apiKey: string; baseUrl?: string };
+};
+
 export type WebhookEnvSchema = {
   emailHashPepper: string;
   webhookSecret: string;
@@ -86,6 +116,7 @@ export type EnvScope =
   | 'geo'
   | 'github'
   | 'openai'
+  | 'jobs'
   | 'timeline'
   | 'webhook'
   | 'all';
@@ -149,6 +180,50 @@ export function validateOpenAiEnvironment(
   envFromContext: object,
 ): OpenAiEnvSchema {
   return parseEnvironment(openAiEnvironmentSchema, envFromContext, 'openai');
+}
+
+export function validateJobsEnvironment(envFromContext: object): JobsEnvSchema {
+  const parsed = parseEnvironment(
+    jobsEnvironmentSchema,
+    envFromContext,
+    'jobs',
+  );
+  const {
+    USAJOBS_API_KEY,
+    USAJOBS_USER_AGENT,
+    USAJOBS_BASE_URL,
+    JSEARCH_API_KEY,
+    JSEARCH_BASE_URL,
+    JOOBLE_API_KEY,
+    JOOBLE_BASE_URL,
+  } = parsed;
+  const providers: Omit<JobsEnvSchema, 'dailyLimit'> = {
+    ...(USAJOBS_API_KEY &&
+      USAJOBS_USER_AGENT && {
+        usajobs: {
+          apiKey: USAJOBS_API_KEY,
+          userAgent: USAJOBS_USER_AGENT,
+          baseUrl: USAJOBS_BASE_URL,
+        },
+      }),
+    ...(JSEARCH_API_KEY && {
+      jsearch: { apiKey: JSEARCH_API_KEY, baseUrl: JSEARCH_BASE_URL },
+    }),
+    ...(JOOBLE_API_KEY && {
+      jooble: { apiKey: JOOBLE_API_KEY, baseUrl: JOOBLE_BASE_URL },
+    }),
+  };
+  if (Object.keys(providers).length === 0)
+    throw new EnvironmentValidationError(
+      'jobs',
+      new Error('No Job provider is configured.'),
+    );
+  return {
+    dailyLimit: Number(
+      parsed.JOB_SEARCH_DAILY_LIMIT ?? DEFAULT_JOB_SEARCH_DAILY_LIMIT,
+    ),
+    ...providers,
+  };
 }
 
 export function validateTimelineEnvironment(

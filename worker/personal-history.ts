@@ -155,7 +155,7 @@ export function createPersonalHistory(env: object) {
           AUTH_REFUSALS.ownerChanged,
           'Signed in with another email in this browser',
         )
-      : apiError(401, 'Sign in to continue', undefined, NO_STORE);
+      : apiError(401, 'Sign in to continue', { headers: NO_STORE });
   const conflict = (latest: unknown) =>
     Response.json(
       { error: 'Base version is not Latest', latest },
@@ -243,8 +243,10 @@ export function createPersonalHistory(env: object) {
       });
       if (sent.reason === 'rejected')
         return apiError(400, 'Sign-in email rejected', {
-          formErrors: [],
-          fieldErrors: { email: ['Invalid email address'] },
+          issues: {
+            formErrors: [],
+            fieldErrors: { email: ['Invalid email address'] },
+          },
         });
       return apiError(
         sent.reason === 'rate_limited' ? 503 : 502,
@@ -272,8 +274,10 @@ export function createPersonalHistory(env: object) {
       const outcome = await owner.verifyCode(email, challengeId, code);
       if (outcome.status === 'wrong')
         return apiError(400, 'Verification code did not match', {
-          formErrors: [],
-          fieldErrors: { code: ['Verification code did not match'] },
+          issues: {
+            formErrors: [],
+            fieldErrors: { code: ['Verification code did not match'] },
+          },
         });
       if (outcome.status === 'invalid')
         return apiError(410, 'Verification code is no longer valid');
@@ -336,7 +340,9 @@ export function createPersonalHistory(env: object) {
         case 'conflict':
           return conflict(outcome.latest);
         case 'full':
-          return apiError(409, 'Resume timeline is full', undefined, NO_STORE);
+          return apiError(409, 'Resume timeline is full', {
+            headers: NO_STORE,
+          });
         default:
           return ok(
             { latest: outcome.latest },
@@ -387,15 +393,16 @@ export function createPersonalHistory(env: object) {
         case 'unauthorized':
           return unauthorized();
         case 'missing':
-          return apiError(404, 'Resume version not found', undefined, NO_STORE);
+          return apiError(404, 'Resume version not found', {
+            headers: NO_STORE,
+          });
         case 'conflict':
           return conflict(outcome.latest);
         case 'last':
           return apiError(
             409,
             'The only Resume version cannot be deleted on its own',
-            undefined,
-            NO_STORE,
+            { headers: NO_STORE },
           );
         default:
           return ok({ latest: outcome.latest });
@@ -415,7 +422,9 @@ export function createPersonalHistory(env: object) {
         case 'unauthorized':
           return unauthorized();
         case 'missing':
-          return apiError(404, 'Resume version not found', undefined, NO_STORE);
+          return apiError(404, 'Resume version not found', {
+            headers: NO_STORE,
+          });
         default:
           return ok({ version: outcome.version, resume: outcome.resume });
       }

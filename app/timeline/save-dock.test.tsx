@@ -33,6 +33,7 @@ const calls = () => api.calls.map(({ path, body }) => ({ path, body }));
 beforeEach(() => {
   const flag = spyOn(flags, 'current').mockReturnValue({
     adminDashboard: false,
+    jobSearchDemo: false,
     personalHistory: true,
   });
   cleanups.push(() => flag.mockRestore());

@@ -1,20 +1,28 @@
-import type { Middleware } from 'remix/router';
+import { createContextKey, type Middleware } from 'remix/router';
 import { RESUME_HEADER } from '../../shared/visitor.ts';
 import type { BudgetPolicy } from '../lib/budget.ts';
 import { networkHash } from '../lib/network.ts';
 import { apiError } from '../lib/response.ts';
 import { challenge, verifyVisitor } from '../lib/turnstile.ts';
 
+/** The provider cooldowns the admitted request's pool reported. */
+export const providerCooldowns = createContextKey<
+  Readonly<Record<string, number>>
+>({});
+
 const COOKIE = '__Host-scc-visitor';
 
 export function createBudgetGuard(
   env: object,
   route: string,
-  policy: BudgetPolicy,
+  budgetPolicy: BudgetPolicy | (() => BudgetPolicy),
 ): Middleware {
-  return async ({ request }, next) => {
+  return async (context, next) => {
+    const { request } = context;
     const namespace = (env as Partial<Env>).REQUEST_BUDGET;
     if (!namespace) throw new Error('Missing request budget binding');
+    const policy =
+      typeof budgetPolicy === 'function' ? budgetPolicy() : budgetPolicy;
     const requireVerification = policy.requireVerification !== false;
     let resume = '';
     let session: string | undefined;
@@ -38,6 +46,7 @@ export function createBudgetGuard(
       verified,
     });
     if (decision.allowed) {
+      context.set(providerCooldowns, decision.cooldowns);
       const response = await next();
       if (decision.newSession)
         response.headers.append(
@@ -55,13 +64,8 @@ export function createBudgetGuard(
       scope: decision.scope,
       retryAfter: decision.retryAfter,
     });
-    return apiError(
-      429,
-      'Request limit reached. Please try again later.',
-      undefined,
-      {
-        'Retry-After': String(decision.retryAfter),
-      },
-    );
+    return apiError(429, 'Request limit reached. Please try again later.', {
+      headers: { 'Retry-After': String(decision.retryAfter) },
+    });
   };
 }

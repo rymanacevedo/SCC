@@ -12,12 +12,14 @@ import {
 import { apiError } from '../lib/response.ts';
 import {
   GeneratedOutputLimitError,
-  SectionTokenLimitError,
-} from '../services/ai.ts';
+  OutputTokenLimitError,
+} from '../services/generation.ts';
 import {
   GitHubIssueCreationError,
   type GitHubIssueCreationErrorKind,
 } from '../services/github.ts';
+import { InvalidGroundingError } from '../services/jobs/join.ts';
+import { JobProvidersFailedError } from '../services/jobs/provider.ts';
 import type { bodyValidation } from './guards.ts';
 
 export type RouteErrorPolicy = {
@@ -71,6 +73,8 @@ type RouteErrorCategory =
   | 'provider'
   | 'token_limit'
   | 'generated_output_limit'
+  | 'invalid_grounding'
+  | 'job_providers_failed'
   | 'unknown';
 
 type RouteErrorClassification = {
@@ -120,7 +124,7 @@ export function classifyRouteError(
       },
     };
   }
-  if (error instanceof SectionTokenLimitError) {
+  if (error instanceof OutputTokenLimitError) {
     return {
       category: 'token_limit',
       status: 502,
@@ -132,6 +136,12 @@ export function classifyRouteError(
   }
   if (error instanceof GeneratedOutputLimitError) {
     return { category: 'generated_output_limit', status: 502, details: {} };
+  }
+  if (error instanceof InvalidGroundingError) {
+    return { category: 'invalid_grounding', status: 502, details: {} };
+  }
+  if (error instanceof JobProvidersFailedError) {
+    return { category: 'job_providers_failed', status: 502, details: {} };
   }
   return { category: 'unknown', status: unknownErrorStatus, details: {} };
 }

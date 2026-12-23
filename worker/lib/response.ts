@@ -6,8 +6,11 @@ export type Issues = {
 export function apiError(
   status: number,
   error: string,
-  issues?: Issues,
-  headers?: HeadersInit,
+  {
+    issues,
+    headers,
+    code,
+  }: { issues?: Issues; headers?: HeadersInit; code?: string } = {},
 ) {
   return Response.json(
     {
@@ -15,6 +18,7 @@ export function apiError(
       ...(status === 400
         ? { issues: issues ?? { formErrors: [], fieldErrors: {} } }
         : {}),
+      ...(code === undefined ? {} : { code }),
     },
     { status, headers },
   );

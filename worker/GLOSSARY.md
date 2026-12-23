@@ -11,10 +11,10 @@ One step of the resume builder — e.g. Summary, Skills, Experience. The user an
 A function that maps one section's input to AI-generated content. There are three, in `services/ai.ts`: `createSummaries`, `createSkills`, `createExperience`. Each takes the user's `prompt` (their section answers, already serialized to the `<job>…</job>` string the frontend builds) and returns structured output validated by a Zod schema. Each generator's prompt — system text, few-shot examples, the Blacklist — is co-located with it. Its output schema is the API contract: it lives in the shared context and is the one declaration both the generator and the API client use.
 
 ### Blacklist
-A safety constant in `services/ai.ts` listing roles the generators must not write resume content for; on a match the generator returns general advice instead. Interpolated into every section generator's system prompt. Safety-critical — editing it changes what the product will and won't produce. Steers the model's *output*; refusing *input* is the Profanity filter's job.
+A safety constant in `services/generation.ts` listing roles the generators must not write resume content for; on a match the generator returns general advice instead. Interpolated into every section generator's system prompt. Safety-critical — editing it changes what the product will and won't produce. Steers the model's *output*; refusing *input* is the Profanity filter's job.
 
 ### Profanity filter
-A guard on the three generation routes that refuses a Generation request whose prompt contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered; a refusal names the matched term in the Error envelope.
+A guard that refuses a request whose extracted text contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered: each route supplies a text extractor and, optionally, the Error envelope `code` to refuse with. The three Section generation routes scan the prompt and any `previous` Suggestions, and send no `code`. Job search scans the target role and every text in the selected Sections, and sends `filtered`. A refusal names the matched term in the Error envelope.
 
 ## API surface
 
@@ -31,10 +31,10 @@ The middleware that replaces CORS now that UI and API share one origin: rejects 
 The per-route byte cap on an `/api/*` JSON request body, sized from the route's schema limits so every valid payload reaches validation while oversized payloads are rejected without buffering (see [ADR-0004](docs/adr/0004-bounded-json-body-limits.md)).
 
 ### Generated output limit
-The server-side size cap enforced on every Section generator's returned items and text before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The server-side size cap enforced on the items and text every Section generator and Match analysis returns, before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ### Output-token limit
-The per-Section ceiling on tokens a model may produce for one generation, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The ceiling on tokens a model may produce for one generation, set per Section and for Match analysis, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ## Reporting
 
@@ -60,7 +60,7 @@ _Avoid_: scrubbing, anonymizing
 The boundary where structured user input becomes AI output: the three Section generators and `Match analysis` (`analyzeMatches`). It is the surface Evals and Tests drive — a generator called in isolation, with no HTTP and no environment, fully exercises generation. Each generator takes its input plus an injected `LanguageModel` and optional `AbortSignal` (the injected model is the seam's second half; API routes pass the request's signal so a client disconnect cancels the provider call; see [ADR-0001](docs/adr/0001-env-driven-model-selection.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 
 ### Model adapter (`resolveModel`)
-The single place that turns validated environment config into a concrete `LanguageModel` — the only module that may name a concrete provider or model id. The section generators never do. It reads `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (omit → OpenAI cloud; set → a self-hosted or local OpenAI-compatible endpoint such as Ollama/LM Studio), and optional `OPENAI_MODEL` (omit → `DEFAULT_MODEL`). The API router composes it once, on the first generation request, from validated environment and reuses it for that env; evals compose it (or any `LanguageModel`) themselves and wrap it for tracing/caching.
+The single place that turns validated environment config into a concrete `LanguageModel` — the only module that may name a concrete provider or model id. The section generators never do. It reads `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (omit → OpenAI cloud; set → a self-hosted or local OpenAI-compatible endpoint such as Ollama/LM Studio), and optional `OPENAI_MODEL` (omit → `DEFAULT_MODEL`). For a job match it prefers optional `JOBS_OPENAI_MODEL`, then `OPENAI_MODEL`, then `DEFAULT_MODEL`. The API router composes it once, on the first generation request, from validated environment and reuses it for that env; evals compose it (or any `LanguageModel`) themselves and wrap it for tracing/caching.
 
 Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **accepted and implemented.**
 
@@ -92,12 +92,28 @@ _Avoid_: user id, account id
 A real, externally retrieved Colorado job opportunity whose factual fields come verbatim from its source.
 _Avoid_: listing, posting, job result
 
+### Telework eligible
+The work mode of a USAJOBS Opening whose holder may telework but which is not remote. It promises no hybrid schedule, so it is its own value: it appears in Any, On-site and Hybrid searches, never Remote, and is not a search option.
+_Avoid_: hybrid, partly remote
+
 ### Job provider
-A deterministic external source adapter that returns normalized Openings for a Colorado query.
+A deterministic external source adapter that returns normalized Openings for a Colorado query. The query holds the area, the work arrangement and the role focus, and nothing else from the Resume. There are three: USAJOBS for federal Openings, and JSearch then Jooble for private-sector ones. Each gets one attempt under its own deadline (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 _Avoid_: scraper, feed client, job API
 
+### Provider cooldown
+The time until which job search skips a Job provider because its quota ran out. The Request budget stores it and reports the active ones with each admitted request.
+_Avoid_: backoff, circuit breaker, lockout
+
+### Colorado area
+One of the seven closed choices a job search is scoped to: the whole state or one named region. `services/jobs/areas.ts` is the one table of the cities each region covers; every Job provider query and the scope check read it.
+_Avoid_: region, metro, location filter
+
+### Candidate opening
+A normalized Opening that passed the deterministic checks (https link, not expired, Colorado area, work arrangement, not a copy) and is offered to Match analysis under a positional candidate ID. At most 20 are offered: 5 slots are reserved for USAJOBS and 15 for private-sector Job providers, and either side fills what the other leaves. It becomes a Matched opening only when the analysis returns that ID.
+_Avoid_: raw job, prospect
+
 ### Match analysis
-The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts.
+The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts. One model call assesses all Candidate openings of a search, with a 15-second deadline and no retry (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 _Avoid_: AI summary, ranking result, job recommendation
 
 ### Matched opening

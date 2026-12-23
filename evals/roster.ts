@@ -3,7 +3,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import type { EvalEnvironment } from './env.ts';
 
-type OpenAiBakeOffModelId = 'gpt-5-nano';
+type OpenAiBakeOffModelId = 'gpt-6-luna';
 
 type GeminiBakeOffModelId = 'gemini-2.5-flash-lite' | 'gemini-2.5-flash';
 
@@ -11,8 +11,13 @@ export type BakeOffModelId = OpenAiBakeOffModelId | GeminiBakeOffModelId;
 
 type ModelFactory = (environment: EvalEnvironment) => LanguageModel;
 
+/** Published USD rates per 1M tokens, before any prompt-cache discount. */
+export type ModelPricing = { input: number; output: number };
+
 export type ModelRosterEntry = {
   modelId: BakeOffModelId;
+  /** Absent until someone has checked the published rates. */
+  pricing?: ModelPricing;
   createModel: ModelFactory;
 };
 
@@ -23,7 +28,7 @@ const createOpenAiModel = (modelId: OpenAiBakeOffModelId): ModelFactory => {
     })(modelId);
 };
 
-const createGeminiModel = (modelId: GeminiBakeOffModelId): ModelFactory => {
+export const createGeminiModel = (modelId: string): ModelFactory => {
   return (environment) =>
     createGoogleGenerativeAI({
       apiKey: environment.GEMINI_API_KEY,
@@ -32,8 +37,9 @@ const createGeminiModel = (modelId: GeminiBakeOffModelId): ModelFactory => {
 
 export const modelRoster: ModelRosterEntry[] = [
   {
-    modelId: 'gpt-5-nano',
-    createModel: createOpenAiModel('gpt-5-nano'),
+    modelId: 'gpt-6-luna',
+    pricing: { input: 0.1, output: 0.5 },
+    createModel: createOpenAiModel('gpt-6-luna'),
   },
   {
     modelId: 'gemini-2.5-flash-lite',

@@ -1,7 +1,7 @@
+import { retryAfterMs } from '../../shared/retry-after.ts';
 import type { ResumeVersion } from '../../shared/schemas/timeline.ts';
 import { type SaveVersionResult, saveVersion } from '../api.ts';
 import { resumeLimitErrors } from '../builder/entry-cap.ts';
-import { retryAfterMs } from '../retry-after.ts';
 import {
   type Section,
   type User,

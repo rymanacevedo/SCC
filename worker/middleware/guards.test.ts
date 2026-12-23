@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { createRouter, type Middleware } from 'remix/router';
+import { z } from 'zod';
 import { generationRequestSchema } from '../../shared/schemas/generation.ts';
 import { contractRequest } from '../../test/contract-request.ts';
 import {
@@ -98,7 +99,7 @@ test('Profanity filter passes clean prompts and refuses the unchanged word list,
   const body = bodyValidation(generationRequestSchema, 64 * 1024);
   const router = throwawayRouter([
     body.middleware,
-    createProfanityFilter(body.key),
+    createProfanityFilter(body.key, ({ prompt }) => [prompt]),
   ]);
   const log = spyOn(console, 'log').mockImplementation(() => {});
   expect(
@@ -136,7 +137,7 @@ test('Profanity filter names the longest matched term and ignores terms inside o
   const body = bodyValidation(generationRequestSchema, 64 * 1024);
   const router = throwawayRouter([
     body.middleware,
-    createProfanityFilter(body.key),
+    createProfanityFilter(body.key, ({ prompt }) => [prompt]),
   ]);
   spyOn(console, 'log').mockImplementation(() => {});
   const refusal = await router.fetch(
@@ -151,6 +152,40 @@ test('Profanity filter names the longest matched term and ignores terms inside o
     (
       await router.fetch(
         contractRequest('/stub', { prompt: '<job>Bombers Assassins</job>' }),
+      )
+    ).status,
+  ).toBe(200);
+});
+
+test('Profanity filter scans every extracted text and adds its configured code to the refusal', async () => {
+  const body = bodyValidation(
+    z.object({ role: z.string(), skills: z.array(z.string()) }),
+    1024,
+  );
+  const router = throwawayRouter([
+    body.middleware,
+    createProfanityFilter(body.key, ({ role, skills }) => [role, ...skills], {
+      code: 'filtered',
+    }),
+  ]);
+  spyOn(console, 'log').mockImplementation(() => {});
+  for (const payload of [
+    { role: 'Bomber', skills: ['Patience'] },
+    { role: 'Cook', skills: ['Patience', 'bomber'] },
+  ]) {
+    const response = await router.fetch(contractRequest('/stub', payload));
+    expect(response.status).toBe(400);
+    const { error, ...rest } = (await response.json()) as { error: string };
+    expect(error.toLowerCase()).toBe('inappropriate term: bomber');
+    expect(rest).toEqual({
+      issues: { formErrors: [], fieldErrors: {} },
+      code: 'filtered',
+    });
+  }
+  expect(
+    (
+      await router.fetch(
+        contractRequest('/stub', { role: 'Adult', skills: ['Film editing'] }),
       )
     ).status,
   ).toBe(200);

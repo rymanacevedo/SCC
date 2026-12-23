@@ -1,6 +1,10 @@
 import { z } from '../zod.ts';
-import { educationLevels } from './education.ts';
 import { USER_LIMITS } from './limits.ts';
+import {
+  LARGEST_SECTION_STRUCTURE,
+  SECTION_STRING_LENGTH,
+  totalLength,
+} from './section-size.ts';
 import { type User, UserSchema } from './user.ts';
 
 export const SIGN_IN_EMAIL_MAX_LENGTH = 254;
@@ -121,39 +125,14 @@ export const resumeSnapshotResponseSchema = z.object({
 });
 export type ResumeSnapshot = z.infer<typeof resumeSnapshotResponseSchema>;
 
-const { id, info, experience, education, skills, summary } = USER_LIMITS;
-const longestEducationLevel = educationLevels.reduce((longest, level) =>
-  level.length > longest.length ? level : longest,
-);
-const total = (lengths: number[]) =>
-  lengths.reduce((sum, length) => sum + length, 0);
-
-const resumeStringLength = total([
-  ...Object.values(info),
-  experience.entries *
-    total([
-      id,
-      experience.jobTitle,
-      experience.employer,
-      experience.city,
-      experience.state,
-      2 * experience.date,
-      experience.details * experience.detail,
-    ]),
-  education.entries *
-    total([
-      id,
-      education.schoolName,
-      longestEducationLevel.length,
-      education.degree,
-      education.location,
-      education.graduationDate,
-    ]),
-  skills.total * skills.skill,
-  summary.summary,
+const resumeStringLength = totalLength([
+  ...Object.values(SECTION_STRING_LENGTH),
+  (USER_LIMITS.experience.entries + USER_LIMITS.education.entries) *
+    USER_LIMITS.id,
 ]);
 
 const largestResumeStructure: User = {
+  ...LARGEST_SECTION_STRUCTURE,
   info: {
     firstName: '',
     lastName: '',
@@ -163,31 +142,14 @@ const largestResumeStructure: User = {
     phone: '',
     email: '',
   },
-  experience: Array.from({ length: experience.entries }, () => ({
+  experience: LARGEST_SECTION_STRUCTURE.experience.map((entry) => ({
     jobId: '',
-    jobTitle: '',
-    employer: '',
-    city: '',
-    state: '',
-    startDate: '',
-    endDate: '',
-    currentlyEmployed: false,
-    details: Array.from({ length: experience.details }, () => ''),
+    ...entry,
   })),
-  education: Array.from({ length: education.entries }, () => ({
+  education: LARGEST_SECTION_STRUCTURE.education.map((entry) => ({
     educationId: '',
-    schoolName: '',
-    educationLevel: longestEducationLevel,
-    degree: '',
-    location: '',
-    graduationDate: '',
-    currentlyEnrolled: false,
+    ...entry,
   })),
-  skills: {
-    expertRecommended: Array.from({ length: skills.total }, () => ''),
-    other: [],
-  },
-  summary: { summary: '' },
 };
 
 export const SAVE_REQUEST_SIZE = {

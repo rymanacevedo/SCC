@@ -34,8 +34,10 @@ secret. Clear stray keys out of `.env.local` before running `bun run env:check`.
   A Worker key that is set to an empty string fails the check, because the Worker
   rejects it: leave an optional key such as `OPENAI_BASE_URL` out instead.
 - `bun run test`: deterministic Tests, with one shared happy-dom preload.
-- `bun run test:e2e`: fails until the Flow test ticket supplies the runner.
-- `bun run evals`: reserved for the replacement harness in #189; never part of Tests.
+- `bun run test:e2e`: Flow tests in Chrome against loopback stubs; see
+  [e2e/README.md](e2e/README.md).
+- `bun run evals job-match --judge <model>`: measures Match analysis on paid models; see
+  [evals/job-match.md](evals/job-match.md). Never part of Tests.
 
 `app/` contains the browser application, `worker/` the API and generation seam,
 `shared/` their schemas, `evals/` the model roster and corpus, and `test/` shared
