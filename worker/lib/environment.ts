@@ -74,8 +74,17 @@ export const webhookEnvironmentSchema = z.object({
   RESEND_WEBHOOK_SECRET: z.string().regex(SVIX_SECRET_PATTERN),
 });
 
+const ADMIN_EMAIL_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
+const ADMIN_EMAIL_DIGESTS_PATTERN =
+  /^\s*[a-f0-9]{64}\s*(,\s*[a-f0-9]{64}\s*)*$/;
+
+export const adminEnvironmentSchema = z.object({
+  ADMIN_ORIGIN: z.url().optional(),
+  ADMIN_EMAIL_DIGESTS: z.string().regex(ADMIN_EMAIL_DIGESTS_PATTERN).optional(),
+});
+
 export const environmentSchema = geoEnvironmentSchema
-  .extend({ ADMIN_ORIGIN: z.url().optional() })
+  .extend(adminEnvironmentSchema.shape)
   .extend(turnstileEnvironmentSchema.shape)
   .extend(timelineEnvironmentSchema.partial().shape)
   .extend(webhookEnvironmentSchema.partial().shape)
@@ -83,6 +92,10 @@ export const environmentSchema = geoEnvironmentSchema
   .extend(openAiEnvironmentSchema.shape)
   .extend(jobsEnvironmentSchema.shape);
 
+export type AdminEnvSchema = {
+  adminOrigin?: string;
+  adminEmailDigests: string[];
+};
 export type GeoEnvSchema = {
   allowedCountries: string[];
 };
@@ -113,6 +126,7 @@ export type WebhookEnvSchema = {
 };
 
 export type EnvScope =
+  | 'admin'
   | 'geo'
   | 'github'
   | 'openai'
@@ -141,6 +155,34 @@ function parseEnvironment<T extends z.ZodRawShape>(
   } catch (error) {
     throw new EnvironmentValidationError(scope, error);
   }
+}
+
+export function parseAdminEmailDigests(digests?: string): string[] {
+  if (digests === undefined) return [];
+  const entries = digests.split(',').map((digest) => digest.trim());
+  if (
+    entries.length === 0 ||
+    entries.some((digest) => !ADMIN_EMAIL_DIGEST_PATTERN.test(digest))
+  ) {
+    throw new Error(
+      'ADMIN_EMAIL_DIGESTS must contain comma-separated SHA-256 hex digests.',
+    );
+  }
+  return [...new Set(entries)];
+}
+
+export function validateAdminEnvironment(
+  envFromContext: object,
+): AdminEnvSchema {
+  const parsed = parseEnvironment(
+    adminEnvironmentSchema,
+    envFromContext,
+    'admin',
+  );
+  return {
+    adminOrigin: parsed.ADMIN_ORIGIN,
+    adminEmailDigests: parseAdminEmailDigests(parsed.ADMIN_EMAIL_DIGESTS),
+  };
 }
 
 export function parseAllowedCountries(allowedCountries: string): string[] {
