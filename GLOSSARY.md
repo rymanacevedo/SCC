@@ -61,3 +61,7 @@ _Avoid_: env example, env template, `.dev.vars.example`
 ### Worker Preview
 An isolated, branch-scoped deployment of the Worker with its own URL, Durable Object storage, bindings, and secrets, separate from production.
 _Avoid_: Version URL, staging, preview deployment
+
+### Previews Base
+The shared default variables and secrets copied into each newly created Worker Preview. Updating it applies to future previews and does not retroactively change existing named previews.
+_Avoid_: base config, preview defaults, shared preview env
