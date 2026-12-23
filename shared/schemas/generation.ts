@@ -41,13 +41,21 @@ function summarySchema(bounded = false) {
   return list(
     z.array(
       z.object({
-        title: text(z.string()).check(z.describe('The job description title.')),
+        title: text(z.string()).check(
+          z.describe(
+            'A short transferable strength heading (e.g., Communication, Reliability, Organization).',
+          ),
+        ),
         text: text(z.string()).check(
           z.describe(
-            'One or two short sentences describing the person’s overall contribution and strengths in plain language, based on their answers.',
+            'One or two short, plain-language sentences in implied first person showing the strength through actions drawn only from the supplied experience. Omit personal pronouns, job titles, employers, duty lists, buzzwords, and unsupported claims.',
           ),
         ),
       }),
+    ),
+  ).check(
+    z.describe(
+      'Aim for three distinct standalone Summary Suggestions grounded only in the supplied experience, or one to two when evidence cannot support three.',
     ),
   );
 }

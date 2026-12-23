@@ -8,6 +8,7 @@ import {
   generationRequestSchema,
   MAX_PROMPT_LENGTH,
   SkillsSchema,
+  summaryRequestSchema,
   SummarySchema,
 } from './generation.ts';
 
@@ -39,20 +40,47 @@ test('the model is asked for summaries with their descriptions', async () => {
   expect(await jsonSchemaFor(SummarySchema)).toEqual({
     $schema: 'http://json-schema.org/draft-07/schema#',
     type: 'array',
+    description:
+      'Aim for three distinct standalone Summary Suggestions grounded only in the supplied experience, or one to two when evidence cannot support three.',
     items: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: 'The job description title.' },
+        title: {
+          type: 'string',
+          description:
+            'A short transferable strength heading (e.g., Communication, Reliability, Organization).',
+        },
         text: {
           type: 'string',
           description:
-            'One or two short sentences describing the person’s overall contribution and strengths in plain language, based on their answers.',
+            'One or two short, plain-language sentences in implied first person showing the strength through actions drawn only from the supplied experience. Omit personal pronouns, job titles, employers, duty lists, buzzwords, and unsupported claims.',
         },
       },
       required: ['title', 'text'],
       additionalProperties: false,
     },
   });
+});
+
+test('a summary request accepts optional bounded previous Suggestions', () => {
+  expect(summaryRequestSchema.safeParse({ prompt: 'job' }).success).toBe(true);
+  expect(
+    summaryRequestSchema.safeParse({
+      prompt: 'job',
+      previous: [
+        {
+          title: 'Communication',
+          text: 'Helps new teammates learn procedures.',
+        },
+      ],
+    }).success,
+  ).toBe(true);
+  expect(
+    summaryRequestSchema.safeParse({
+      prompt: 'job',
+      previous: [{ title: 'x'.repeat(2_001), text: 'Valid' }],
+    }).success,
+  ).toBe(false);
 });
 
 test('the model is asked for skills with their descriptions', async () => {
