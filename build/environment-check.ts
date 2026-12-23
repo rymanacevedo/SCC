@@ -25,12 +25,17 @@ function textValues(values: Record<string, unknown>): Record<string, string> {
 
 function readWranglerConfig(directory: string) {
   const path = join(directory, WRANGLER_CONFIG);
+  const config = unstable_readConfig({ config: path });
 
-  return { path, vars: unstable_readConfig({ config: path }).vars };
+  return { path, vars: config.vars, previewVars: config.previews?.vars ?? {} };
 }
 
 export function wranglerVars(directory: string): Record<string, string> {
   return textValues(readWranglerConfig(directory).vars);
+}
+
+export function wranglerPreviewVars(directory: string): Record<string, string> {
+  return textValues(readWranglerConfig(directory).previewVars);
 }
 
 export function localWorkerValues(directory: string): Record<string, string> {

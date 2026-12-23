@@ -1,0 +1,125 @@
+# Worker Previews: provisioning
+
+Ordered manual steps to move SCC's non-`main` Cloudflare Workers Builds from
+`wrangler versions upload` to **Worker Previews** (`npx wrangler preview`).
+See [ADR-0004](../adr/0004-worker-previews.md) for the decisions and isolation
+boundaries.
+
+> **Irreversible switch.** After clicking **Switch to Worker Previews** in the
+> Cloudflare dashboard, you cannot return to the legacy preview model that
+> inherits production settings. Complete Steps 1 and 2 before Step 3.
+
+## 1. Deploy `wrangler.jsonc` to `main`
+
+Merge the PR containing `preview_urls: true` and the `previews` block in
+`wrangler.jsonc` to `main`. Wait for the production deploy on `scc` to succeed
+so `workers.dev` preview URLs are active.
+
+## 2. Configure Previews Base (before switching)
+
+Previews do not inherit production variables or secrets. The `previews` block in
+`wrangler.jsonc` already declares all non-secret bindings (the five isolated
+Durable Objects, `vars`, the `scc-preview` Flagship app
+`0b0122f0-aa2c-4794-ba3d-f63457b93915`, and `observability.enabled: false`).
+
+Set only the preview-specific values below on Previews Base:
+
+1. **Dedicated OpenAI key (secret):** Create a separate API key with a tight
+   spend cap and store it on Previews Base:
+
+   ```sh
+   bunx wrangler preview base-config secret put OPENAI_API_KEY
+   ```
+
+2. **Turnstile widget (variable + secret):** Create or update a **Managed**
+   Turnstile widget whose hostname list includes
+   `ryan-avocado-6a07yrtc.workers.dev` (Cloudflare's dummy test keys always
+   return `hostname: "example.com"` and fail `verifyVisitor`).
+   - In the Cloudflare dashboard (`scc` → **Settings** → **Variables and
+     Secrets** → **Previews Base**), add `TURNSTILE_SITE_KEY` as a **plain-text
+     variable** (it is not marked secret in `.env.schema`).
+   - Set `TURNSTILE_SECRET_KEY` as a secret:
+
+     ```sh
+     bunx wrangler preview base-config secret put TURNSTILE_SECRET_KEY
+     ```
+
+3. **Intentionally leave unset:**
+   - `GITHUB_TOKEN`: omitted so `/api/errors` (**Error telemetry**) and
+     `/api/report-issue` (**User report**) fail closed instead of filing issues
+     in `rymanacevedo/SCC`.
+   - `ADMIN_ORIGIN`: omitted so `/api/admin/link` returns `403` cleanly on
+     preview hosts.
+   - `EMAIL_HASH_PEPPER`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`: omitted by
+     default so previews cannot send **Verification code** emails.
+
+Verify secret names on Previews Base:
+
+```sh
+bunx wrangler preview base-config secret list
+```
+
+### Optional: enabling Personal history email testing
+
+Only when testing a Personal history rollout on a Worker Preview:
+
+- Set a separate `EMAIL_HASH_PEPPER` (`openssl rand -base64 48`) and a sending
+  `RESEND_API_KEY` on Previews Base with `wrangler preview base-config secret put`.
+- Set `EMAIL_DAILY_LIMIT` to `10` as a plain-text variable on Previews Base.
+- Leave `RESEND_WEBHOOK_SECRET` unset. Any bounce or complaint sent from
+  `auth.avocadotechgroup.com` still hits production's Resend webhook, so only
+  send test codes to known-good mailboxes you control.
+
+## 3. Switch Workers Builds to Worker Previews
+
+1. Go to Cloudflare dashboard → **Workers & Pages** → `scc` → **Settings** →
+   **Build**.
+2. In the **Set up Worker Previews** banner, click **Set up**.
+3. Check **I have configured my Preview settings**.
+4. Set the preview command to:
+
+   ```sh
+   npx wrangler preview
+   ```
+
+5. Click **Switch to Worker Previews**.
+
+## 4. Configure low-usage triggers
+
+Under `scc` → **Settings** → **Build**:
+
+- **Build variable:** Update `BUN_VERSION` from `1.4.3` to `1.5.0` on both the
+  production and preview triggers to match `package.json`.
+- **Preview branch includes:** Restrict automatic preview builds to opt-in
+  branches: `preview/*`, `rollout/*`.
+- **Build watch paths (excludes):** Add:
+  `docs/*`, `*.md`, `test/*`, `e2e/*`, `evals/*`, `.github/*`, `.agents/*`,
+  `.sandcastle/*`.
+
+You can still deploy a Worker Preview manually from any branch with:
+
+```sh
+bun run build && npx wrangler preview
+```
+
+## 5. Verify and clean up
+
+1. Push a `preview/smoke-check` branch (or run
+   `bun run build && npx wrangler preview --name smoke-check`) and note the
+   printed URL (`https://<name>-scc.ryan-avocado-6a07yrtc.workers.dev`).
+2. Confirm:
+   - The app shell loads on `/` and a deep route like `/summary`.
+   - `GET /api/flags` returns the flag state from `scc-preview`
+     (`0b0122f0-aa2c-4794-ba3d-f63457b93915`).
+   - A **Section generator** request completes Turnstile verification and
+     returns suggestions.
+   - `POST /api/admin/link` returns `403` with
+     `{"error":"Use the configured admin origin"}`.
+   - `POST /api/errors` does not create a GitHub issue in `rymanacevedo/SCC`.
+3. Clean up the smoke-check preview:
+
+   ```sh
+   npx wrangler preview delete --name smoke-check
+   ```
+
+   If you pushed a `preview/smoke-check` branch, delete the branch as well.

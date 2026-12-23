@@ -57,3 +57,7 @@ _Avoid_: toggle, feature switch, kill switch
 ### Environment schema
 `.env.schema` at the repo root: the one declared list of the environment keys SCC reads, saying which are secrets, which are required and what each accepts. Varlock checks values against it (`bun run env:check`); the Worker's own request-time validation stays in `worker/lib/environment.ts` and a Test holds the two to the same keys (see [ADR-0002](docs/adr/0002-varlock-environment-schema.md)).
 _Avoid_: env example, env template, `.dev.vars.example`
+
+### Worker Preview
+An isolated, branch-scoped deployment of the Worker with its own URL, Durable Object storage, bindings, and secrets, separate from production.
+_Avoid_: Version URL, staging, preview deployment

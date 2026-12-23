@@ -25,6 +25,15 @@ const session = (request: Request) =>
     .get('Cookie')
     ?.match(/(?:^|;\s*)__Host-scc-admin=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
 const accepted = () => Response.json({ ok: true }, { headers: noStore });
+function parseHttpsOrigin(value?: string): URL | null {
+  if (!value) return null;
+  try {
+    const origin = new URL(value);
+    return origin.protocol === 'https:' ? origin : null;
+  } catch {
+    return null;
+  }
+}
 export const redeemSchema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
@@ -56,16 +65,13 @@ export function createAdmin(
       return accepted();
     },
     async link({ email }: { email: string }, request: Request) {
+      const origin = parseHttpsOrigin(env.ADMIN_ORIGIN);
+      if (!origin || origin.origin !== new URL(request.url).origin)
+        return apiError(403, 'Use the configured admin origin');
       const check = await history.emailCheck(request);
       if (check) return check;
       const { resendApiKey, resendBaseUrl, emailFrom } =
         validateTimelineEnvironment(env);
-      const origin = new URL(env.ADMIN_ORIGIN ?? '');
-      if (
-        origin.protocol !== 'https:' ||
-        origin.origin !== new URL(request.url).origin
-      )
-        return apiError(403, 'Use the configured admin origin');
       if ((await sha256Hex(email)) !== ADMIN_EMAIL_DIGEST) return accepted();
       const refund = await history.reserveEmail(
         email,

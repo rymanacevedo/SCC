@@ -9,7 +9,12 @@ import {
   validateEnvironment,
   validateGeoEnvironment,
 } from '../worker/lib/environment.ts';
-import { checkValues, runVarlock, wranglerVars } from './environment-check.ts';
+import {
+  checkValues,
+  runVarlock,
+  wranglerPreviewVars,
+  wranglerVars,
+} from './environment-check.ts';
 import {
   ROOT,
   SPAWN_TIMEOUT,
@@ -231,6 +236,26 @@ test('every Wrangler var is a declared key that is not a secret', () => {
     expect(keys).toContain(key);
     expect(secretKeys).not.toContain(key);
   }
+}, SPAWN_TIMEOUT);
+
+test('every Wrangler preview var is a declared key that is not a secret', () => {
+  const vars = Object.keys(wranglerPreviewVars(ROOT));
+  const { keys, secretKeys } = loadedSchema();
+  expect(vars.length).toBeGreaterThan(0);
+  for (const key of vars) {
+    expect(keys).toContain(key);
+    expect(secretKeys).not.toContain(key);
+  }
+}, SPAWN_TIMEOUT);
+
+test('the environment check accepts committed Wrangler preview vars with stub secrets', () => {
+  const { directory, environment } = project();
+  const run = checkValues(directory, {
+    ...environment,
+    ...wranglerPreviewVars(ROOT),
+    ...STUB_SECRETS,
+  });
+  expect(run.status, run.output).toBe(0);
 }, SPAWN_TIMEOUT);
 
 const FLOW_TEST_VALUES = {

@@ -14,7 +14,16 @@ key set that both the Worker and the app read.
 | client reader, defaults on failure | `app/flags.ts` (`flags.load()`, `flags.current()`, `flags.subscribe()`) |
 
 The app id (`APP_ID` below) is the `app_id` on the `FLAGS` entry of the
-`flagship` array in `wrangler.jsonc`.
+`flagship` array in `wrangler.jsonc`:
+
+| environment | Flagship app | `app_id` |
+|---|---|---|
+| Production (`wrangler.jsonc` top-level `flagship`) | `scc` | `60edd5e7-cc0b-4bb1-a9cd-db6decd34208` |
+| Worker Previews (`wrangler.jsonc` `previews.flagship`) | `scc-preview` | `0b0122f0-aa2c-4794-ba3d-f63457b93915` |
+
+Creating and setting a flag on `scc-preview` lets you test dark-launched
+features on a Worker Preview without flipping production (see
+[`worker-previews.md`](./worker-previews.md)).
 
 ## Flip a flag
 

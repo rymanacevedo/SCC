@@ -76,8 +76,9 @@ dollar limit.
    For live local generation, set both in `.dev.vars` using a widget that allows
    localhost. The offline Flow test uses its loopback model stub without Turnstile.
 2. Deploy the Worker with the `REQUEST_BUDGET` binding and SQLite migration in
-   `wrangler.jsonc`. The first migration requires `wrangler deploy`. Preview
-   builds using `wrangler versions upload` cannot apply it.
+   `wrangler.jsonc`. The first production migration requires `wrangler deploy`.
+   Worker Previews ([runbook](docs/runbooks/worker-previews.md)) apply top-level
+   SQLite migrations automatically to each preview's isolated Durable Objects.
 3. Verify Suggestions on two browsers behind one IP and again in a new tab.
    Missing verification keys or unavailable storage block new paid sessions.
    Manual entry remains available.

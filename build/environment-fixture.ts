@@ -19,6 +19,7 @@ export const WRANGLER_VARS = {
 
 interface ProjectFiles {
   vars?: Record<string, unknown>;
+  previewVars?: Record<string, unknown>;
   devVars?: string;
 }
 
@@ -42,7 +43,7 @@ export function useEnvironmentProjects(): (files?: ProjectFiles) => Project {
     }
   });
 
-  return ({ vars = WRANGLER_VARS, devVars } = {}) => {
+  return ({ vars = WRANGLER_VARS, previewVars, devVars } = {}) => {
     const directory = temporaryDirectory();
     cpSync(join(ROOT, '.env.schema'), join(directory, '.env.schema'));
     cpSync(join(ROOT, '.varlock'), join(directory, '.varlock'), {
@@ -50,7 +51,13 @@ export function useEnvironmentProjects(): (files?: ProjectFiles) => Project {
     });
     writeFileSync(
       join(directory, 'wrangler.jsonc'),
-      JSON.stringify({ name: 'scc-environment', vars }),
+      JSON.stringify({
+        name: 'scc-environment',
+        vars,
+        ...(previewVars !== undefined
+          ? { previews: { vars: previewVars } }
+          : {}),
+      }),
     );
     if (devVars !== undefined) {
       writeFileSync(join(directory, '.dev.vars'), devVars);

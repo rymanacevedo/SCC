@@ -4,6 +4,7 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-13",
   "compatibility_flags": ["enable_request_signal"],
+  "preview_urls": true,
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
@@ -37,4 +38,26 @@
   "flagship": [
     { "binding": "FLAGS", "app_id": "60edd5e7-cc0b-4bb1-a9cd-db6decd34208" },
   ],
+  "previews": {
+    "vars": {
+      "OPENAI_MODEL": "gpt-6-luna",
+      "ALLOWED_COUNTRIES": "US",
+      "GITHUB_REPO": "rymanacevedo/SCC",
+    },
+    "durable_objects": {
+      "bindings": [
+        { "name": "ADMIN", "class_name": "AdminDashboard" },
+        { "name": "REQUEST_BUDGET", "class_name": "RequestBudget" },
+        { "name": "ERROR_DEDUP", "class_name": "ErrorDedup" },
+        { "name": "RESUME_TIMELINE", "class_name": "ResumeTimeline" },
+        { "name": "EMAIL_SUPPRESSION", "class_name": "EmailSuppression" },
+      ],
+    },
+    "observability": {
+      "enabled": false,
+    },
+    "flagship": [
+      { "binding": "FLAGS", "app_id": "0b0122f0-aa2c-4794-ba3d-f63457b93915" },
+    ],
+  },
 }
