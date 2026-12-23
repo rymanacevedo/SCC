@@ -30,27 +30,31 @@ export type ProviderUsage = {
   httpStatus?: number;
 };
 
-/** The PII-free facts one search reports, whether it succeeds or fails. */
-export type JobSearchUsage = Pick<JobSearchRequest, 'area' | 'workMode'> & {
+/**
+ * The PII-free facts one search reports, whether it succeeds, fails or is
+ * refused. The preferences are absent until the request body is validated.
+ */
+export type JobSearchUsage = Partial<
+  Pick<JobSearchRequest, 'area' | 'workMode'>
+> & {
   providers: Partial<Record<JobProvider, ProviderUsage>>;
   dedupedCount: number;
   matchCount: number;
   partialSources: boolean;
   droppedCandidateIds: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
   llmLatencyMs: number | null;
 };
 
-export const newJobSearchUsage = ({
-  area,
-  workMode,
-}: JobSearchRequest): JobSearchUsage => ({
-  area,
-  workMode,
+export const newJobSearchUsage = (): JobSearchUsage => ({
   providers: {},
   dedupedCount: 0,
   matchCount: 0,
   partialSources: false,
   droppedCandidateIds: 0,
+  inputTokens: null,
+  outputTokens: null,
   llmLatencyMs: null,
 });
 
@@ -238,7 +242,11 @@ export async function searchJobs(
     { ...request, openings: candidates },
     model,
     signal,
-    observeUsage,
+    (tokens) => {
+      usage.inputTokens = tokens.inputTokens ?? null;
+      usage.outputTokens = tokens.outputTokens ?? null;
+      observeUsage?.(tokens);
+    },
   ).finally(() => {
     usage.llmLatencyMs = Date.now() - started;
   });

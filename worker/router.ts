@@ -1,5 +1,6 @@
 import type { LanguageModel } from 'ai';
 import {
+  createContextKey,
   createRouter,
   type Middleware,
   type RequestContext,
@@ -92,6 +93,7 @@ import {
 import { JOB_MATCH_MAX_RETRIES } from './services/job-match.ts';
 import {
   createJobProviders,
+  type JobSearchUsage,
   newJobSearchUsage,
   searchJobs,
 } from './services/jobs/search.ts';
@@ -135,6 +137,16 @@ const generationTexts = ({ prompt, previous = [] }: SummaryRequest) => [
   prompt,
   ...previous.flatMap(({ title, text }) => [title, text]),
 ];
+
+const failureStatus = (signal: AbortSignal, error: unknown) =>
+  signal.aborted ? 499 : classifyRouteError(error, 500).status;
+
+const jobSearchUsage = createContextKey<JobSearchUsage>();
+function usageOf(context: RequestContext) {
+  const usage = context.get(jobSearchUsage);
+  if (!usage) throw new Error('Missing job search usage');
+  return usage;
+}
 
 export function createApiRouter(
   env: object,
@@ -264,7 +276,6 @@ export function createApiRouter(
     activity: Generation,
     { signal }: Request,
     generate: (observeUsage: ObserveUsage) => Promise<T>,
-    settled?: (event: GenerationEvent) => void,
   ) {
     const event: GenerationEvent = {
       activity,
@@ -278,12 +289,9 @@ export function createApiRouter(
         event.output = usage.outputTokens ?? null;
       });
     } catch (error) {
-      event.status = signal.aborted
-        ? 499
-        : classifyRouteError(error, 500).status;
+      event.status = failureStatus(signal, error);
       throw error;
     } finally {
-      settled?.(event);
       record(event);
     }
   }
@@ -354,50 +362,58 @@ export function createApiRouter(
     };
     waitUntil?.(write());
   }
-  const requireJobSearch: Middleware = async (_, next) =>
-    (await workerFlags(env)).jobSearchDemo
-      ? next()
-      : apiError(404, 'Not found');
+  const admitJobSearch: Middleware = async (context, next) => {
+    const started = Date.now();
+    if (!(await workerFlags(env)).jobSearchDemo)
+      return apiError(404, 'Not found');
+    const usage = newJobSearchUsage();
+    context.set(jobSearchUsage, usage);
+    let status: number | undefined;
+    try {
+      const response = await next();
+      status = response.status;
+      return response;
+    } catch (error) {
+      status = failureStatus(context.request.signal, error);
+      throw error;
+    } finally {
+      // oxlint-disable-next-line no-console
+      console.log({
+        category: 'job_search_usage',
+        status,
+        ...usage,
+        totalLatencyMs: Date.now() - started,
+      });
+    }
+  };
   register(
     JOB_SEARCH_PATH,
     jobSearchRequestSchema,
     jobSearchBodyLimit,
-    async (payload, request, context) => {
-      const started = Date.now();
-      const usage = newJobSearchUsage(payload);
-      return Response.json(
-        await recorded(
-          'JobSearch',
-          request,
-          async (observeUsage) =>
-            searchJobs(payload, {
-              tiers: createJobProviders(jobs()),
-              cooldowns: {
-                active: context.get(providerCooldowns),
-                record: recordCooldown,
-              },
-              model: jobMatchModel(),
-              signal: request.signal,
-              usage,
-              observeUsage,
-            }),
-          ({ status, input, output }) => {
-            // oxlint-disable-next-line no-console
-            console.log({
-              category: 'job_search_usage',
-              status,
-              ...usage,
-              inputTokens: input,
-              outputTokens: output,
-              totalLatencyMs: Date.now() - started,
-            });
-          },
+    async (payload, request, context) =>
+      Response.json(
+        await recorded('JobSearch', request, async (observeUsage) =>
+          searchJobs(payload, {
+            tiers: createJobProviders(jobs()),
+            cooldowns: {
+              active: context.get(providerCooldowns),
+              record: recordCooldown,
+            },
+            model: jobMatchModel(),
+            signal: request.signal,
+            usage: usageOf(context),
+            observeUsage,
+          }),
         ),
-      );
-    },
+      ),
     serverErrors('Failed to search jobs'),
     {
       guards: (key) => [
+        (context, next) => {
+          const { area, workMode } = context.get(key) ?? {};
+          Object.assign(usageOf(context), { area, workMode });
+          return next();
+        },
         createProfanityFilter(key, jobSearchTexts, { code: 'filtered' }),
         createBudgetGuard(env, JOB_SEARCH_PATH, () => ({
           pool: GENERATION_POOL,
@@ -408,7 +424,7 @@ export function createApiRouter(
           visitorRequests: 10,
         })),
       ],
-      guardsBeforeBody: [requireJobSearch],
+      guardsBeforeBody: [admitJobSearch],
     },
   );
   register(

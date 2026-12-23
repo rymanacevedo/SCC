@@ -1,4 +1,4 @@
-import { describe, expect, jest, mock, test } from 'bun:test';
+import { describe, expect, jest, mock, setSystemTime, test } from 'bun:test';
 import { APICallError } from 'ai';
 import { CHALLENGE_HEADER, RESUME_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
@@ -807,7 +807,7 @@ describe('guards', () => {
       expect.objectContaining({ category: 'config' }),
     );
     expect(calls).toHaveLength(0);
-    expect(usageLogs()).toEqual([]);
+    expect(usageLogs().map(({ status }) => status)).toEqual([400, 400, 500]);
   });
 
   test('refuses contact info with issues', async () => {
@@ -1023,6 +1023,101 @@ describe('observability', () => {
       'usajobs-key',
     ])
       expect(output).not.toContain(secret);
+  });
+
+  const slowBudget = (decision: () => object) => ({
+    getByName: () => ({
+      reserve: async () => {
+        setSystemTime(new Date(Date.now() + 250));
+        return decision();
+      },
+    }),
+  });
+
+  test('logs one usage entry for each refused search, with the preferences once they are known', async () => {
+    const tasks: Promise<unknown>[] = [];
+    const record = mock(async (_event: unknown) => {});
+    let decision: object = { allowed: false, scope: 'challenge' };
+    const router = createApiRouter(
+      {
+        ...jobSearchEnv,
+        FLAGS: { getBooleanValue: async () => true },
+        ADMIN: { getByName: () => ({ record }) },
+        TURNSTILE_SITE_KEY: 'public',
+        TURNSTILE_SECRET_KEY: 'private',
+        REQUEST_BUDGET: slowBudget(() => decision),
+      },
+      { waitUntil: (task) => tasks.push(task) },
+    );
+    const refuse = async (body: unknown, init?: RequestInit) => {
+      const before = usageLogs().length;
+      const { status } = await router.fetch(
+        jobSearchRequest(body, {
+          ...init,
+          headers: { 'CF-Connecting-IP': '192.0.2.77' },
+        }),
+      );
+      const entries = usageLogs().slice(before);
+      expect(entries).toHaveLength(1);
+      expect(entries[0].status).toBe(status);
+      return entries[0];
+    };
+    const secret = { ...jobSearchBody, targetRole: 'Secret Role' };
+    const unknown = {
+      category: 'job_search_usage',
+      providers: {},
+      dedupedCount: 0,
+      matchCount: 0,
+      partialSources: false,
+      droppedCandidateIds: 0,
+      inputTokens: null,
+      outputTokens: null,
+      llmLatencyMs: null,
+      totalLatencyMs: 0,
+    };
+    const known = { ...unknown, area: 'denver-metro', workMode: 'any' };
+
+    expect(await refuse({ ...secret, area: 'Secret Area' })).toStrictEqual({
+      ...unknown,
+      status: 400,
+    });
+    expect(await refuse({}, { body: 'Secret text' })).toStrictEqual({
+      ...unknown,
+      status: 400,
+    });
+    expect(await refuse({}, { body: 'x'.repeat(292_310) })).toStrictEqual({
+      ...unknown,
+      status: 413,
+    });
+    expect(
+      await refuse({ ...secret, targetRole: 'Secret Role Stripper' }),
+    ).toStrictEqual({ ...known, status: 400 });
+    expect(await refuse(secret)).toStrictEqual({
+      ...known,
+      status: 401,
+      totalLatencyMs: 250,
+    });
+    decision = { allowed: false, scope: 'visitor', retryAfter: 60 };
+    expect(await refuse(secret)).toStrictEqual({
+      ...known,
+      status: 429,
+      totalLatencyMs: 250,
+    });
+
+    await Promise.all(tasks);
+    expect(record).not.toHaveBeenCalled();
+    expect(logged()).not.toMatch(/Secret|192\.0\.2\.77/);
+  });
+
+  test('counts the time before a search is admitted in its total latency', async () => {
+    await search({
+      env: {
+        REQUEST_BUDGET: slowBudget(() => ({ allowed: true, cooldowns: {} })),
+      },
+    });
+    expect(usageLogs()).toEqual([
+      expect.objectContaining({ status: 200, totalLatencyMs: 250 }),
+    ]);
   });
 
   test.each([

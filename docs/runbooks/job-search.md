@@ -196,8 +196,11 @@ this code.
 
 ## Monitoring
 
-Each search that passes the guards and limits logs one `job_search_usage` entry. It
-holds no Resume text, role focus, IP address or link.
+Each search request logs one `job_search_usage` entry, also when its body, a
+disallowed term, verification or a limit refuses it. It has no `area` or `workMode`
+when the body was not valid. A request logs none when its method, origin, content type
+or region is refused, or while the flag is off. The entry holds no Resume text, role
+focus, IP address or link. AdminDashboard counts only the searches the limits let in.
 
 | Field or category | Meaning |
 |---|---|
@@ -206,7 +209,8 @@ holds no Resume text, role focus, IP address or link.
 | `partialSources: true` | USAJOBS, or all private-sector providers, failed, or no configured private-sector provider supports the work arrangement (Hybrid without Jooble) |
 | JSearch not `ok`, Jooble `ok` | Normal failover; `partialSources` stays `false` |
 | `droppedCandidateIds` | Matches the model returned for Openings it was not given |
-| `llmLatencyMs`, `totalLatencyMs` | Compare with the Eval's latency bar |
+| `status` | The HTTP status; `499` when the visitor left |
+| `llmLatencyMs`, `totalLatencyMs` | Compare with the Eval's latency bar; the total includes verification and the limits |
 | `budget_rejected` with route `/api/jobs/search` | A search limit was reached |
 | `provider_cooldown_unavailable` | A cooldown was not stored; the search still answered |
 
