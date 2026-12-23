@@ -207,3 +207,194 @@ test('the Job search funnel shows totals and breakdowns for the selected UTC day
     view.cleanup();
   }
 });
+
+function monthlyDashboard(): Dashboard {
+  const now = Date.UTC(2026, 0, 14);
+  const months = Array.from({ length: 25 }, (_, i) => {
+    const start = Date.UTC(2024, i, 1);
+    const events = i === 22 ? 0 : i;
+    return {
+      start,
+      end: Date.UTC(2024, i + 1, 1),
+      trackedFrom: i < 2 ? null : i === 2 ? start + 86400000 : start,
+      gap: i === 18,
+      logFrom: i < 23 ? null : i === 23 ? start + 14 * 86400000 : start,
+      totals: events
+        ? [
+            {
+              activity: 'Export' as const,
+              events,
+              visitors: 2,
+              input: 0,
+              output: 0,
+              failures: 0,
+              missing: 0,
+            },
+            {
+              activity: 'Skills' as const,
+              events: i === 3 ? 1 : 7,
+              visitors: 0,
+              input: 1020,
+              output: 980,
+              failures: 3,
+              missing: 1,
+            },
+          ]
+        : [],
+      completion: {
+        medianMinutes: events ? 15.5 : null,
+        count: events ? 2 : 0,
+      },
+    };
+  });
+  return {
+    history: { months, now },
+    totals: months[23].totals,
+    completion: months[23].completion,
+    jobFunnel: emptyFunnel,
+    events: [],
+    expires: Date.now() + 3600000,
+  };
+}
+
+test('Monthly keeps the selected trend and range through detail, filters, bookmarks and popstate', async () => {
+  const original = location.href;
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void };
+  };
+  happyDOM.setURL('https://scc.example/admin');
+  history.replaceState(
+    null,
+    '',
+    '/admin?view=monthly&range=bad&metric=bad&month=2026-99',
+  );
+  const view = await renderAdmin(monthlyDashboard());
+  const bars = () => [...view.$$('button[aria-label]')] as HTMLButtonElement[];
+  const button = (text: string) =>
+    [...view.$$('button')].find((b) => b.textContent === text)!;
+  const act = (action: () => void) =>
+    view.act(async () => {
+      action();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  const click = (text: string) => act(() => button(text).click());
+  try {
+    expect(bars()).toHaveLength(13);
+    expect(bars()[0].getAttribute('aria-label')).toContain('January 2025');
+    expect(bars().at(-1)?.getAttribute('aria-label')).toContain(
+      'Month to date',
+    );
+    expect(view.container.textContent).toContain('↓ Down −100%');
+    expect(view.container.textContent).toContain('No activity');
+    expect(view.container.textContent).toContain('Reporting gap');
+    await click('24 months');
+    expect(bars()).toHaveLength(25);
+    expect(bars()[0].getAttribute('aria-label')).toContain('No coverage');
+    expect(bars()[2].getAttribute('aria-label')).toContain('Partial coverage');
+    expect(bars()[3].getAttribute('aria-label')).toContain('Sparse activity');
+    for (const [metric, value] of Object.entries({
+      submissions: 'Submissions 23',
+      minutes: '15.5 min',
+      requests: 'AI requests 7',
+      failures: 'AI failures 3',
+      tokens: 'Reported tokens 2,000',
+      ratio: 'Tokens per submission 87',
+      users: '≈2',
+    })) {
+      await act(() => {
+        const select = view.container.querySelector('select')!;
+        select.value = metric;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(bars()[23].getAttribute('aria-label')).toContain(value);
+    }
+    const bookmark = location.href;
+    expect(bookmark).toContain('range=24&metric=users');
+    bars()[23].focus();
+    expect(document.activeElement).toBe(bars()[23]);
+    await act(() => bars()[23].click());
+    expect(location.search).toContain('month=2025-12');
+    expect(view.container.textContent).toContain('Partial log');
+    await click('Failures');
+    expect(view.container.textContent).toContain('≈2 distinct users');
+    await click('Previous month');
+    expect(view.container.textContent).toContain('Activity expired');
+    await click('Next month');
+    await click('Next month');
+    expect(button('Next month').hasAttribute('disabled')).toBe(true);
+    expect(view.container.textContent).toContain(
+      'Available activity from 2026-01-01',
+    );
+    await click('All months');
+    expect(location.href).toBe(bookmark);
+    const cards = [...view.$$('section button')].filter(
+      (b) =>
+        b.textContent?.includes('Distinct users') &&
+        !b.getAttribute('aria-label'),
+    );
+    expect(cards[0].textContent).toContain('January 2026');
+    await act(() => cards[0].click());
+    await act(() => {
+      history.replaceState(null, '', bookmark);
+      window.dispatchEvent(new Event('popstate'));
+    });
+    expect(bars()).toHaveLength(25);
+    expect(bars()[23].getAttribute('aria-label')).toContain('≈2');
+  } finally {
+    view.cleanup();
+    happyDOM.setURL(original);
+  }
+});
+
+test('a monthly bookmark loads detail directly and a 401 clears it', async () => {
+  const original = location.href;
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void };
+  };
+  happyDOM.setURL(
+    'https://scc.example/admin?view=monthly&range=24&metric=minutes&month=2025-12',
+  );
+  const view = await renderAdmin(monthlyDashboard());
+  try {
+    expect(view.container.textContent).toContain('December 2025 UTC');
+    globalThis.fetch = (async () =>
+      new Response(null, { status: 401 })) as typeof fetch;
+    await view.act(async () => {
+      [...view.$$('button')].find((b) => b.textContent === 'Refresh')!.click();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(view.container.textContent).toContain('Session expired');
+    expect(view.container.textContent).not.toContain('December 2025 UTC');
+  } finally {
+    view.cleanup();
+    happyDOM.setURL(original);
+  }
+});
+
+test('manual Monthly refresh reflects new committed totals', async () => {
+  const data = monthlyDashboard();
+  const original = location.href;
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void };
+  };
+  happyDOM.setURL('https://scc.example/admin');
+  const view = await renderAdmin({ ...data, history: undefined });
+  try {
+    mockDashboard(data);
+    await view.act(async () => {
+      [...view.$$('button')].find((b) => b.textContent === 'Monthly')!.click();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(view.$$('button[aria-label]')).toHaveLength(13);
+    data.history!.months.at(-1)!.totals[0].events = 42;
+    mockDashboard(data);
+    await view.act(async () => {
+      [...view.$$('button')].find((b) => b.textContent === 'Refresh')!.click();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    expect(view.$('button[aria-label*="Submissions 42"]')).not.toBeNull();
+  } finally {
+    view.cleanup();
+    happyDOM.setURL(original);
+  }
+});

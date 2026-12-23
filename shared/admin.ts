@@ -18,12 +18,14 @@ export type GenerationEvent = {
   output: number | null;
 };
 export type DashboardQuery = {
+  monthly?: { month?: string };
   days: (typeof ADMIN_DAYS)[number];
   filter: ActivityFilter;
   before?: number;
   visitor?: string;
 };
 export type Dashboard = {
+  history?: { months: Month[]; now: number };
   totals: {
     activity: Activity;
     events: number;
@@ -37,7 +39,7 @@ export type Dashboard = {
     medianMinutes: number | null;
     count: number;
   };
-  jobFunnel: JobFunnel;
+  jobFunnel?: JobFunnel;
   events: {
     id: number;
     hour: number;
@@ -53,4 +55,23 @@ export type Dashboard = {
   }[];
   next?: number;
   expires: number;
+};
+
+export const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const HISTORY_MONTHS = 24;
+
+export function monthStart(time: number, offset = 0) {
+  const date = new Date(time);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, 1);
+}
+
+export const monthId = (time: number) =>
+  new Date(time).toISOString().slice(0, 7);
+
+export type Month = Pick<Dashboard, 'totals' | 'completion'> & {
+  start: number;
+  end: number; // Exclusive UTC boundary
+  trackedFrom: number | null;
+  gap: boolean;
+  logFrom: number | null;
 };
