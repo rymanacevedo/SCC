@@ -2,6 +2,7 @@ import type { JobSearchResume } from '../../shared/schemas/jobs.ts';
 import type { MatchInput } from '../../worker/services/job-match.ts';
 import type { CandidateOpening } from '../../worker/services/jobs/opening.ts';
 import { jooble, jsearch, usajobs } from './job-openings.ts';
+import { job } from './resume.ts';
 
 export const FIXTURE_SEARCHED_AT = '2026-12-23T12:00:00.000Z';
 
@@ -22,26 +23,6 @@ export type JobMatchFixture = {
   /** Included in quick `--smoke` runs without a judge. */
   smoke?: boolean;
 };
-
-type Job = NonNullable<JobSearchResume['experience']>[number];
-
-const job = (
-  jobTitle: string,
-  employer: string,
-  city: string,
-  startDate: string,
-  details: string[] = [],
-  endDate?: string,
-): Job => ({
-  jobTitle,
-  employer,
-  city,
-  state: 'CO',
-  startDate,
-  ...(endDate ? { endDate } : {}),
-  currentlyEmployed: !endDate,
-  details,
-});
 
 const telework = { workMode: 'telework' } as const;
 const remote = {
