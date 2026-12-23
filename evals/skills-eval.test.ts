@@ -79,13 +79,21 @@ describe('skillFixtures smoke tags', () => {
 });
 
 describe('assertSkillsJudgePolicy', () => {
-  test('rejects alias self-judging and requires opt-in for non-free-tier judges', () => {
+  test('rejects alias self-judging, non-Gemini judges, and requires opt-in for non-free-tier judges', () => {
     expect(() =>
       assertSkillsJudgePolicy({
         generator: 'gemini-3.5-flash-lite',
         judge: 'gemini-2.5-flash',
       }),
     ).toThrow(/must differ/);
+
+    expect(() =>
+      assertSkillsJudgePolicy({
+        generator: 'gemini-3.5-flash-lite',
+        judge: 'gpt-6-luna',
+        allowPaidJudge: true,
+      }),
+    ).toThrow(/Gemini/i);
 
     expect(() =>
       assertSkillsJudgePolicy({
@@ -359,7 +367,73 @@ describe('baseline cache, grading, and report', () => {
       fixtures: [skillFixtures[0]!],
       samples,
     });
-    const baseline = await loadSkillsBaseline(dir, manifest.key);
+    const baseline = await loadSkillsBaseline(dir, manifest.key, {
+      generator: identity.generator,
+      judge: identity.judge,
+    });
+
+    await expect(
+      loadSkillsBaseline(dir, manifest.key, {
+        generator: 'gemini-2.5-flash-lite',
+        judge: identity.judge,
+      }),
+    ).rejects.toThrow(/generator/);
+    await expect(
+      loadSkillsBaseline(dir, manifest.key, {
+        generator: identity.generator,
+        judge: 'gemini-3.8-flash',
+      }),
+    ).rejects.toThrow(/judge/);
+
+    const smokeManifest = await captureSkillsBaseline({
+      cacheRoot: dir,
+      generator: identity.generator,
+      judge: identity.judge,
+      promptSchemaHash: identity.fingerprint,
+      smoke: true,
+      fixtures: [skillFixtures[0]!],
+      samples: [],
+    });
+    const otherJudgeManifest = await captureSkillsBaseline({
+      cacheRoot: dir,
+      generator: identity.generator,
+      judge: 'gemini-3.8-flash',
+      promptSchemaHash: identity.fingerprint,
+      fixtures: [skillFixtures[0]!],
+      samples: [],
+    });
+    const otherGenManifest = await captureSkillsBaseline({
+      cacheRoot: dir,
+      generator: 'gemini-2.5-flash-lite',
+      judge: identity.judge,
+      promptSchemaHash: identity.fingerprint,
+      fixtures: [skillFixtures[0]!],
+      samples: [],
+    });
+    expect(
+      new Set([
+        manifest.key,
+        smokeManifest.key,
+        otherJudgeManifest.key,
+        otherGenManifest.key,
+      ]).size,
+    ).toBe(4);
+    expect(
+      (
+        await loadSkillsBaseline(dir, manifest.key, {
+          generator: identity.generator,
+          judge: identity.judge,
+        })
+      ).samples,
+    ).toHaveLength(1);
+    expect(
+      (
+        await loadSkillsBaseline(dir, smokeManifest.key, {
+          generator: identity.generator,
+          judge: identity.judge,
+        })
+      ).samples,
+    ).toHaveLength(0);
 
     const graded = gradeSkillsRun({
       samples,
@@ -412,6 +486,105 @@ describe('baseline cache, grading, and report', () => {
     });
     expect(graded.replacements.pass).toBe(false);
     expect(graded.verdict).toBe('fail');
+  });
+
+  test('marks Raw quality mean row FAIL when overall mean >= 90% but a fixture mean < 80%', () => {
+    const dim = (score: number) => ({
+      score,
+      deductions: score === 5 ? [] : ['Minor issue.'],
+    });
+    const makeJudgement = (score: number) => ({
+      softSkillsOnly: dim(score),
+      relevance: dim(score),
+      clarity: dim(score),
+      distinctConcepts: dim(score),
+      grounding: dim(score),
+      unsupportedTechnicalQualifications: [],
+    });
+    const fixtures = skillFixtures.slice(0, 4);
+    const samples: SkillsSample[] = fixtures.map((fixture, index) => ({
+      fixture: fixture.label,
+      repetition: 1,
+      latencyMs: 500,
+      generation: {
+        status: 'completed',
+        raw: cleanSkills,
+        suggestions: cleanSkills,
+        replacements: 0,
+      },
+      // 3 fixtures at 100% + 1 fixture at 60% -> overall mean = 90%, min fixture = 60% < 80%.
+      rawJudgement: {
+        status: 'completed',
+        scores: makeJudgement(index === 3 ? 3 : 5),
+      },
+      displayedJudgement: {
+        status: 'completed',
+        scores: makeJudgement(index === 3 ? 3 : 5),
+      },
+    }));
+
+    const graded = gradeSkillsRun({
+      samples,
+      fixtures,
+      repetitions: 1,
+    });
+    expect(graded.quality.rawMean).toBe(90);
+    expect(graded.quality.rawBarPass).toBe(false);
+    expect(graded.verdict).toBe('fail');
+
+    const report = renderSkillsReport({
+      identity: {
+        generator: 'gpt-6-luna',
+        judge: 'gemini-3.5-flash-lite',
+        fingerprint: 'fp',
+        smoke: false,
+      },
+      samples,
+      fixtures,
+      repetitions: 1,
+    });
+    expect(report).toMatch(/\| Raw quality mean \| 90\.0% \|.*\| FAIL \|/);
+  });
+
+  test('returns undefined generationActualUsd when usage is missing on any sample', () => {
+    const fixtures = skillFixtures.slice(0, 2);
+    const samples: SkillsSample[] = [
+      {
+        fixture: fixtures[0]!.label,
+        repetition: 1,
+        latencyMs: 500,
+        usage: { inputTokens: 1000, outputTokens: 200 },
+        generation: {
+          status: 'completed',
+          raw: cleanSkills,
+          suggestions: cleanSkills,
+          replacements: 0,
+        },
+        rawJudgement: { status: 'completed', scores: topJudgement },
+        displayedJudgement: { status: 'completed', scores: topJudgement },
+      },
+      {
+        fixture: fixtures[1]!.label,
+        repetition: 1,
+        latencyMs: 500,
+        generation: {
+          status: 'completed',
+          raw: cleanSkills,
+          suggestions: cleanSkills,
+          replacements: 0,
+        },
+        rawJudgement: { status: 'completed', scores: topJudgement },
+        displayedJudgement: { status: 'completed', scores: topJudgement },
+      },
+    ];
+    const graded = gradeSkillsRun({
+      samples,
+      fixtures,
+      pricing: { input: 0.1, output: 0.5, cachedInput: 0.01 },
+      repetitions: 1,
+    });
+    expect(graded.costs.generationActualUsd).toBeUndefined();
+    expect(graded.costs.totalActualUsd).toBeUndefined();
   });
 });
 

@@ -12,6 +12,8 @@ import {
 import { generateStructured } from '../worker/services/generation.ts';
 import {
   baselineCacheKey,
+  baselineManifestKey,
+  canonicalJson,
   readBaselineCache,
   writeBaselineCache,
 } from './cache.ts';
@@ -29,6 +31,7 @@ import {
 } from './execution.ts';
 import type { SkillFixture } from './fixtures/skills.ts';
 import {
+  assertGeminiJudgeModel,
   type BakeOffModelId,
   findModelEntry,
   type ModelPricing,
@@ -36,7 +39,6 @@ import {
   resolveModelId,
 } from './roster.ts';
 import {
-  canonicalJson,
   errorLabel,
   errorSchema,
   formatDollars,
@@ -174,6 +176,7 @@ export type SkillsBaselineEntry = {
   generator: string;
   judge: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   samples: SkillsSample[];
 };
 
@@ -182,6 +185,7 @@ export type SkillsBaselineManifest = {
   generator: string;
   judge: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   entries: Record<string, string>;
   createdAt: string;
 };
@@ -252,6 +256,7 @@ export function assertSkillsJudgePolicy({
       `The judge (${judge} -> ${resolvedJudge}) must differ from the generator (${generator} -> ${resolvedGenerator}).`,
     );
   }
+  assertGeminiJudgeModel(resolvedJudge);
   const judgeEntry = findModelEntry(resolvedJudge);
   const freeTier = judgeEntry?.freeTierEligible === true;
   if (!freeTier && !allowPaidJudge) {
@@ -522,7 +527,7 @@ export function gradeSkillsRun({
     genUsages.map((u) => u.cachedInputTokens ?? 0),
   );
   const generationActualUsd =
-    pricing && genUsages.length > 0
+    pricing && genUsages.length === present.length
       ? sum(genUsages.map((u) => actualCostUsd(u, pricing)))
       : undefined;
   const worstCaseCosts =
@@ -601,6 +606,7 @@ export function gradeSkillsRun({
     },
     quality: {
       rawMean,
+      rawBarPass,
       displayedMean,
       baselineRawMean,
       fixtureRawMeans,
@@ -916,6 +922,7 @@ export async function captureSkillsBaseline({
   generator,
   judge,
   promptSchemaHash,
+  smoke = false,
   fixtures,
   samples,
 }: {
@@ -923,40 +930,53 @@ export async function captureSkillsBaseline({
   generator: string;
   judge: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   fixtures: readonly SkillFixture[];
   samples: readonly SkillsSample[];
 }): Promise<SkillsBaselineManifest> {
+  const resolvedJudge = resolveModelId(judge);
   const entries: Record<string, string> = {};
   for (const fixture of fixtures) {
     const fixtureSamples = samples.filter((s) => s.fixture === fixture.label);
     const key = await baselineCacheKey({
       section: SKILLS_SECTION,
       generator,
+      judge: resolvedJudge,
       promptSchemaHash,
+      smoke,
       fixture,
     });
     const entry: SkillsBaselineEntry = {
       fixture: fixture.label,
       generator,
-      judge,
+      judge: resolvedJudge,
       promptSchemaHash,
+      smoke,
       samples: fixtureSamples,
     };
     await writeBaselineCache(cacheRoot, SKILLS_SECTION, key, entry);
     entries[fixture.label] = key;
   }
-  const manifest: SkillsBaselineManifest = {
-    key: promptSchemaHash,
+  const manifestKey = await baselineManifestKey({
+    section: SKILLS_SECTION,
     generator,
-    judge,
+    judge: resolvedJudge,
     promptSchemaHash,
+    smoke,
+  });
+  const manifest: SkillsBaselineManifest = {
+    key: manifestKey,
+    generator,
+    judge: resolvedJudge,
+    promptSchemaHash,
+    smoke,
     entries,
     createdAt: new Date().toISOString(),
   };
   await writeBaselineCache(
     cacheRoot,
     SKILLS_SECTION,
-    `manifest-${promptSchemaHash}`,
+    `manifest-${manifestKey}`,
     manifest,
   );
   return manifest;
@@ -973,6 +993,7 @@ export type LoadedSkillsBaseline = {
 export async function loadSkillsBaseline(
   cacheRoot: string,
   key: string,
+  identity: Pick<SkillsRunIdentity, 'generator' | 'judge'>,
 ): Promise<LoadedSkillsBaseline> {
   const manifest =
     (await readBaselineCache<SkillsBaselineManifest>(
@@ -986,6 +1007,7 @@ export async function loadSkillsBaseline(
       key,
     ));
 
+  let loaded: LoadedSkillsBaseline | undefined;
   if (manifest) {
     const samples: SkillsSample[] = [];
     for (const [fixtureLabel, entryKey] of Object.entries(manifest.entries)) {
@@ -1001,31 +1023,46 @@ export async function loadSkillsBaseline(
       }
       samples.push(...entry.samples);
     }
-    return {
+    loaded = {
       key: manifest.key,
       generator: manifest.generator,
       judge: manifest.judge,
       promptSchemaHash: manifest.promptSchemaHash,
       samples,
     };
+  } else {
+    const runPath = join(cacheRoot, SKILLS_SECTION, key, 'results.json');
+    const file = Bun.file(runPath);
+    if (await file.exists()) {
+      const saved = savedSkillsRunSchema.parse(JSON.parse(await file.text()));
+      loaded = {
+        key,
+        generator: saved.identity.generator,
+        judge: saved.identity.judge,
+        promptSchemaHash: saved.identity.fingerprint,
+        samples: saved.samples,
+      };
+    }
   }
 
-  const runPath = join(cacheRoot, SKILLS_SECTION, key, 'results.json');
-  const file = Bun.file(runPath);
-  if (await file.exists()) {
-    const saved = savedSkillsRunSchema.parse(JSON.parse(await file.text()));
-    return {
-      key,
-      generator: saved.identity.generator,
-      judge: saved.identity.judge,
-      promptSchemaHash: saved.identity.fingerprint,
-      samples: saved.samples,
-    };
+  if (!loaded) {
+    throw new Error(
+      `Skills baseline "${key}" not found in ${join(cacheRoot, SKILLS_SECTION)}. Capture one with --capture-baseline first.`,
+    );
   }
 
-  throw new Error(
-    `Skills baseline "${key}" not found in ${join(cacheRoot, SKILLS_SECTION)}. Capture one with --capture-baseline first.`,
-  );
+  if (loaded.generator !== identity.generator) {
+    throw new Error(
+      `Skills baseline "${key}" was captured with generator "${loaded.generator}", but current run uses "${identity.generator}".`,
+    );
+  }
+  if (loaded.judge !== identity.judge) {
+    throw new Error(
+      `Skills baseline "${key}" was captured with judge "${loaded.judge}", but current run uses "${identity.judge}".`,
+    );
+  }
+
+  return loaded;
 }
 
 const percent = (value: number | undefined) =>
@@ -1137,7 +1174,7 @@ export function renderSkillsReport({
   const summaryTable = [
     '| Metric | Measured | Threshold | Result |',
     '| --- | --- | --- | --- |',
-    `| Raw quality mean | ${percent(graded.quality.rawMean)} | >= 90%${graded.quality.baselineRawMean !== undefined ? ` and >= baseline (${percent(graded.quality.baselineRawMean)})` : ''} | ${skipJudge ? 'SKIPPED' : graded.quality.rawMean !== undefined && graded.quality.rawMean >= 90 && (graded.quality.baselineRawMean === undefined || graded.quality.rawMean >= graded.quality.baselineRawMean) ? 'PASS' : 'FAIL'} |`,
+    `| Raw quality mean | ${percent(graded.quality.rawMean)} | >= 90%, >= 80% per fixture${graded.quality.baselineRawMean !== undefined ? ` and >= baseline (${percent(graded.quality.baselineRawMean)})` : ''} | ${skipJudge ? 'SKIPPED' : graded.quality.rawBarPass ? 'PASS' : 'FAIL'} |`,
     `| Displayed quality mean | ${percent(graded.quality.displayedMean)} | Informational | - |`,
     `| Displayed deterministic checks | ${graded.displayedFailures.length} failure(s) | 0 failures | ${graded.displayedFailures.length === 0 ? 'PASS' : 'FAIL'} |`,
     `| Curated replacements | ${graded.replacements.total}/${graded.replacements.totalDisplayedChoices} (${replacementRateText}) | <= ${SKILLS_MAX_REPLACEMENTS_THRESHOLD}/${SKILLS_FULL_DISPLAYED_CHOICES} (5.00%) | ${graded.replacements.pass ? 'PASS' : 'FAIL'} |`,

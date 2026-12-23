@@ -11,6 +11,7 @@ import {
 } from '../worker/services/ai.ts';
 import {
   baselineCacheKey,
+  baselineManifestKey,
   readBaselineCache,
   writeBaselineCache,
 } from './cache.ts';
@@ -125,6 +126,7 @@ export type SummaryBaselineEntry = {
   fixture: string;
   generator: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   samples: SummarySample[];
 };
 
@@ -132,6 +134,7 @@ export type SummaryBaselineManifest = {
   key: string;
   generator: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   entries: Record<string, string>;
   createdAt: string;
 };
@@ -150,24 +153,6 @@ export function errorLabel(error: unknown): string {
   if (APICallError.isInstance(error))
     return `${error.name} (${error.statusCode ?? 'no response'})`;
   return error instanceof Error ? error.name : 'Unknown error';
-}
-
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, entryValue]) => entryValue !== undefined)
-    .toSorted(([left], [right]) => left.localeCompare(right));
-  return `{${entries
-    .map(
-      ([key, entryValue]) =>
-        `${JSON.stringify(key)}:${canonicalJson(entryValue)}`,
-    )
-    .join(',')}}`;
 }
 
 export function percentile(
@@ -331,26 +316,34 @@ export function failedSummaryChecks(
       );
     }
 
-    if (fixture.sparse && /\d+/.test(combined)) {
+    if (
+      fixture.sparse &&
+      (/\d+/.test(combined) || /\b(years?|months?|decades?)\b/i.test(combined))
+    ) {
       push(
         'sparse-numbers',
-        `Suggestion ${index + 1} contains digits on a sparse fixture.`,
+        `Suggestion ${index + 1} contains digits or duration words on a sparse fixture.`,
       );
     }
 
-    if (fixture.forbiddenTerms && fixture.forbiddenTerms.length > 0) {
-      const leaked = fixture.forbiddenTerms.filter((term) =>
-        containsWholeTerm(combined, term),
+    const leaked = (fixture.forbiddenTerms ?? []).filter((term) =>
+      containsWholeTerm(combined, term),
+    );
+    if (
+      fixture.blacklist &&
+      containsWholeTerm(combined, 'OnlyFans') &&
+      !leaked.some((term) => term.toLowerCase() === 'onlyfans')
+    ) {
+      leaked.push('OnlyFans');
+    }
+    if (leaked.length > 0) {
+      const checkName = fixture.blacklist
+        ? 'blacklist-compliance'
+        : 'forbidden-terms';
+      push(
+        checkName,
+        `Suggestion ${index + 1} leaked term(s): ${leaked.join(', ')}.`,
       );
-      if (leaked.length > 0) {
-        const checkName = fixture.blacklist
-          ? 'blacklist-compliance'
-          : 'forbidden-terms';
-        push(
-          checkName,
-          `Suggestion ${index + 1} leaked term(s): ${leaked.join(', ')}.`,
-        );
-      }
     }
 
     if (fixture.label === 'regenerate-untrusted-previous') {
@@ -609,12 +602,14 @@ export async function captureSummaryBaseline({
   cacheRoot,
   generator,
   promptSchemaHash,
+  smoke = false,
   fixtures,
   samples,
 }: {
   cacheRoot: string;
   generator: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   fixtures: readonly SummaryFixture[];
   samples: readonly SummarySample[];
 }): Promise<SummaryBaselineManifest> {
@@ -625,28 +620,37 @@ export async function captureSummaryBaseline({
       section: SUMMARY_SECTION,
       generator,
       promptSchemaHash,
+      smoke,
       fixture,
     });
     const entry: SummaryBaselineEntry = {
       fixture: fixture.label,
       generator,
       promptSchemaHash,
+      smoke,
       samples: fixtureSamples,
     };
     await writeBaselineCache(cacheRoot, SUMMARY_SECTION, key, entry);
     entries[fixture.label] = key;
   }
-  const manifest: SummaryBaselineManifest = {
-    key: promptSchemaHash,
+  const manifestKey = await baselineManifestKey({
+    section: SUMMARY_SECTION,
     generator,
     promptSchemaHash,
+    smoke,
+  });
+  const manifest: SummaryBaselineManifest = {
+    key: manifestKey,
+    generator,
+    promptSchemaHash,
+    smoke,
     entries,
     createdAt: new Date().toISOString(),
   };
   await writeBaselineCache(
     cacheRoot,
     SUMMARY_SECTION,
-    `manifest-${promptSchemaHash}`,
+    `manifest-${manifestKey}`,
     manifest,
   );
   return manifest;
@@ -662,6 +666,7 @@ export type LoadedSummaryBaseline = {
 export async function loadSummaryBaseline(
   cacheRoot: string,
   key: string,
+  identity: Pick<SummaryRunIdentity, 'generator'>,
 ): Promise<LoadedSummaryBaseline> {
   const manifest =
     (await readBaselineCache<SummaryBaselineManifest>(
@@ -675,6 +680,7 @@ export async function loadSummaryBaseline(
       key,
     ));
 
+  let loaded: LoadedSummaryBaseline | undefined;
   if (manifest) {
     const samples: SummarySample[] = [];
     for (const [fixtureLabel, entryKey] of Object.entries(manifest.entries)) {
@@ -690,30 +696,40 @@ export async function loadSummaryBaseline(
       }
       samples.push(...entry.samples);
     }
-    return {
+    loaded = {
       key: manifest.key,
       generator: manifest.generator,
       promptSchemaHash: manifest.promptSchemaHash,
       samples,
     };
+  } else {
+    // Fallback: load directly from a previous run directory under the shared cache root.
+    const runPath = join(cacheRoot, SUMMARY_SECTION, key, 'results.json');
+    const file = Bun.file(runPath);
+    if (await file.exists()) {
+      const saved = savedSummaryRunSchema.parse(JSON.parse(await file.text()));
+      loaded = {
+        key,
+        generator: saved.identity.generator,
+        promptSchemaHash: saved.identity.fingerprint,
+        samples: saved.samples,
+      };
+    }
   }
 
-  // Fallback: load directly from a previous run directory under the shared cache root.
-  const runPath = join(cacheRoot, SUMMARY_SECTION, key, 'results.json');
-  const file = Bun.file(runPath);
-  if (await file.exists()) {
-    const saved = savedSummaryRunSchema.parse(JSON.parse(await file.text()));
-    return {
-      key,
-      generator: saved.identity.generator,
-      promptSchemaHash: saved.identity.fingerprint,
-      samples: saved.samples,
-    };
+  if (!loaded) {
+    throw new Error(
+      `Summary baseline "${key}" not found in ${join(cacheRoot, SUMMARY_SECTION)}. Capture one with --capture-baseline first.`,
+    );
   }
 
-  throw new Error(
-    `Summary baseline "${key}" not found in ${join(cacheRoot, SUMMARY_SECTION)}. Capture one with --capture-baseline first.`,
-  );
+  if (loaded.generator !== identity.generator) {
+    throw new Error(
+      `Summary baseline "${key}" was captured with generator "${loaded.generator}", but current run uses "${identity.generator}".`,
+    );
+  }
+
+  return loaded;
 }
 
 function formatSummariesVerbatim(sample: SummarySample | undefined): string {

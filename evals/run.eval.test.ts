@@ -114,6 +114,42 @@ describe('runCli', () => {
     }
   });
 
+  test('rejects non-Gemini --judge even with --allow-paid-judge before loading credentials', async () => {
+    for (const args of [
+      [
+        'job-match',
+        '--model',
+        'gemini-3.5-flash-lite',
+        '--judge',
+        'gpt-6-luna',
+        '--allow-paid-judge',
+        '--max-cost',
+        '5',
+      ],
+      [
+        'skills',
+        '--model',
+        'gemini-3.5-flash-lite',
+        '--judge',
+        'gpt-6-luna',
+        '--allow-paid-judge',
+        '--max-cost',
+        '5',
+      ],
+    ]) {
+      const io = captureIo();
+      const creds = spyCredentials();
+      const code = await runCli(args, {
+        ...io,
+        loadCredentials: creds.loadCredentials,
+        now: () => new Date('2026-12-23T00:00:00Z'),
+      });
+      expect(code).toBe(2);
+      expect(io.err).toContain('Gemini');
+      expect(creds.calls).toHaveLength(0);
+    }
+  });
+
   test('requests only required credentials per suite and smoke mode', async () => {
     const cases: { args: string[]; expected: EvalCredentialNeed }[] = [
       {

@@ -520,6 +520,15 @@ describe('parseRunOptions', () => {
       [
         'job-match',
         '--model=gemini-3.5-flash-lite',
+        '--judge=gpt-6-luna',
+        '--allow-paid-judge',
+      ],
+      'Gemini',
+    ],
+    [
+      [
+        'job-match',
+        '--model=gemini-3.5-flash-lite',
         '--judge=gemini-2.5-flash',
       ],
       'differ',

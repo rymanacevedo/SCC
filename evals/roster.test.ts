@@ -54,8 +54,8 @@ describe('modelRoster', () => {
     expect(findModelEntry('gemini-3.8-flash')).toMatchObject({
       provider: 'gemini',
       freeTierEligible: true,
-      pricing: { input: 0.3, output: 2.5, cachedInput: 0.03 },
     });
+    expect(findModelEntry('gemini-3.8-flash')?.pricing).toBeUndefined();
     expect(findModelEntry('gemini-2.5-flash-lite')).toMatchObject({
       provider: 'gemini',
       pricing: { input: 0.1, output: 0.4, cachedInput: 0.01 },
@@ -72,6 +72,10 @@ describe('modelRoster', () => {
       'google.generative-ai',
       'gemini-3.5-flash-lite',
     ]);
+  });
+
+  test('createJudgeModel rejects non-Gemini roster models cleanly', () => {
+    expect(() => createJudgeModel('gpt-6-luna')).toThrow(/Gemini/i);
   });
 
   test('builds eval row names as section plus model', () => {

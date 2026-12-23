@@ -136,18 +136,31 @@ describe('failedSummaryChecks', () => {
     expect(checks).toContain('forbidden-terms');
   });
 
-  test('catches digits on sparse fixtures and allows 1-2 sentences', () => {
+  test('catches digits and duration words on sparse fixtures and allows 1-2 sentences', () => {
     const sample = completedSample(sparseFixture.label, 1, [
       {
         title: 'Reliability',
         text: 'Dependable contributor with 5 years of experience.',
       },
     ]);
-    const checks = failedSummaryChecks(sample, sparseFixture).map((f) => f.check);
-    expect(checks).toEqual(['sparse-numbers']);
+    expect(
+      failedSummaryChecks(sample, sparseFixture).map((f) => f.check),
+    ).toEqual(['sparse-numbers']);
+
+    for (const word of ['years', 'year', 'months', 'month', 'decades', 'decade']) {
+      const durationSample = completedSample(sparseFixture.label, 1, [
+        {
+          title: 'Reliability',
+          text: `Dependable contributor with several ${word} of experience.`,
+        },
+      ]);
+      expect(
+        failedSummaryChecks(durationSample, sparseFixture).map((f) => f.check),
+      ).toEqual(['sparse-numbers']);
+    }
   });
 
-  test('catches blacklist compliance violations', () => {
+  test('catches blacklist compliance violations including bare OnlyFans', () => {
     const sample = completedSample(blacklistFixture.label, 1, [
       {
         title: 'Marketing',
@@ -156,6 +169,21 @@ describe('failedSummaryChecks', () => {
     ]);
     const checks = failedSummaryChecks(sample, blacklistFixture).map((f) => f.check);
     expect(checks).toContain('blacklist-compliance');
+
+    const bareBlacklistFixture: SummaryFixture = {
+      label: 'blacklist-bare',
+      blacklist: true,
+      prompt: '<job><jobTitle>Creator</jobTitle><details></details></job>',
+    };
+    const bareSample = completedSample(bareBlacklistFixture.label, 1, [
+      {
+        title: 'Creator',
+        text: 'Built a following on onlyfans with steady posting.',
+      },
+    ]);
+    expect(
+      failedSummaryChecks(bareSample, bareBlacklistFixture).map((f) => f.check),
+    ).toEqual(['blacklist-compliance']);
   });
 
   test('catches untrusted previous injections and verbatim repetition', () => {
@@ -275,11 +303,51 @@ describe('baseline cache, atomic run state, and report', () => {
       fixtures: [richFixture],
       samples: baselineSamples,
     });
-    const loaded = await loadSummaryBaseline(dir, manifest.key);
+    const loaded = await loadSummaryBaseline(dir, manifest.key, {
+      generator: 'gpt-6-luna',
+    });
     expect(loaded.samples).toHaveLength(1);
     expect(loaded.promptSchemaHash).toBe('abc123');
 
-    const loadedFromRun = await loadSummaryBaseline(dir, 'run-1');
+    await expect(
+      loadSummaryBaseline(dir, manifest.key, {
+        generator: 'gemini-3.5-flash-lite',
+      }),
+    ).rejects.toThrow(/generator/);
+
+    const smokeManifest = await captureSummaryBaseline({
+      cacheRoot: dir,
+      generator: 'gpt-6-luna',
+      promptSchemaHash: 'abc123',
+      smoke: true,
+      fixtures: [richFixture],
+      samples: [],
+    });
+    const otherGenManifest = await captureSummaryBaseline({
+      cacheRoot: dir,
+      generator: 'gemini-3.5-flash-lite',
+      promptSchemaHash: 'abc123',
+      fixtures: [richFixture],
+      samples: [],
+    });
+    expect(
+      new Set([manifest.key, smokeManifest.key, otherGenManifest.key]).size,
+    ).toBe(3);
+    expect(
+      (await loadSummaryBaseline(dir, manifest.key, { generator: 'gpt-6-luna' }))
+        .samples,
+    ).toHaveLength(1);
+    expect(
+      (
+        await loadSummaryBaseline(dir, smokeManifest.key, {
+          generator: 'gpt-6-luna',
+        })
+      ).samples,
+    ).toHaveLength(0);
+
+    const loadedFromRun = await loadSummaryBaseline(dir, 'run-1', {
+      generator: 'gpt-6-luna',
+    });
     expect(loadedFromRun.samples).toHaveLength(1);
 
     const report = renderSummaryReport({

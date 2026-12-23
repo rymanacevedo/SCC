@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   baselineCacheKey,
+  baselineManifestKey,
   readBaselineCache,
   resolveEvalCacheRoot,
   writeBaselineCache,
@@ -83,6 +84,60 @@ describe('baseline cache', () => {
     expect(first).toBe(second);
     expect(first).not.toBe(different);
     expect(first).toMatch(/^[0-9a-f]{64}$/);
+
+    const withJudgeA = await baselineCacheKey({
+      section: 'skills',
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.5-flash-lite',
+      promptSchemaHash: 'abc123',
+      fixture: { a: { x: 2, y: 1 }, b: 2 },
+    });
+    const withJudgeB = await baselineCacheKey({
+      section: 'skills',
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.8-flash',
+      promptSchemaHash: 'abc123',
+      fixture: { a: { x: 2, y: 1 }, b: 2 },
+    });
+    expect(withJudgeA).not.toBe(first);
+    expect(withJudgeA).not.toBe(withJudgeB);
+
+    const manifestFull = await baselineManifestKey({
+      section: 'skills',
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.5-flash-lite',
+      promptSchemaHash: 'abc123',
+      smoke: false,
+    });
+    const manifestSmoke = await baselineManifestKey({
+      section: 'skills',
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.5-flash-lite',
+      promptSchemaHash: 'abc123',
+      smoke: true,
+    });
+    const manifestOtherJudge = await baselineManifestKey({
+      section: 'skills',
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.8-flash',
+      promptSchemaHash: 'abc123',
+      smoke: false,
+    });
+    const manifestOtherGen = await baselineManifestKey({
+      section: 'skills',
+      generator: 'gemini-2.5-flash-lite',
+      judge: 'gemini-3.5-flash-lite',
+      promptSchemaHash: 'abc123',
+      smoke: false,
+    });
+    expect(
+      new Set([
+        manifestFull,
+        manifestSmoke,
+        manifestOtherJudge,
+        manifestOtherGen,
+      ]).size,
+    ).toBe(4);
   });
 
   test('returns undefined on cache miss and round-trips written values atomically', async () => {

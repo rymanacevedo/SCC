@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { sha256Hex } from '../shared/hash.ts';
 
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
   }
@@ -45,17 +45,47 @@ export async function resolveEvalCacheRoot(repoDir: string): Promise<string> {
 export async function baselineCacheKey({
   section,
   generator,
+  judge,
   promptSchemaHash,
+  smoke,
   fixture,
 }: {
   section: string;
   generator: string;
+  judge?: string;
   promptSchemaHash: string;
+  smoke?: boolean;
   fixture: unknown;
 }): Promise<string> {
   return sha256Hex(
-    canonicalJson({ section, generator, promptSchemaHash, fixture }),
+    canonicalJson({
+      section,
+      generator,
+      judge,
+      promptSchemaHash,
+      smoke,
+      fixture,
+    }),
   );
+}
+
+export async function baselineManifestKey({
+  section,
+  generator,
+  judge,
+  promptSchemaHash,
+  smoke,
+}: {
+  section: string;
+  generator: string;
+  judge?: string;
+  promptSchemaHash: string;
+  smoke: boolean;
+}): Promise<string> {
+  const hash = await sha256Hex(
+    canonicalJson({ section, generator, judge, promptSchemaHash, smoke }),
+  );
+  return hash.slice(0, 16);
 }
 
 function baselineCachePath(root: string, section: string, key: string): string {

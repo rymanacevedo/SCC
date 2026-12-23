@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { JOB_MATCH_MAX_OUTPUT_TOKENS } from '../worker/services/job-match.ts';
 import { resolveEvalCacheRoot } from './cache.ts';
 import { assertCostGuardrails, estimateMaxRunCost } from './cost.ts';
 import {
@@ -57,7 +58,6 @@ import {
 const EXIT_CODES = { pass: 0, fail: 1, inconclusive: 2 } as const;
 const REPOSITORY = join(import.meta.dir, '..');
 const JOB_MATCH_GEN_MAX_INPUT_TOKENS = 4_000;
-const JOB_MATCH_GEN_MAX_OUTPUT_TOKENS = 6_000;
 const JOB_MATCH_JUDGE_MAX_INPUT_TOKENS = 4_500;
 
 export type RunCliDependencies = {
@@ -164,7 +164,7 @@ export async function runCli(
       const estimate = estimateMaxRunCost({
         generationCalls,
         maxInputTokensPerGen: JOB_MATCH_GEN_MAX_INPUT_TOKENS,
-        maxOutputTokensPerGen: JOB_MATCH_GEN_MAX_OUTPUT_TOKENS,
+        maxOutputTokensPerGen: JOB_MATCH_MAX_OUTPUT_TOKENS,
         generatorPricing: generatorEntry.pricing,
         judgeCalls,
         maxInputTokensPerJudge: JOB_MATCH_JUDGE_MAX_INPUT_TOKENS,
@@ -287,7 +287,9 @@ export async function runCli(
 
       const cacheRoot = await resolveCache(repository);
       const baseline = options.baselineKey
-        ? await loadSummaryBaseline(cacheRoot, options.baselineKey)
+        ? await loadSummaryBaseline(cacheRoot, options.baselineKey, {
+            generator: options.generator,
+          })
         : undefined;
 
       const environment = (await loadCredentials(
@@ -323,6 +325,7 @@ export async function runCli(
           cacheRoot,
           generator: options.generator,
           promptSchemaHash: fingerprint,
+          smoke: options.smoke,
           fixtures,
           samples,
         });
@@ -417,7 +420,10 @@ export async function runCli(
 
       const cacheRoot = await resolveCache(repository);
       const baseline = options.baselineKey
-        ? await loadSkillsBaseline(cacheRoot, options.baselineKey)
+        ? await loadSkillsBaseline(cacheRoot, options.baselineKey, {
+            generator: options.generator,
+            judge: judgePolicy.resolvedJudge,
+          })
         : undefined;
 
       const environment = (await loadCredentials(
@@ -463,6 +469,7 @@ export async function runCli(
           generator: options.generator,
           judge: judgePolicy.resolvedJudge,
           promptSchemaHash: fingerprint,
+          smoke: options.smoke,
           fixtures,
           samples,
         });

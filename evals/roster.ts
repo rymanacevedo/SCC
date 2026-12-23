@@ -58,8 +58,19 @@ export const createGeminiModel = (modelId: string): ModelFactory => {
     })(modelId);
 };
 
+export function assertGeminiJudgeModel(id: string): string {
+  const canonicalId = resolveModelId(id);
+  const entry = findModelEntry(canonicalId);
+  if (entry && entry.provider !== 'gemini') {
+    throw new Error(
+      `Unsupported judge model "${canonicalId}" (provider "${entry.provider}"). Only Gemini models are supported as judges.`,
+    );
+  }
+  return canonicalId;
+}
+
 export const createJudgeModel = (modelId: string): ModelFactory =>
-  createGeminiModel(resolveModelId(modelId));
+  createGeminiModel(assertGeminiJudgeModel(modelId));
 
 export const modelRoster: ModelRosterEntry[] = [
   {
@@ -79,8 +90,7 @@ export const modelRoster: ModelRosterEntry[] = [
     modelId: 'gemini-3.8-flash',
     provider: 'gemini',
     freeTierEligible: true,
-    // Placeholder rate matching gemini-3.5-flash-lite; verify published paid rates before opting into paid usage.
-    pricing: { input: 0.3, output: 2.5, cachedInput: 0.03 },
+    // Pricing absent until published paid rates are verified.
     createModel: createGeminiModel('gemini-3.8-flash'),
   },
   {

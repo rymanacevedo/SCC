@@ -26,6 +26,7 @@ import {
   sampleSchema,
 } from './job-match.ts';
 import {
+  assertGeminiJudgeModel,
   type BakeOffModelId,
   findModelEntry,
   modelRoster,
@@ -341,6 +342,7 @@ export function parseRunOptions(args: string[], now: Date) {
   const resolvedJudge = judge ? resolveModelId(judge) : 'skipped';
   if (judge && resolvedJudge === entry.modelId)
     throw new Error('The judge must differ from the generator.');
+  if (judge) assertGeminiJudgeModel(resolvedJudge);
   if (!/^[\w-]+$/.test(run))
     throw new Error('--run may hold only letters, digits, "-" and "_".');
   const maxCostUsd = Number(maxCostRaw);
