@@ -13,7 +13,7 @@ The page where the user answers the questions for one Section. The builder pages
 _Avoid_: form page, wizard step
 
 **User**:
-The per-session record of everything the user has answered so far, written by the builder pages and read by the Outline.
+The per-session record of everything the user has answered so far, written by the builder pages and read by the Outline. Clearing it, as signing out does, also drops the tab's Suggestion verification, so the next person is asked to verify again before getting Suggestions, job searches or Role ideas.
 _Avoid_: profile, session data, resume data
 
 **Draft**:
