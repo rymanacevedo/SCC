@@ -240,6 +240,50 @@ test('one matching signature among several is enough', async () => {
   expect(suppressions.names()).toHaveLength(1);
 });
 
+test('a valid signature among 8 entries or at length 1024 is accepted', async () => {
+  const body = JSON.stringify(complained([EMAIL]));
+  const valid = sign(body, {});
+  const eightEntries = [...Array.from({ length: 7 }, () => `v1,${'A'.repeat(43)}=`), valid].join(' ');
+  expect(eightEntries.split(' ')).toHaveLength(8);
+  expect((await deliver(body, { signature: eightEntries })).status).toBe(200);
+  expect(suppressions.names()).toHaveLength(1);
+
+  suppressions = createMemoryEmailSuppression(() => now);
+  const padded1024 = `v2,${'x'.repeat(1024 - valid.length - ' v2,'.length)} ${valid}`;
+  expect(padded1024.length).toBe(1024);
+  expect((await deliver(body, { signature: padded1024 })).status).toBe(200);
+  expect(suppressions.names()).toHaveLength(1);
+});
+
+test.each([
+  [
+    'a signature header longer than 1024 characters',
+    (valid: string) =>
+      `${valid} v2,${'x'.repeat(1025 - valid.length - ' v2,'.length)}`,
+  ],
+  [
+    '9 space-separated signature entries with valid first',
+    (valid: string) =>
+      [valid, ...Array.from({ length: 8 }, () => `v1,${'A'.repeat(43)}=`)].join(
+        ' ',
+      ),
+  ],
+  [
+    '9 space-separated signature entries with valid last',
+    (valid: string) =>
+      [...Array.from({ length: 8 }, () => `v1,${'A'.repeat(43)}=`), valid].join(
+        ' ',
+      ),
+  ],
+])('%s is rejected with 401 without suppressing anyone', async (_case, build) => {
+  const body = JSON.stringify(complained([EMAIL]));
+  const response = await deliver(body, { signature: build(sign(body, {})) });
+
+  expect(response.status).toBe(401);
+  expect(suppressions.names()).toEqual([]);
+  expect(everythingKept()).not.toContain('example.com');
+});
+
 test.each([
   [
     'a signature made with another secret',
