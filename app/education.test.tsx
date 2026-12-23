@@ -296,7 +296,7 @@ test('stored User with three schools parses, reloads and renders, while Hub clea
       .querySelector('article input[name="educationId"]')
       ?.getAttribute('value'),
   ).toBe('school-2');
-  expect(html).toContain('+ Add another education entry');
+  expect(html).toContain('Add another education entry');
   expect(
     hub.querySelector('nav button[type="submit"]')?.textContent?.trim(),
   ).toBe('Continue to Skills');

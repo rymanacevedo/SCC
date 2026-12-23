@@ -1,7 +1,12 @@
 import type { Handle, Props } from 'remix/component';
 import { classes } from './classes.ts';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'dark';
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'dark'
+  | 'add';
 export type ButtonSize = 'md' | 'lg';
 
 const shared =
@@ -14,6 +19,7 @@ const variants: Record<ButtonVariant, string> = {
     'bg-white text-gray-700 hover:bg-gray-200 active:bg-gray-300 disabled:bg-gray-300 disabled:opacity-50 disabled:hover:bg-gray-300',
   outline:
     'border border-slate-300 text-slate-700 hover:border-slate-400 hover:text-slate-950 disabled:opacity-60 disabled:hover:border-slate-300',
+  add: 'border-2 border-blue-600 bg-blue-50 text-blue-800 hover:bg-blue-100 active:bg-blue-200 disabled:opacity-50 disabled:hover:bg-blue-50',
   dark: 'bg-slate-900 text-white hover:bg-slate-700 disabled:opacity-60 disabled:hover:bg-slate-900',
 };
 
@@ -21,6 +27,7 @@ const mediumSizes: Record<ButtonVariant, string> = {
   primary: 'rounded-md px-4 py-2 text-base font-medium shadow-md',
   secondary: 'rounded-md px-4 py-2 text-base font-medium shadow-md',
   outline: 'rounded-md px-4 py-2 text-sm font-medium',
+  add: 'min-h-14 gap-3 rounded-lg px-4 py-2 text-base font-semibold',
   dark: 'rounded-md px-4 py-2 text-sm font-medium',
 };
 const large =
