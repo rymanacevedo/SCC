@@ -150,6 +150,7 @@ export const createJSearchProvider = ({
   baseUrl?: string;
 }): JobProviderAdapter => ({
   provider: 'jsearch',
+  unsupportedWorkModes: ['hybrid'],
   cooldownUntil,
   search: (query, signal) =>
     requestOpenings(

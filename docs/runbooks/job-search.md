@@ -61,8 +61,8 @@ The pass bars have not been measured. See gate 3.
   `https://www.connectingcolorado.gov` from `/jobs`. The addresses have not been
   checked.
 - **Hybrid and telework behavior.** Decide whether these are acceptable:
-  - JSearch reports remote work only, so a **Hybrid** search never shows a JSearch
-    Opening but still spends one of its monthly requests.
+  - JSearch reports remote work only, so a **Hybrid** search skips it and calls
+    Jooble directly. Without a Jooble key, it shows USAJOBS Openings only.
   - A telework-eligible USAJOBS Opening counts as hybrid, so an **On-site** search
     leaves it out.
   - An Opening with no stated work arrangement appears under **Any** and **On-site**.

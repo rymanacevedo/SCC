@@ -275,6 +275,31 @@ describe('failover from JSearch to Jooble', () => {
     expect(callsTo(JOOBLE_HOST)).toBe(0);
   });
 
+  test('a hybrid search goes straight to Jooble, since JSearch cannot tell hybrid work', async () => {
+    const { send, callsTo } = searcher({
+      respond: {
+        jooble: () =>
+          Response.json(joobleBody([joobleJob({ title: 'Hybrid Clerk' })])),
+      },
+    });
+    const { body } = await send({ workMode: 'hybrid' });
+    expect(providersOf(body.results)).toContain('jooble');
+    expect(body.partialSources).toBe(false);
+    expect(callsTo(JSEARCH_HOST)).toBe(0);
+    expect(callsTo(JOOBLE_HOST)).toBe(1);
+    expect(usage()).not.toHaveProperty('providers.jsearch');
+  });
+
+  test('a hybrid search with only JSearch configured is empty, not a failure', async () => {
+    const { send, calls } = searcher({
+      env: { ...joobleOnly, JSEARCH_API_KEY: 'key', JOOBLE_API_KEY: undefined },
+    });
+    const { response, body } = await send({ workMode: 'hybrid' });
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ results: [], partialSources: false });
+    expect(calls).toHaveLength(0);
+  });
+
   test.each([429, 402, 403])(
     'a %p falls back within the request and cools JSearch down for a day',
     async (code) => {

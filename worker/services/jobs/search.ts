@@ -93,6 +93,15 @@ function failureUsage(
     : { status: 'error' };
 }
 
+const tiersFor = (tiers: JobProviderTier[], { workMode }: JobQuery) =>
+  tiers
+    .map((tier) =>
+      tier.filter(
+        ({ unsupportedWorkModes }) => !unsupportedWorkModes?.includes(workMode),
+      ),
+    )
+    .filter((tier) => tier.length > 0);
+
 const isTimeout = (error: unknown) => error instanceof UpstreamTimeoutError;
 
 async function observedSearch(
@@ -158,13 +167,13 @@ async function retrieveOpenings(
   retrieval: Retrieval,
 ) {
   const outcomes = await Promise.all(
-    tiers.map((tier) => searchTier(tier, query, retrieval)),
+    tiersFor(tiers, query).map((tier) => searchTier(tier, query, retrieval)),
   );
   retrieval.signal.throwIfAborted();
   const failed = outcomes.flatMap((outcome) =>
     'failures' in outcome ? [outcome.failures] : [],
   );
-  if (failed.length === outcomes.length) {
+  if (outcomes.length > 0 && failed.length === outcomes.length) {
     const failures = failed.flat();
     throw failures.length > 0 && failures.every(isTimeout)
       ? failures[0]

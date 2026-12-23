@@ -3,6 +3,7 @@ import type {
   Attribution,
   JobProvider,
   JobSearchRequest,
+  WorkMode,
 } from '../../../shared/schemas/jobs.ts';
 import { withDeadline } from '../../lib/deadline.ts';
 import type { CandidateOpening } from './opening.ts';
@@ -28,6 +29,8 @@ export type JobProviderAdapter = {
   provider: JobProvider;
   attribution?: Attribution;
   search(query: JobQuery, signal?: AbortSignal): Promise<ProviderResult>;
+  /** Work modes the source cannot identify, so a search for one never calls it. */
+  unsupportedWorkModes?: readonly WorkMode[];
   /** When a failure means the quota ran out, the epoch ms to skip the provider until. */
   cooldownUntil?(failure: JobProviderError, now: number): number | undefined;
 };
