@@ -328,8 +328,21 @@ describe('JSearch normalization', () => {
       'remote',
     ],
     [{ job_is_remote: true }, 'onsite', undefined],
-    [{ job_state: 'Wyoming', job_city: 'Cheyenne' }, 'any', undefined],
-    [{ job_is_remote: true, job_state: 'Texas' }, 'any', undefined],
+    [
+      { job_state: 'Wyoming', job_city: 'Cheyenne', job_location: null },
+      'any',
+      undefined,
+    ],
+    [
+      {
+        job_is_remote: true,
+        job_state: 'Texas',
+        job_city: null,
+        job_location: null,
+      },
+      'any',
+      undefined,
+    ],
     [
       {
         job_is_remote: true,
@@ -380,6 +393,10 @@ describe('JSearch normalization', () => {
     ['2025-01-01T00:00:00Z', []],
     ['2026-01-10T11:59:59.000Z', []],
     ['2026-01-10T12:00:01.000Z', ['2026-01-10T12:00:01.000Z']],
+    ['2026-02-30', ['none']],
+    ['2025-02-29', ['none']],
+    ['2026-04-31', ['none']],
+    ['2028-02-29T23:59:59Z', ['2028-02-29T23:59:59.000Z']],
     ['soon', ['none']],
     [1735689600, ['none']],
     [null, ['none']],
@@ -396,6 +413,19 @@ describe('JSearch normalization', () => {
       );
     },
   );
+
+  test.each([
+    ['2026-02-30', undefined],
+    ['2025-02-29', undefined],
+    ['2026-04-31', undefined],
+    ['2024-02-29', '2024-02-29T00:00:00.000Z'],
+    ['2028-02-29T23:59:59Z', '2028-02-29T23:59:59.000Z'],
+    ['2026-01-20T22:00:00-07:00', '2026-01-21T05:00:00.000Z'],
+  ])('reads posted date %p as %p', async (job_posted_at_datetime_utc, expected) => {
+    expect((await resultFor({ job_posted_at_datetime_utc })).postedAt).toBe(
+      expected,
+    );
+  });
 
   test('skips malformed jobs and drops http links', async () => {
     const { body } = await search({
@@ -614,6 +644,63 @@ describe('USAJOBS and JSearch together', () => {
       ['jsearch', 'Same link, direct'],
     ]);
     expect(usage()).toMatchObject({ dedupedCount: 2 });
+  });
+
+  test('keeps symbol-distinguished technical titles distinct while collapsing true duplicates', async () => {
+    const { body } = await search({
+      env: jsearchOnly,
+      jobs: [
+        jsearchJob({
+          job_title: 'C++ Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/cpp-1',
+        }),
+        jsearchJob({
+          job_title: 'C++  developer',
+          employer_name: 'FRONT RANGE LABS',
+          job_apply_link: 'https://jobs.example/cpp-2',
+        }),
+        jsearchJob({
+          job_title: 'C# Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/csharp',
+        }),
+        jsearchJob({
+          job_title: 'C Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/c',
+        }),
+        jsearchJob({
+          job_title: 'Sr. Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/sr-1',
+        }),
+        jsearchJob({
+          job_title: 'Sr Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/sr-2',
+        }),
+        jsearchJob({
+          job_title: 'FT Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/ft',
+        }),
+        jsearchJob({
+          job_title: 'Fort Developer',
+          employer_name: 'Front Range Labs',
+          job_apply_link: 'https://jobs.example/fort',
+        }),
+      ],
+    });
+    expect(body.results.map(({ title }) => title)).toEqual([
+      'C++ Developer',
+      'C# Developer',
+      'C Developer',
+      'Sr. Developer',
+      'FT Developer',
+      'Fort Developer',
+    ]);
+    expect(usage()).toMatchObject({ dedupedCount: 6 });
   });
 
   test('fills the pool of twenty from ten federal and ten private Openings', async () => {
