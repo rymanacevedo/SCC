@@ -58,6 +58,16 @@ export const JOB_MATCH_LIMITS = {
   qualificationGap: 240,
 } as const;
 
+/** Longest Opening facts, in code units. The Worker cuts text and drops a longer link. */
+export const OPENING_LIMITS = {
+  title: 200,
+  employer: 200,
+  location: 200,
+  source: 100,
+  compensation: 80,
+  sourceUrl: 2_048,
+} as const;
+
 const targetRoleSchema = z.pipe(
   z.string().check(z.trim(), z.maxLength(TARGET_ROLE_MAX_LENGTH)),
   z.transform((role) => role || undefined),
@@ -186,18 +196,21 @@ const httpsUrlSchema = z
   .url({ protocol: /^https$/ })
   .check(z.refine((url) => parseHttpsUrl(url) !== undefined));
 
+const openingText = (field: keyof typeof OPENING_LIMITS) =>
+  z.string().check(z.maxLength(OPENING_LIMITS[field]));
+
 export const openingSchema = z.object({
   id: z.string().check(z.minLength(1), z.maxLength(32)),
-  title: z.string(),
-  employer: z.string(),
-  location: z.string(),
+  title: openingText('title'),
+  employer: openingText('employer'),
+  location: openingText('location'),
   workMode: z.enum(OPENING_WORK_MODES),
   provider: z.enum(JOB_PROVIDERS),
-  source: z.string(),
-  sourceUrl: httpsUrlSchema,
+  source: openingText('source'),
+  sourceUrl: httpsUrlSchema.check(z.maxLength(OPENING_LIMITS.sourceUrl)),
   urlType: z.enum(['direct_employer', 'vendor_redirect']),
   fairChance: z.enum(['verified', 'unknown']),
-  compensation: z.optional(z.string()),
+  compensation: z.optional(openingText('compensation')),
   postedAt: z.optional(z.iso.datetime()),
   closesAt: z.optional(z.iso.datetime()),
 });

@@ -14,6 +14,8 @@ Every `/api/*` `POST` route validates a JSON body whose string fields are capped
 
 **2. Enforce the limit without buffering oversized bodies.** `readBoundedJson` (`worker/lib/body.ts`) checks a declared `Content-Length` header first and immediately cancels the stream and returns `413` if it exceeds the limit. When `Content-Length` is absent, chunked, or understated, `readBoundedText` (`shared/boundedText.ts`) streams the body, counts bytes as chunks arrive, cancels the reader as soon as the limit is exceeded, and returns a `413` Error envelope before JSON parsing, schema validation, or any upstream call runs.
 
+The same `readBoundedJson` bounds Job provider answers, under a fixed cap set in [ADR-0003](0003-upstream-bounds-and-cancellation.md).
+
 *(Note: `/api/csp-report` uses a fixed 8 KiB cap rather than `jsonBodyLimit`, as recorded in [system ADR-0003](../../docs/adr/0003-app-shell-csp.md).)*
 
 ## Consequences

@@ -1,10 +1,11 @@
 import { parseHttpsUrl } from '../../../shared/https-url.ts';
-import type {
-  ColoradoArea,
-  JobSearchRequest,
-  Opening,
-  OpeningWorkMode,
-  WorkMode,
+import {
+  type ColoradoArea,
+  type JobSearchRequest,
+  type Opening,
+  OPENING_LIMITS,
+  type OpeningWorkMode,
+  type WorkMode,
 } from '../../../shared/schemas/jobs.ts';
 import {
   collapseWhitespace,
@@ -161,9 +162,11 @@ export function formatPay(min: number, max: number, period: PayPeriod) {
 
 /**
  * The identity of an https link: no fragment, tracking parameters or trailing
- * slash. Undefined for anything else, a link with a username or password included.
+ * slash. Undefined for anything else, a link that is too long or has a username or
+ * password included.
  */
 export function canonicalUrl(value: string) {
+  if (value.length > OPENING_LIMITS.sourceUrl) return undefined;
   const url = parseHttpsUrl(value);
   if (!url) return undefined;
   url.hash = '';
@@ -281,6 +284,18 @@ function pooled(openings: CandidateOpening[]) {
   return openings.filter((opening) => kept.has(opening));
 }
 
+/** Runs after copies are found, so a cut never makes two Openings look alike. */
+const withinLimits = (opening: CandidateOpening): CandidateOpening => ({
+  ...opening,
+  title: truncateText(opening.title, OPENING_LIMITS.title),
+  employer: truncateText(opening.employer, OPENING_LIMITS.employer),
+  location: truncateText(opening.location, OPENING_LIMITS.location),
+  source: truncateText(opening.source, OPENING_LIMITS.source),
+  compensation:
+    opening.compensation &&
+    truncateText(opening.compensation, OPENING_LIMITS.compensation),
+});
+
 /**
  * Applies every rule an Opening must pass before Match analysis, in source order.
  * `dedupedCount` counts the Openings left before the pool cap.
@@ -306,5 +321,8 @@ export function selectCandidates(
       ),
     }));
   const unique = deduplicated(eligible, scope.area);
-  return { candidates: pooled(unique), dedupedCount: unique.length };
+  return {
+    candidates: pooled(unique).map(withinLimits),
+    dedupedCount: unique.length,
+  };
 }

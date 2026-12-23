@@ -12,7 +12,7 @@ const opening = (overrides: Partial<CandidateOpening>): CandidateOpening => ({
   employer: 'Acme',
   location: 'Denver, CO',
   workMode: 'unknown',
-  provider: 'jooble',
+  provider: 'jsearch',
   source: 'example.com',
   sourceUrl: 'https://example.com/1',
   urlType: 'vendor_redirect',

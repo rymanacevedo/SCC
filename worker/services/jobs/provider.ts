@@ -6,12 +6,15 @@ import type {
   WorkMode,
 } from '../../../shared/schemas/jobs.ts';
 import { searchTerm } from '../../../shared/search-term.ts';
+import { readBoundedJson } from '../../lib/body.ts';
 import { withDeadline } from '../../lib/deadline.ts';
 import {
   type CandidateOpening,
   type LocationField,
   UNREADABLE,
 } from './opening.ts';
+
+export const PROVIDER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 
 export type JobQuery = Pick<JobSearchRequest, 'area' | 'workMode'> & {
   /** Search keywords; absent when the request names no role, so the search covers all jobs. */
@@ -75,6 +78,7 @@ export const locationField = z.union([
  * Makes one attempt at a provider call. Any failure but a timeout or a
  * disconnect becomes a `JobProviderError`, so no URL or key reaches a log. A
  * redirect is a failure: following one would send the key headers to its target.
+ * So is an answer over `PROVIDER_RESPONSE_MAX_BYTES`, which is never parsed.
  */
 export const requestOpenings = (
   provider: JobProvider,
@@ -83,7 +87,15 @@ export const requestOpenings = (
     RequestInit,
     'redirect' | 'signal'
   >,
-  read: (body: unknown) => ProviderResult,
+  {
+    itemsIn,
+    limit,
+    toOpenings,
+  }: {
+    itemsIn: (body: unknown) => unknown[];
+    limit: number;
+    toOpenings: (item: unknown) => CandidateOpening[];
+  },
 ) =>
   withDeadline({ upstream: provider, timeoutMs, signal }, async (deadline) => {
     let response: Response | undefined;
@@ -94,7 +106,20 @@ export const requestOpenings = (
         redirect: 'manual',
         signal: deadline,
       });
-      if (response.ok) return read(await response.json());
+      if (response.ok) {
+        const body = await readBoundedJson(
+          response,
+          PROVIDER_RESPONSE_MAX_BYTES,
+          deadline,
+        );
+        if (body.ok) {
+          const items = itemsIn(body.value);
+          return {
+            rawCount: items.length,
+            openings: items.slice(0, limit).flatMap(toOpenings),
+          };
+        }
+      }
     } catch {}
     throw new JobProviderError(
       provider,

@@ -172,6 +172,19 @@ describe('JSearch normalization', () => {
       ['https://www.indeed.com/viewjob?jk=1', 'vendor_redirect', 'Indeed'],
     ],
     [
+      'a job_apply_link when the direct link is over 2,048 characters',
+      {
+        apply_options: [
+          {
+            publisher: 'A',
+            apply_link: 'https://a.example/'.padEnd(2_049, 'a'),
+            is_direct: true,
+          },
+        ],
+      },
+      ['https://www.indeed.com/viewjob?jk=1', 'vendor_redirect', 'Indeed'],
+    ],
+    [
       'a direct job_apply_link',
       { job_apply_is_direct: true },
       ['https://www.indeed.com/viewjob?jk=1', 'direct_employer', 'Indeed'],
@@ -618,7 +631,10 @@ describe('USAJOBS and JSearch together', () => {
     const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
     expect(prompt.match(/Federal \d+#/g)).toHaveLength(10);
     expect(prompt.match(/Private \d+#/g)).toHaveLength(10);
-    expect(usage()).toMatchObject({ dedupedCount: 20 });
+    expect(usage()).toMatchObject({
+      providers: { usajobs: { rawCount: 12 }, jsearch: { rawCount: 12 } },
+      dedupedCount: 20,
+    });
   });
 
   test('logs no key, link or source text', async () => {

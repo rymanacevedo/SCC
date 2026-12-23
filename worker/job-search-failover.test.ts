@@ -1,4 +1,6 @@
 import { describe, expect, jest, setSystemTime, test } from 'bun:test';
+import { jobSearchResponseSchema } from '../shared/schemas/jobs.ts';
+import { z } from '../shared/zod.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import { createMemoryRequestBudget } from '../test/contract-request.ts';
 import {
@@ -121,7 +123,6 @@ test('a search returns a Jooble Opening with its verbatim facts and attribution'
       urlType: 'vendor_redirect',
       fairChance: 'unknown',
       compensation: '$18 - $22 per hour',
-      postedAt: '2026-01-06T12:55:35.387Z',
       match: expect.any(Object),
     },
   ]);
@@ -273,7 +274,7 @@ test('reserves five federal and fifteen private slots in the pool of twenty', as
   expect(prompt.match(/Federal \d+#/g)).toHaveLength(5);
   expect(prompt.match(/Private \d+#/g)).toHaveLength(15);
   expect(usage()).toMatchObject({
-    providers: { jooble: { rawCount: 20 } },
+    providers: { jooble: { rawCount: 22 } },
     dedupedCount: 30,
   });
 });
@@ -662,6 +663,246 @@ describe('deadlines', () => {
       cooldowns: { jsearch: NOW + HOUR, jooble: NOW + HOUR },
     }).send();
     expect(response.status).toBe(502);
+  });
+});
+
+describe('oversized answers', () => {
+  const MIB = 1024 * 1024;
+  const padded = (body: unknown, bytes: number, headers?: HeadersInit) => {
+    const json = new TextEncoder().encode(JSON.stringify(body));
+    const chunk = new Uint8Array(MIB / 4).fill(0x20);
+    let left = bytes - json.length;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left > 0) {
+          controller.enqueue(chunk.subarray(0, left));
+          left -= chunk.length;
+          return;
+        }
+        controller.enqueue(json);
+        controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    return {
+      answer: () => new Response(stream, { headers }),
+      wasCancelled: () => cancelled,
+    };
+  };
+  const bodies = {
+    usajobs: usaJobsBody([usaJobsItem()]),
+    jsearch: jsearchBody([jsearchJob()]),
+    jooble: joobleBody([joobleJob()]),
+  };
+  const providers = ['usajobs', 'jsearch', 'jooble'] as const;
+
+  test.each(
+    providers.flatMap((provider) =>
+      [undefined, '10', String(4 * MIB)].map(
+        (length) => [provider, length] as const,
+      ),
+    ),
+  )(
+    'a %s answer over 2 MiB with Content-Length %p is cancelled and fails without a cooldown',
+    async (provider, length) => {
+      const { answer, wasCancelled } = padded(
+        bodies[provider],
+        4 * MIB,
+        length ? { 'Content-Length': length } : undefined,
+      );
+      const { send, budget, tasks } = searcher({
+        respond: { [provider]: answer },
+        ...(provider === 'jooble' && { env: { JSEARCH_API_KEY: undefined } }),
+      });
+      const { response, body } = await send();
+      await Promise.all(tasks);
+      expect(response.status).toBe(200);
+      expect(providersOf(body.results)).toEqual(
+        {
+          usajobs: ['jsearch'],
+          jsearch: ['usajobs', 'jooble'],
+          jooble: ['usajobs'],
+        }[provider],
+      );
+      expect(wasCancelled()).toBe(true);
+      expect(usage()).toMatchObject({
+        providers: { [provider]: { status: 'error', httpStatus: 200 } },
+      });
+      expect(
+        [...budget.entries.keys()].filter((key) => key.includes('cooldown')),
+      ).toEqual([]);
+    },
+  );
+
+  test.each(providers)(
+    'a %s answer of exactly 2 MiB is read',
+    async (provider) => {
+      const { send } = searcher({
+        respond: { [provider]: padded(bodies[provider], 2 * MIB).answer },
+        ...(provider === 'jooble' && { env: { JSEARCH_API_KEY: undefined } }),
+      });
+      expect(providersOf((await send()).body.results)).toContain(provider);
+    },
+  );
+
+  test('an answer that stalls part-way is cancelled at the deadline', async () => {
+    jest.useFakeTimers();
+    const asked = Promise.withResolvers<void>();
+    let cancelled = false;
+    const { send } = searcher({
+      env: { JSEARCH_API_KEY: undefined, JOOBLE_API_KEY: undefined },
+      respond: {
+        usajobs: () =>
+          new Response(
+            new ReadableStream({
+              pull: () => {
+                asked.resolve();
+                return new Promise(() => {});
+              },
+              cancel() {
+                cancelled = true;
+              },
+            }),
+          ),
+      },
+    });
+    const result = send();
+    await asked.promise;
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    jest.advanceTimersByTime(4_000);
+    expect((await result).response.status).toBe(504);
+    expect(cancelled).toBe(true);
+  });
+});
+
+describe('Opening field lengths', () => {
+  const long = (start: string) => start + 'x'.repeat(5_000);
+  const place = `Denver, ${'x'.repeat(5_000)}, CO`;
+  const responders: Record<string, (url?: string) => Responders> = {
+    usajobs: (url) => ({
+      usajobs: () =>
+        Response.json(
+          usaJobsBody([
+            usaJobsItem({
+              title: long('Clerk '),
+              employer: long('Agency '),
+              display: place,
+              pay: { min: '20000', max: '1e300', code: 'PA' },
+              ...(url && { url }),
+            }),
+          ]),
+        ),
+    }),
+    jsearch: (url) => ({
+      jsearch: () =>
+        Response.json(
+          jsearchBody([
+            jsearchJob({
+              job_title: long('Clerk '),
+              employer_name: long('Freight '),
+              job_location: place,
+              job_publisher: long('Board '),
+              job_salary_string: long('$20 '),
+              ...(url && { job_apply_link: url }),
+            }),
+          ]),
+        ),
+    }),
+    jooble: (url) => ({
+      jooble: () =>
+        Response.json(
+          joobleBody([
+            joobleJob({
+              title: long('Clerk '),
+              company: long('Diner '),
+              location: place,
+              source: long('kitchens '),
+              salary: long('$20 '),
+              ...(url && { link: url }),
+            }),
+          ]),
+        ),
+    }),
+  };
+  const only = (provider: string) => ({
+    ...(provider !== 'usajobs' && { USAJOBS_API_KEY: undefined }),
+    ...(provider !== 'jsearch' && { JSEARCH_API_KEY: undefined }),
+    ...(provider !== 'jooble' && { JOOBLE_API_KEY: undefined }),
+  });
+
+  test.each([
+    ['usajobs', 7],
+    ['jsearch', 100],
+    ['jooble', 100],
+  ])(
+    'a %s Opening is cut to the limits in the prompt and the response',
+    async (provider, source) => {
+      const { send, model } = searcher({
+        env: only(provider),
+        respond: responders[provider](),
+      });
+      const { body } = await send();
+      expect(z.safeParse(jobSearchResponseSchema, body).success).toBe(true);
+      const lengths = (opening: Record<string, unknown>) =>
+        Object.fromEntries(
+          ['title', 'employer', 'location', 'source', 'compensation'].map(
+            (field) => [field, (opening[field] as string | undefined)?.length],
+          ),
+        );
+      const expected = {
+        title: 200,
+        employer: 200,
+        location: 200,
+        compensation: 80,
+      };
+      expect(body.results.map(lengths)).toEqual([{ ...expected, source }]);
+      const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
+      const [block] = prompt.match(
+        /<untrusted_openings>.*?<\/untrusted_openings>/,
+      ) ?? [''];
+      expect(block).toContain('Clerk xxx');
+      expect(block.length).toBeLessThan(2_000);
+    },
+  );
+
+  test.each(['usajobs', 'jsearch', 'jooble'])(
+    'a %s link of 2,048 characters is kept whole and a longer one drops the Opening',
+    async (provider) => {
+      const url = 'https://jobs.example/'.padEnd(2_048, 'a');
+      const linksFor = async (link: string) => {
+        const { send } = searcher({
+          env: only(provider),
+          respond: responders[provider](link),
+        });
+        return (await send()).body.results.map(({ sourceUrl }) => sourceUrl);
+      };
+      expect(await linksFor(url)).toEqual([url]);
+      expect(await linksFor(`${url}a`)).toEqual([]);
+    },
+  );
+
+  test('Openings that differ only past the limit are not copies of each other', async () => {
+    const title = 'x'.repeat(200);
+    const { send } = searcher({
+      env: only('jooble'),
+      respond: {
+        jooble: () =>
+          Response.json(
+            joobleBody([
+              joobleJob({ title: `${title} day` }),
+              joobleJob({
+                title: `${title} night`,
+                link: 'https://jooble.org/desc/2',
+              }),
+            ]),
+          ),
+      },
+    });
+    const { results } = (await send()).body;
+    expect(results.map((result) => result.title)).toEqual([title, title]);
   });
 });
 

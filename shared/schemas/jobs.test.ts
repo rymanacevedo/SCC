@@ -208,7 +208,7 @@ describe('Match analysis schemas', () => {
   });
 });
 
-test('the response refuses an http link, a link with a username or password, and more than eight Matched openings', () => {
+test('the response refuses unsafe or over-long links, over-long fields and more than eight Matched openings', () => {
   const { candidateId: _, ...analysis } = match;
   const opening = {
     id: 'usajobs:0123456789abcdef',
@@ -242,6 +242,20 @@ test('the response refuses an http link, a link with a username or password, and
   expect(
     response([{ ...opening, sourceUrl: 'http://www.usajobs.gov/job/1' }]),
   ).toBe(false);
+  for (const [field, limit] of [
+    ['title', 200],
+    ['employer', 200],
+    ['location', 200],
+    ['source', 100],
+    ['compensation', 80],
+  ] as const) {
+    const cut = { ...opening, [field]: 'x'.repeat(limit) };
+    expect(response([cut])).toBe(true);
+    expect(response([{ ...cut, [field]: 'x'.repeat(limit + 1) }])).toBe(false);
+  }
+  const link = 'https://www.usajobs.gov/'.padEnd(2_048, 'a');
+  expect(response([{ ...opening, sourceUrl: link }])).toBe(true);
+  expect(response([{ ...opening, sourceUrl: `${link}a` }])).toBe(false);
   for (const userinfo of ['www.usajobs.gov@', ':secret@'])
     expect(
       response([

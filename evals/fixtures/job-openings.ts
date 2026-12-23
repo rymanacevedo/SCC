@@ -585,7 +585,6 @@ export function jooble(
     urlType: 'vendor_redirect',
     fairChance: 'unknown',
     compensation: pay,
-    postedAt: POSTED_AT,
     description: text,
   };
 }

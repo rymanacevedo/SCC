@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import type { OpeningWorkMode } from '../../../shared/schemas/jobs.ts';
+import {
+  OPENING_LIMITS,
+  type OpeningWorkMode,
+} from '../../../shared/schemas/jobs.ts';
 import {
   collapseWhitespace,
   trimTrailingSlashes,
@@ -7,12 +10,7 @@ import {
 } from '../../../shared/text.ts';
 import { plainText } from '../../lib/html.ts';
 import { searchPlace } from './areas.ts';
-import {
-  type CandidateOpening,
-  locationText,
-  parseSourceDate,
-  readPlaces,
-} from './opening.ts';
+import { type CandidateOpening, locationText, readPlaces } from './opening.ts';
 import {
   type JobProviderAdapter,
   type JobQuery,
@@ -24,7 +22,6 @@ import {
 export const JOOBLE_BASE_URL = 'https://jooble.org';
 export const JOOBLE_DEADLINE_MS = 4_000;
 const RESULT_LIMIT = 20;
-const SALARY_MAX_LENGTH = 80;
 const WEEKLY_PAY_MIN = 100;
 const DAY_MS = 86_400_000;
 
@@ -38,7 +35,6 @@ const jobSchema = z.object({
   source: text,
   link: z.string(),
   company: text,
-  updated: text,
 });
 type Job = z.infer<typeof jobSchema>;
 
@@ -98,7 +94,7 @@ function firstAmount(pay: string) {
 function payOf({ salary }: Job) {
   const pay = truncateText(
     collapseWhitespace(salary ?? ''),
-    SALARY_MAX_LENGTH,
+    OPENING_LIMITS.compensation,
   ).trim();
   if (!/[1-9]/.test(pay)) return undefined;
   return WEEKLY.test(pay) && firstAmount(pay) < WEEKLY_PAY_MIN
@@ -123,7 +119,6 @@ function toOpenings(item: unknown): CandidateOpening[] {
       urlType: 'vendor_redirect',
       fairChance: 'unknown',
       compensation: payOf(job),
-      postedAt: parseSourceDate(job.updated),
       description,
       places: readPlaces([{ location: job.location }]),
     },
@@ -155,9 +150,10 @@ export const createJoobleProvider = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(searchBody(query)),
       }),
-      (body) => {
-        const jobs = responseSchema.parse(body).jobs.slice(0, RESULT_LIMIT);
-        return { rawCount: jobs.length, openings: jobs.flatMap(toOpenings) };
+      {
+        itemsIn: (body) => responseSchema.parse(body).jobs,
+        limit: RESULT_LIMIT,
+        toOpenings,
       },
     ),
 });

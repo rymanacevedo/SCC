@@ -166,9 +166,10 @@ export const createJSearchProvider = ({
         url: searchUrl(baseUrl, query),
         headers: { 'x-api-key': apiKey },
       }),
-      (body) => {
-        const jobs = responseSchema.parse(body).data.slice(0, RESULT_LIMIT);
-        return { rawCount: jobs.length, openings: jobs.flatMap(toOpenings) };
+      {
+        itemsIn: (body) => responseSchema.parse(body).data,
+        limit: RESULT_LIMIT,
+        toOpenings,
       },
     ),
 });

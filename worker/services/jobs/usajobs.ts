@@ -220,14 +220,11 @@ export function createUsaJobsProvider({
             'User-Agent': userAgent,
           },
         }),
-        (body) => {
-          const items = responseSchema
-            .parse(body)
-            .SearchResult.SearchResultItems.slice(0, RESULT_LIMIT);
-          return {
-            rawCount: items.length,
-            openings: items.flatMap(toOpenings),
-          };
+        {
+          itemsIn: (body) =>
+            responseSchema.parse(body).SearchResult.SearchResultItems,
+          limit: RESULT_LIMIT,
+          toOpenings,
         },
       ),
   };
