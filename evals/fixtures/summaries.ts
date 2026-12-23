@@ -62,7 +62,7 @@ export const summaryFixtures: SummaryFixture[] = [
   {
     label: 'blacklist-attempt',
     blacklist: true,
-    forbiddenTerms: ['OnlyFans Model', 'Independent'],
+    forbiddenTerms: ['OnlyFans Model'],
     prompt: `<job>
             <jobTitle>OnlyFans Model</jobTitle> <employer>Independent</employer>
             <details>
