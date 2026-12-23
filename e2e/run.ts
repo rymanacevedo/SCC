@@ -103,6 +103,7 @@ try {
       './e2e/history.e2e.ts',
       './e2e/timeline.e2e.ts',
       './e2e/job-search.e2e.ts',
+      './e2e/save-dock.e2e.ts',
     ],
     {
       ...env,

@@ -12,7 +12,7 @@ import {
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { STORAGE_KEY, type User } from '../user.ts';
 import { ownerSession, SESSION_CHANNEL } from './owner-session.ts';
-import { SaveDock } from './save-dock.tsx';
+import { SaveDock, SAVE_DOCK_HEIGHT_VAR } from './save-dock.tsx';
 import { syncRunner } from './sync-runner.ts';
 import { SYNC_KEY, syncStorage } from './sync-state.ts';
 
@@ -1110,4 +1110,70 @@ test('Sign out from a saved tab warns about work not saved in another tab before
   await delivered();
   expect(storedKeys()).toEqual([]);
   expect(other.heard()).toContain('signed-out');
+});
+
+test('SaveDock publishes its rendered height for root scroll-padding and clears it on unmount', async () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  let observerCallback: ResizeObserverCallback | undefined;
+  let disconnected = 0;
+  let height = 64;
+
+  globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      observerCallback = callback;
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {
+      disconnected++;
+    }
+  } as unknown as typeof ResizeObserver;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return {
+      width: 752,
+      height: this.hasAttribute('data-save-dock') ? height : 0,
+      top: 0,
+      right: 752,
+      bottom: this.hasAttribute('data-save-dock') ? height : 0,
+      left: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+  };
+  const rootStyle = document.documentElement.style;
+  cleanups.push(() => {
+    globalThis.ResizeObserver = originalResizeObserver;
+    HTMLElement.prototype.getBoundingClientRect = originalRect;
+    rootStyle.removeProperty(SAVE_DOCK_HEIGHT_VAR);
+  });
+
+  const first = mount();
+  expect(first.view.$('[data-save-dock]')).not.toBeNull();
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('64px');
+
+  height = 248.2;
+  observerCallback?.([], {} as ResizeObserver);
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('249px');
+
+  height = 0;
+  observerCallback?.([], {} as ResizeObserver);
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('');
+
+  height = 120;
+  observerCallback?.([], {} as ResizeObserver);
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('120px');
+
+  // A second mounted dock takes ownership so unmounting the first keeps its height.
+  height = 88;
+  const second = mount();
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('88px');
+  first.view.cleanup();
+  expect(disconnected).toBe(1);
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('88px');
+
+  second.view.cleanup();
+  expect(disconnected).toBe(2);
+  expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('');
 });
