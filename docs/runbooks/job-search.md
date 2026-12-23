@@ -36,6 +36,7 @@ curl -sS -i -H "Authorization-Key: $USAJOBS_API_KEY" -H "User-Agent: $USAJOBS_US
 | JSearch | `job_state`, `job_location` and `job_country` place the jobs in Colorado. |
 | JSearch | `job_apply_is_direct` and `is_direct` are true only for the employer's own site. If Indeed or Dice links are marked direct, the page wrongly says "Apply directly". |
 | JSearch | Which status an exhausted quota returns, and whether it sends `Retry-After`. Take this from the vendor or its dashboard; do not use up the quota to find out. |
+| JSearch | Whether a short-term rate limit also answers `429`, and whether that `429` carries `Retry-After`. Without the header SCC skips JSearch for 24 hours for all visitors, so one burst would cost a day. Take this from the vendor, or from the headers of any `429` you see; do not send a burst to find out. If it comes without the header, tell the maintainer before the flag is turned on. |
 | Jooble | `Denver, Colorado` and a text `radius` are accepted. |
 | Jooble | `location` reads as `City, ST` or `City, Colorado`. SCC drops any other form. |
 | Jooble | Titles and company names contain no HTML. SCC cleans only `snippet`. |
@@ -80,7 +81,9 @@ The pass bars have not been measured. See gate 3.
 SCC reads a JSearch `402` or `429` as a used-up quota and skips JSearch for
 `Retry-After`, or 24 hours without it. A `403` means a wrong key. It sets no
 cooldown: each search asks JSearch, fails over to Jooble and logs `httpStatus: 403`
-until the key is corrected, and the next search then uses JSearch again. Confirm the
+until the key is corrected, and the next search then uses JSearch again. A revoked key
+therefore costs every search one failed JSearch call before Jooble is asked, and that
+time comes out of the 6 seconds both share. Confirm the
 key with the call above before uploading it, and check `httpStatus` on the first live
 search. If an exhausted quota turns out to return `403`, tell the maintainer: SCC
 would then ask JSearch on every search.
