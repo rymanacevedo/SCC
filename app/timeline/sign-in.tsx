@@ -346,7 +346,8 @@ export function createSignIn(
 
   async function keepAsNew() {
     const current = conflict;
-    if (pending || !current || current.latest) return;
+    if (pending || !current || current.latest || !canSave(current.local))
+      return;
     await begin();
     await finish({ kind: 'new', resume: current.local.resume });
   }
@@ -368,13 +369,15 @@ export function createSignIn(
           </Alert>
         ))}
         <div className="flex flex-col gap-3">
-          <Button
-            variant="dark"
-            disabled={pending}
-            mix={on('click', keepAsNew)}
-          >
-            Save this resume under this email
-          </Button>
+          {canSave(current.local) ? (
+            <Button
+              variant="dark"
+              disabled={pending}
+              mix={on('click', keepAsNew)}
+            >
+              Save this resume under this email
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             disabled={pending}
