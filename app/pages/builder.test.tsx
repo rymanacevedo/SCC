@@ -61,6 +61,17 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   expect(summaryHtml).toContain('Summary Form error');
   expect(summaryHtml).toContain('Writing Tips');
   expect(summaryHtml).toContain('Example Summaries');
+  const tips = [
+    ...new DOMParser()
+      .parseFromString(summaryHtml, 'text/html')
+      .querySelectorAll('ul li'),
+  ].map((item) => item.textContent);
+  expect(tips).toEqual([
+    'Highlight strengths you can use in different jobs.',
+    'Show how you use those strengths to help others.',
+    'Keep it to two or three concise sentences.',
+    'Save detailed duties for your experience section.',
+  ]);
   expect(summaryHtml.indexOf('</form>')).toBeLessThan(
     summaryHtml.indexOf('<aside'),
   );
@@ -160,10 +171,15 @@ test('Suggestions reserve space during loading, pick only on click, and retain t
     await response;
     await new Promise((done) => setTimeout(done, 0));
   });
-  expect(view.$$('aside button h3')).toHaveLength(2);
+  expect(
+    [...view.$$('aside button h3')].map((node) => node.textContent),
+  ).toEqual(['One', 'Two']);
   expect(textarea.value).toBe('Typed while loading');
   await view.act(() => (view.$('aside button h3') as HTMLElement).click());
   expect(textarea.value).toBe(summary);
+  expect(textarea.value).not.toContain('One');
+  textarea.value = 'Edited summary text';
+  expect(textarea.value).toBe('Edited summary text');
   expect(calls).toBe(1);
   view.cleanup();
   expect(signal?.aborted).toBe(true);

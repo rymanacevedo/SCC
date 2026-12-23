@@ -2,6 +2,7 @@ import { type Handle, on } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
+import { completionTimer } from './completion-timer.ts';
 import { downloadDocument } from './download.ts';
 import type { Outline } from './outline.ts';
 import { reportExport } from './submission.ts';
@@ -22,7 +23,8 @@ export function ExportControls(handle: Handle<ExportControlsProps>) {
     void handle.update();
     try {
       const outline = handle.props.outline;
-      void reportExport(outline, format);
+      const durationMinutes = completionTimer.stop();
+      void reportExport(outline, format, durationMinutes);
       let blob: Blob;
       if (format === 'pdf') {
         const { renderPdf } = await import('./pdf.ts');

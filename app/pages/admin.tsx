@@ -11,10 +11,12 @@ import { NotFoundPage } from './error.tsx';
 
 const count = (value: number | null) =>
   value === null ? '—' : value.toLocaleString('en-US');
+const minutes = (value: number | null) =>
+  value === null ? '—' : `${value.toLocaleString('en-US')} min`;
 const hour = (value: number) =>
   new Date(value).toISOString().slice(0, 13).replace('T', ' ') + ':00';
 
-function overview({ totals }: Dashboard) {
+function overview({ totals, completion }: Dashboard) {
   const exports = totals.find((row) => row.activity === 'Export');
   const submissions = exports?.events ?? 0;
   const sections = totals.filter((row) => row.activity !== 'Export');
@@ -28,6 +30,15 @@ function overview({ totals }: Dashboard) {
       exports?.visitors === 1
         ? '1 distinct user'
         : count(exports?.visitors ?? 0) + ' distinct users',
+    ],
+    [
+      'Completion time',
+      minutes(completion.medianMinutes),
+      completion.count === 0
+        ? 'No timed completions'
+        : completion.count === 1
+          ? 'Median of 1 timed completion'
+          : `Median of ${count(completion.count)} timed completions`,
     ],
     ['AI requests', count(sum('events')), count(sum('failures')) + ' failed'],
     [
@@ -43,7 +54,7 @@ function overview({ totals }: Dashboard) {
   ];
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {cards.map(([label, value, hint]) => (
           <div
             key={label}
@@ -325,6 +336,7 @@ export function AdminPage(handle: Handle) {
                     'HTTP',
                     'Input',
                     'Output',
+                    'Completion time',
                     'User',
                     'Version and changes',
                   ].map((label) => (
@@ -354,6 +366,9 @@ export function AdminPage(handle: Handle) {
                     </td>
                     <td className="p-3">{count(row.input)}</td>
                     <td className="p-3">{count(row.output)}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      {minutes(row.durationMinutes)}
+                    </td>
                     <td className="p-3">
                       {row.visitor ? (
                         <button
@@ -414,7 +429,10 @@ export function AdminPage(handle: Handle) {
           <p className="text-xs text-slate-600">
             Each user’s first click on Export PDF or Export DOCX for a distinct
             version counts once during retention. The first format is shown.
-            Hours are rounded down. Log filters leave overall totals unchanged.
+            Completion time measures active minutes from the first answer to the
+            first Export click for a new Resume, excluding idle breaks, hidden
+            tabs, reopened saved Resumes, and builds over 8 active hours. Hours
+            are rounded down. Log filters leave overall totals unchanged.
           </p>
         </section>
       </div>

@@ -92,6 +92,7 @@ const post = <T>(
   schema: z.ZodMiniType<T>,
   signal?: AbortSignal,
   send?: typeof fetchSuggestions,
+  options?: { keepalive?: boolean },
 ) =>
   call(
     path,
@@ -99,6 +100,7 @@ const post = <T>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      ...(options?.keepalive ? { keepalive: true } : {}),
     },
     schema,
     signal,
@@ -268,4 +270,11 @@ export const signOut = (
   owner: string | undefined = ownerTag.read(),
   signal?: AbortSignal,
 ) =>
-  post(AUTH_PATHS.signOut, {}, signOutResponseSchema, signal, asOwnerOf(owner));
+  post(
+    AUTH_PATHS.signOut,
+    {},
+    signOutResponseSchema,
+    signal,
+    asOwnerOf(owner),
+    { keepalive: true },
+  );

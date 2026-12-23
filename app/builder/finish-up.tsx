@@ -2,7 +2,7 @@ import { redirect } from 'remix/response/redirect';
 import { createController } from 'remix/router';
 import { get, post, route } from 'remix/routes';
 import { FinishUpPage } from '../pages/finish-up.tsx';
-import { guardStep, steps, validatedReturnUrl } from '../steps.ts';
+import { guardStep, stepPath, steps, validatedReturnUrl } from '../steps.ts';
 import type { User, UserStorage } from '../user.ts';
 import { SAVE_ERROR } from './controller.tsx';
 
@@ -10,6 +10,7 @@ export function completedSections(user: User) {
   return steps.flatMap((step) => {
     if (!step.section || user[step.section] === undefined) return [];
     let label: string = step.label;
+    let path: string = step.path;
     switch (step.section) {
       case 'experience':
         if (step.id !== 'experience-summary') return [];
@@ -18,13 +19,14 @@ export function completedSections(user: User) {
       case 'education':
         if (step.id !== 'education-summary') return [];
         label = 'Education';
+        if (!user.education?.length) path = stepPath('education-level');
         break;
     }
     return [
       {
         section: step.section,
         label,
-        path: step.path,
+        path,
       },
     ];
   });

@@ -14,16 +14,20 @@ import {
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
 import {
+  cancelCode,
   createExperience,
   createSkills,
   createSummaries,
+  deleteTimeline,
   readTimeline,
   readVersion,
   reportError,
   reportIssue,
   onSessionEnded,
   requestCode,
+  saveVersion,
   searchJobs,
+  signOut,
 } from './api.ts';
 import { ownerTag } from './timeline/owner-tag.ts';
 
@@ -461,5 +465,83 @@ test('a 401 ends the session only when the tab still holds the session the reque
   } finally {
     stop();
     ownerTag.clear();
+  }
+});
+
+test('signOut sets keepalive: true while preserving X-SCC-Owner, JSON body, signal, and schema validation', async () => {
+  const signal = new AbortController().signal;
+  const owner = 'c'.repeat(64);
+  const requests: { path: string; init?: RequestInit }[] = [];
+  mockFetch(async (path, init) => {
+    requests.push({ path: requestUrl(path), init });
+    return Response.json({ ok: true });
+  });
+
+  expect(await signOut(owner, signal)).toEqual({
+    ok: true,
+    value: { ok: true },
+  });
+
+  ownerTag.hold('d'.repeat(64));
+  try {
+    expect(await signOut()).toEqual({ ok: true, value: { ok: true } });
+  } finally {
+    ownerTag.clear();
+  }
+
+  expect(requests).toHaveLength(2);
+  expect(requests[0].path).toBe('/api/auth/sign-out');
+  expect(requests[0].init?.method).toBe('POST');
+  expect(requests[0].init?.keepalive).toBe(true);
+  expect(requests[0].init?.signal).toBe(signal);
+  expect(requests[0].init?.body).toBe('{}');
+  const firstHeaders = new Headers(requests[0].init?.headers);
+  expect(firstHeaders.get('Content-Type')).toBe('application/json');
+  expect(firstHeaders.get('X-SCC-Owner')).toBe(owner);
+
+  expect(requests[1].init?.keepalive).toBe(true);
+  expect(new Headers(requests[1].init?.headers).get('X-SCC-Owner')).toBe(
+    'd'.repeat(64),
+  );
+
+  mockFetch(async () => Response.json({ ok: false }));
+  expect(await signOut(owner)).toEqual({ ok: false, error: 'validation' });
+});
+
+test('API client methods other than signOut do not set keepalive', async () => {
+  const version = {
+    id: 'version-1',
+    createdAt: '2026-12-20T12:00:00.000Z',
+    description: 'First version',
+  };
+  const captured: { path: string; init?: RequestInit }[] = [];
+  mockFetch(async (path, init) => {
+    const url = requestUrl(path);
+    captured.push({ path: url, init });
+    if (url === '/api/timeline' && init?.method === 'GET')
+      return Response.json({ versions: [version] });
+    if (url === '/api/timeline/versions')
+      return Response.json({ latest: version });
+    return Response.json({ ok: true });
+  });
+
+  expect(
+    (
+      await saveVersion({
+        saveId: 'save-1',
+        resume: { summary: { summary: 'Saved' } },
+      })
+    ).ok,
+  ).toBe(true);
+  expect((await readTimeline()).ok).toBe(true);
+  expect((await deleteTimeline()).ok).toBe(true);
+  expect(
+    (await cancelCode({ email: 'ada@example.com', challengeId: 'chal-1' })).ok,
+  ).toBe(true);
+
+  expect(captured).toHaveLength(4);
+  for (const { init } of captured) {
+    expect(init?.keepalive).toBeUndefined();
+    expect(init && 'keepalive' in init).toBe(false);
   }
 });

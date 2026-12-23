@@ -8,15 +8,17 @@ import {
   summaryUser,
 } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
+import { flags } from '../flags.ts';
 import { ResumePage } from '../pages/resume.tsx';
 import { builderPageIds, createAppRouter } from '../router.tsx';
 import { guardInitialUrl } from '../steps.ts';
 import { createUserStorage } from '../user.ts';
+import { COMPLETION_TIMER_KEY } from './completion-timer.ts';
 import { renderDocx } from './docx.ts';
 import { createOutline } from './outline.ts';
 import { renderPdf } from './pdf.ts';
 import { Preview } from './preview.tsx';
-import { exportReport } from './submission.ts';
+import { exportReport, reportExport } from './submission.ts';
 
 const user = { ...summaryUser, summary: { summary } };
 const outline = createOutline(user);
@@ -259,4 +261,127 @@ test('export reports ignore file format and hidden resume fields and isolate vis
   expect(edited.sections.info).toBe(first.sections.info);
   expect(JSON.stringify(first)).not.toContain(secret);
   expect(JSON.stringify(first)).not.toMatch(/Ada|Lovelace|@|Boston/);
+  const timed = await exportReport(outline, 'pdf', secret, 14);
+  expect(timed.durationMinutes).toBe(14);
+  expect(await exportReport(outline, 'pdf', secret, 0)).not.toHaveProperty(
+    'durationMinutes',
+  );
+  expect(await exportReport(outline, 'pdf', secret, 481)).not.toHaveProperty(
+    'durationMinutes',
+  );
+  expect(await exportReport(outline, 'pdf', secret, 2.5)).not.toHaveProperty(
+    'durationMinutes',
+  );
+});
+
+test('reportExport retries once with the exact same payload including durationMinutes', async () => {
+  const originalFetch = globalThis.fetch;
+  const bodies: string[] = [];
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    if (url.endsWith('/api/flags')) {
+      return Response.json({ flags: { adminDashboard: true } });
+    }
+    bodies.push(typeof init?.body === 'string' ? init.body : '');
+    return new Response(null, { status: 503 });
+  }) as typeof fetch;
+  try {
+    await flags.load();
+    await reportExport(outline, 'pdf', 7);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toBe(bodies[1]);
+    expect(JSON.parse(bodies[0]!)).toMatchObject({
+      format: 'pdf',
+      durationMinutes: 7,
+    });
+  } finally {
+    globalThis.fetch = (async () =>
+      Response.json({
+        flags: { adminDashboard: false },
+      })) as unknown as typeof fetch;
+    await flags.load();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('ExportControls stops the completion timer on first click even if rendering fails and does not replace duration on retry', async () => {
+  const originalFetch = globalThis.fetch;
+  const createObjectURL = URL.createObjectURL.bind(URL);
+  const bodies: string[] = [];
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    if (url.endsWith('/api/flags')) {
+      return Response.json({ flags: { adminDashboard: true } });
+    }
+    bodies.push(typeof init?.body === 'string' ? init.body : '');
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  URL.createObjectURL = () => {
+    throw new Error('blocked');
+  };
+  window.sessionStorage.clear();
+  const startedAt = Date.now() - 4 * 60_000;
+  window.sessionStorage.setItem(
+    COMPLETION_TIMER_KEY,
+    JSON.stringify({
+      version: 1,
+      status: 'running',
+      accumulatedMs: 0,
+      lastInteractionAt: startedAt,
+      accountedUntil: startedAt,
+    }),
+  );
+  await flags.load();
+  const view = render(<ResumePage outline={outline} />);
+  try {
+    const exportPdf = Array.from(view.$$('button')).find(
+      (node) => node.textContent === 'Export PDF',
+    ) as HTMLButtonElement;
+    const exportDocx = Array.from(view.$$('button')).find(
+      (node) => node.textContent === 'Export DOCX',
+    ) as HTMLButtonElement;
+    const waitForBodies = async (count: number) => {
+      const deadline = Date.now() + 1_000;
+      while (bodies.length < count && Date.now() < deadline) {
+        await new Promise((done) => setTimeout(done, 5));
+      }
+    };
+    await view.act(async () => {
+      exportPdf.click();
+      await waitForBodies(1);
+    });
+    await view.act(async () => {
+      exportDocx.click();
+      await waitForBodies(2);
+    });
+    expect(bodies).toHaveLength(2);
+    expect(JSON.parse(bodies[0]!).durationMinutes).toBe(4);
+    expect(JSON.parse(bodies[1]!)).not.toHaveProperty('durationMinutes');
+  } finally {
+    URL.createObjectURL = createObjectURL;
+    globalThis.fetch = (async () =>
+      Response.json({
+        flags: { adminDashboard: false },
+      })) as unknown as typeof fetch;
+    await flags.load();
+    globalThis.fetch = originalFetch;
+    window.sessionStorage.clear();
+    view.cleanup();
+  }
 });

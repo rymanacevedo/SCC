@@ -20,7 +20,11 @@ export function EducationSummaryPage(handle: Handle<EducationHubProps>) {
         title="Education summary"
         idField="educationId"
         entryPath="/education-level"
-        addLabel="Add another education entry"
+        addLabel={
+          entries.length === 0
+            ? 'Add an education entry'
+            : 'Add another education entry'
+        }
         entries={sortEducationEntries(entries).map((entry) => ({
           id: entry.educationId,
           title: entry.schoolName || formatEducationCredential(entry),

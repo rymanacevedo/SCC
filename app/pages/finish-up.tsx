@@ -89,9 +89,11 @@ function SectionContent(handle: Handle<{ section: Section; user: User }>) {
           </div>
         );
       case 'education':
+        if (!user.education?.length)
+          return <p className="text-gray-600">No education added</p>;
         return (
           <div className="space-y-4">
-            {sortEducationEntries(user.education ?? []).map((entry) => (
+            {sortEducationEntries(user.education).map((entry) => (
               <div key={entry.educationId}>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <Detail label="School">{entry.schoolName}</Detail>
