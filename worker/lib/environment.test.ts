@@ -162,6 +162,52 @@ describe('environment validation', () => {
     );
   });
 
+  test('the jobs scope hands each Job provider its loopback base URL', () => {
+    expect(
+      validateJobsEnvironment({
+        USAJOBS_API_KEY: 'key',
+        USAJOBS_USER_AGENT: 'jobs@example.com',
+        USAJOBS_BASE_URL: 'http://127.0.0.1:8788',
+        JSEARCH_API_KEY: 'key',
+        JSEARCH_BASE_URL: 'http://127.0.0.1:8788/',
+        JOOBLE_API_KEY: 'key',
+        JOOBLE_BASE_URL: 'http://127.0.0.1:9000',
+      }),
+    ).toEqual({
+      dailyLimit: 100,
+      usajobs: {
+        apiKey: 'key',
+        userAgent: 'jobs@example.com',
+        baseUrl: 'http://127.0.0.1:8788',
+      },
+      jsearch: { apiKey: 'key', baseUrl: 'http://127.0.0.1:8788/' },
+      jooble: { apiKey: 'key', baseUrl: 'http://127.0.0.1:9000' },
+    });
+  });
+
+  test.each(
+    ['USAJOBS_BASE_URL', 'JSEARCH_BASE_URL', 'JOOBLE_BASE_URL'].flatMap((key) =>
+      [
+        '',
+        'nope',
+        'https://jobs.example',
+        'https://127.0.0.1:8788',
+        'http://127.0.0.1',
+        'http://127.0.0.1:8788@jobs.example',
+        'http://127.0.0.1:8788.jobs.example',
+        'http://127.0.0.1.jobs.example:8788',
+        'http://user@127.0.0.1:8788',
+        'http://127.0.0.1:8788/api',
+        'http://127.0.0.1:8788\n',
+        'http://localhost:8788',
+      ].map((url) => [key, url]),
+    ),
+  )('the jobs scope refuses to send keys to %s=%p', (key, url) => {
+    expect(() =>
+      validateJobsEnvironment({ JSEARCH_API_KEY: 'key', [key]: url }),
+    ).toThrow(EnvironmentValidationError);
+  });
+
   test('the webhook scope needs only the pepper and a Svix signing secret', () => {
     expect(
       validateWebhookEnvironment({

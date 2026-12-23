@@ -5,8 +5,7 @@ import {
   flagNames,
   resolveFlags,
 } from '../shared/flags.ts';
-import { EMAIL_CODE_ACTION } from '../shared/visitor.ts';
-import { flowStubbed } from './lib/turnstile.ts';
+import { emailStubbed, jobSearchStubbed } from './lib/flow-stub.ts';
 
 export interface FlagsEnv {
   FLAGS: Pick<Flagship, 'getBooleanValue'>;
@@ -46,7 +45,8 @@ export async function adminDashboardEnabled(env: object) {
 
 export async function workerFlags(env: object) {
   const flags = await readFlags({ FLAGS: flagsBinding(env) }, FLAG_DEFAULTS);
-  if (flowStubbed(env, EMAIL_CODE_ACTION)) flags.personalHistory = true;
+  if (emailStubbed(env)) flags.personalHistory = true;
+  if (jobSearchStubbed(env)) flags.jobSearchDemo = true;
   return flags;
 }
 

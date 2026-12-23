@@ -21,7 +21,7 @@ A Test that drives the real API router with a request and asserts the HTTP contr
 _Avoid_: route test, integration test, API test
 
 ### Flow test
-A Test that drives the built app in a real browser through a user journey, with the model and the email provider stubbed. The only kind that can prove navigation, history, and the rendering-model must-checks. Runs by explicit path, never under a bare `bun test` or a git hook.
+A Test that drives the built app in a real browser through a user journey, with the model, the email provider and the Job providers stubbed. The only kind that can prove navigation, history, and the rendering-model must-checks. Runs by explicit path, never under a bare `bun test` or a git hook.
 _Avoid_: e2e, end-to-end test, browser test, smoke test
 
 ### Eval

@@ -1,0 +1,221 @@
+# Job search: rollout and rollback
+
+The SCC [Flagship](./feature-flags.md) flag `jobSearchDemo` defaults to **off**.
+It controls the **Find matching jobs** link on Preview, the `/jobs` page and
+`POST /api/jobs/search`. A person runs every step here. Turn the flag on only
+after the open checks and gates 1 to 4 are done.
+
+`APP_ID` is `60edd5e7-cc0b-4bb1-a9cd-db6decd34208`. Run commands from the repo root.
+
+## Open checks before the flag is turned on
+
+None of these has been done. No live Job provider or model was called while the
+feature was built, so provider behavior below comes from documentation and stubs.
+
+### Live Job providers
+
+Call each provider once with its real key, from your own machine. Keys come from
+shell variables, so they stay out of this file. JSearch allows 200 requests a month
+and Jooble's key has a reported lifetime cap of 500, so do not repeat these.
+
+```sh
+curl -sS -i -H "x-api-key: $JSEARCH_API_KEY" \
+  'https://api.openwebninja.com/jsearch/search-v2?query=warehouse%20in%20Denver%2C%20Colorado&num_pages=1&country=us&date_posted=month&radius=40'
+
+curl -sS -i -H 'Content-Type: application/json' \
+  -d '{"keywords":"warehouse","location":"Denver, Colorado","radius":"40","ResultOnPage":20}' \
+  "https://jooble.org/api/$JOOBLE_API_KEY"
+
+curl -sS -i -H "Authorization-Key: $USAJOBS_API_KEY" -H "User-Agent: $USAJOBS_USER_AGENT" \
+  'https://data.usajobs.gov/api/search?Keyword=clerk&LocationName=Denver%2C%20Colorado&ResultsPerPage=10&Fields=Full'
+```
+
+| Provider | Check |
+|---|---|
+| JSearch | `/search-v2` answers with `data.jobs[]` or `data[]`. |
+| JSearch | `job_state`, `job_location` and `job_country` place the jobs in Colorado. |
+| JSearch | `job_apply_is_direct` and `is_direct` are true only for the employer's own site. If Indeed or Dice links are marked direct, the page wrongly says "Apply directly". |
+| JSearch | Which status an exhausted quota returns, and whether it sends `Retry-After`. Take this from the vendor or its dashboard; do not use up the quota to find out. |
+| Jooble | `Denver, Colorado` and a text `radius` are accepted. |
+| Jooble | `location` reads as `City, ST` or `City, Colorado`. SCC drops any other form. |
+| Jooble | Titles and company names contain no HTML. SCC cleans only `snippet`. |
+| Jooble | Which status a used-up key returns. SCC cools down on `429` only, so a `403` would fail again on every failover. |
+| USAJOBS | `RemoteIndicator` and `TeleworkEligible` are in `UserArea.Details`. |
+| USAJOBS | Several cities joined with `;` work in `LocationName`: repeat the call with `Denver, Colorado;Aurora, Colorado`. |
+
+### Match analysis Eval
+
+The pass bars have not been measured. See gate 3.
+
+### Product and content review
+
+- **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) says answers
+  go to the AI provider. Job search also sends a search term to the Job providers:
+  the role focus or, when that is blank, a job title, skill or degree from the
+  Resume. It sends the chosen area and work arrangement too. The maintainer decides
+  the wording; the page has not been changed.
+- **Area table.** Someone who knows Colorado reviews the cities, hubs and radius
+  values in [areas.ts](../../worker/services/jobs/areas.ts). A city missing from its
+  area is dropped from that area's results.
+- **Fair-chance links.** Open `https://www.honestjobs.com` and
+  `https://www.connectingcolorado.gov` from `/jobs`. The addresses have not been
+  checked.
+- **Hybrid and telework behavior.** Decide whether these are acceptable:
+  - JSearch reports remote work only, so a **Hybrid** search never shows a JSearch
+    Opening but still spends one of its monthly requests.
+  - A telework-eligible USAJOBS Opening counts as hybrid, so an **On-site** search
+    leaves it out.
+  - An Opening with no stated work arrangement appears under **Any** and **On-site**.
+- **JSearch quota.** The default 100 searches a day can use 200 monthly requests in
+  two days. After that Jooble carries private-sector results. Lower
+  `JOB_SEARCH_DAILY_LIMIT` or accept this.
+
+### JSearch bad-key cooldown
+
+SCC reads a JSearch `402`, `403` or `429` as a used-up quota and skips JSearch for
+`Retry-After`, or 24 hours without it. A wrong key also returns `403`, so it looks
+the same. Correcting the key does not clear the cooldown; it runs to its end.
+Confirm the key with the call above **before** uploading it, and check `httpStatus`
+on the first live search.
+
+## Gate 1: deploy with the flag off
+
+1. Before deploying, check that Flagship has `jobSearchDemo` off:
+
+   ```sh
+   bunx wrangler flagship flags list 60edd5e7-cc0b-4bb1-a9cd-db6decd34208
+   ```
+
+2. Deploy. From an allowed country, check `GET /api/flags` for
+   `flags.jobSearchDemo: false`. A missing key means the deployed code is too old.
+3. Check that the API answers `404`:
+
+   ```sh
+   curl -sS -i -X POST -H 'Content-Type: application/json' -d '{}' \
+     https://<app host>/api/jobs/search
+   ```
+
+   A `400` means the flag is on. `403`, `405` and `415` are answered before the flag
+   is read and prove nothing.
+4. Open `/jobs` in a browser and check for the not-found page. Do not use `curl`:
+   the Worker serves the app document with `200` for every page, and the app then
+   shows the `404`.
+5. Check that Preview has no **Find matching jobs** link.
+
+## Gate 2: secrets
+
+```sh
+bunx wrangler secret put USAJOBS_API_KEY
+bunx wrangler secret put USAJOBS_USER_AGENT
+bunx wrangler secret put JSEARCH_API_KEY
+bunx wrangler secret put JOOBLE_API_KEY
+bunx wrangler secret list
+```
+
+- `USAJOBS_USER_AGENT` is the email address registered with the USAJOBS key.
+  USAJOBS is skipped unless both values are set.
+- With no provider configured, every search answers `500`.
+- Confirm that `USAJOBS_BASE_URL`, `JSEARCH_BASE_URL` and `JOOBLE_BASE_URL` are
+  neither secrets nor vars. They exist for Flow tests. The Worker accepts only
+  `http://127.0.0.1:<port>`, so it can never send a key to another host; any other
+  value makes every search answer `500`.
+- Confirm that Workers traces are off for `scc` in the dashboard. Jooble's key is in
+  its URL path, and a trace records outbound URLs. `wrangler.jsonc` turns traces
+  off, but a dashboard setting could turn them on.
+- Check again that `GET /api/flags` returns `jobSearchDemo: false`.
+
+Optional vars:
+
+- `JOB_SEARCH_DAILY_LIMIT`: searches per UTC day across all visitors. Defaults to `100`.
+- `JOBS_OPENAI_MODEL`: model for Match analysis. Falls back to `OPENAI_MODEL`.
+
+## Gate 3: Match analysis Eval and human verdict
+
+Follow [evals/job-match.md](../../evals/job-match.md). With `OPENAI_API_KEY` and
+`GEMINI_API_KEY` in `.dev.vars`, run:
+
+```sh
+bun run evals job-match --judge <Gemini model id> --run preflip-1
+```
+
+- It makes 30 paid generations and 30 paid judgements: 15 fixtures, 2 runs each.
+- The maintainer chooses the judge id. None has been confirmed.
+- Exit `0` is a pass and `1` a fail. On `2`, run the same command again to finish it.
+- All four bars must pass: deterministic checks, judge score, cost and latency.
+- A person then reads `.cache/evals/job-match/preflip-1/report.md`, fills in the
+  verdict and attaches the report to #408.
+- Run it again after any change to the prompt, schema or fixtures.
+
+## Gate 4: automated checks
+
+All must pass on the commit that is deployed:
+
+```sh
+bun run test
+bun run test:e2e
+bun run env:check
+bun run typecheck
+bun run check
+```
+
+CI does not run `bun run test:e2e`, so run it by hand.
+
+## Gate 5: turn it on
+
+```sh
+bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 jobSearchDemo --variation on
+```
+
+1. Check that `GET /api/flags` returns `jobSearchDemo: true` and reload the app.
+2. With a test Resume, open Preview, choose **Find matching jobs** and search one
+   area. Check the Turnstile dialog, the results, one outbound link, a gap link and a
+   saved opening.
+3. In Workers Logs, find that search's `job_search_usage` entry. `usajobs` and
+   `jsearch` should both be `ok`. If `jsearch` has `httpStatus: 403`, check its key.
+4. Search a role that finds nothing and check the empty state.
+5. Turn the flag off with the rollback command, confirm the `404` from gate 1, then
+   turn it on again. This proves the rollback before you need it.
+
+### Rollback
+
+```sh
+bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 jobSearchDemo --variation off
+```
+
+It applies to the next request and needs no deploy. Open tabs keep showing the page
+until reload, but their searches answer `404`. Resumes, Suggestions and Exports are
+not affected. Keep the secrets in place.
+
+### After the soak
+
+[#337](https://github.com/rymanacevedo/SCC/issues/337) tracks removing the flag. Its
+title mentions fictional listings; those belonged to the prototype and are not in
+this code.
+
+## Monitoring
+
+Each search that passes the guards and limits logs one `job_search_usage` entry. It
+holds no Resume text, role focus, IP address or link.
+
+| Field or category | Meaning |
+|---|---|
+| `providers.<name>.status` | `ok`, `error`, `timeout`, `aborted`, or `cooldown` (skipped) |
+| `providers.<name>.httpStatus` | The provider's status when it failed |
+| `partialSources: true` | USAJOBS, or all private-sector providers, failed |
+| JSearch not `ok`, Jooble `ok` | Normal failover; `partialSources` stays `false` |
+| `droppedCandidateIds` | Matches the model returned for Openings it was not given |
+| `llmLatencyMs`, `totalLatencyMs` | Compare with the Eval's latency bar |
+| `budget_rejected` with route `/api/jobs/search` | A search limit was reached |
+| `provider_cooldown_unavailable` | A cooldown was not stored; the search still answered |
+
+A Jooble `403` means a bad key. It sets no cooldown, so it repeats on each failover.
+
+Limits: 10 searches per Resume per UTC day, 20 per network per minute, and
+`JOB_SEARCH_DAILY_LIMIT` across all visitors. A failed search still counts.
+
+## Flow tests
+
+`bun run test:e2e` runs `e2e/job-search.e2e.ts` with every provider and the model
+answered by the loopback stub ([e2e/README.md](../../e2e/README.md)). The Worker
+returns `jobSearchDemo: true` only when the model and all three Job providers use
+`http://127.0.0.1:8788` with the key `flow-stub`. Flagship is not changed.

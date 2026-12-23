@@ -71,8 +71,11 @@ const OPTIONAL_WORKER_KEYS = [
   'JOB_SEARCH_DAILY_LIMIT',
   'USAJOBS_API_KEY',
   'USAJOBS_USER_AGENT',
+  'USAJOBS_BASE_URL',
   'JSEARCH_API_KEY',
+  'JSEARCH_BASE_URL',
   'JOOBLE_API_KEY',
+  'JOOBLE_BASE_URL',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
@@ -277,6 +280,13 @@ const FLOW_TEST_VALUES = {
   OPENAI_MODEL: 'gpt-5-nano',
   RESEND_API_KEY: 'flow-stub',
   RESEND_BASE_URL: 'http://127.0.0.1:8788',
+  USAJOBS_API_KEY: 'flow-stub',
+  USAJOBS_USER_AGENT: 'flow-stub',
+  USAJOBS_BASE_URL: 'http://127.0.0.1:8788',
+  JSEARCH_API_KEY: 'flow-stub',
+  JSEARCH_BASE_URL: 'http://127.0.0.1:8788',
+  JOOBLE_API_KEY: 'flow-stub',
+  JOOBLE_BASE_URL: 'http://127.0.0.1:8788',
 };
 
 function workerAccepts(values: Record<string, string>): boolean {
@@ -383,6 +393,22 @@ const SCHEMA_CASES: SchemaCase[] = [
     { JOB_SEARCH_DAILY_LIMIT: '0' },
     false,
     { key: 'JOB_SEARCH_DAILY_LIMIT', reason: MATCH },
+  ),
+  ...['USAJOBS_BASE_URL', 'JSEARCH_BASE_URL', 'JOOBLE_BASE_URL'].flatMap(
+    (key) => [
+      changed(
+        `a ${key} that is not loopback`,
+        { [key]: 'https://jobs.example' },
+        false,
+        { key, reason: MATCH },
+      ),
+      changed(
+        `a ${key} that hides another host behind loopback`,
+        { [key]: 'http://127.0.0.1:8788@jobs.example' },
+        false,
+        { key, reason: MATCH },
+      ),
+    ],
   ),
   changed('a three-letter country code', { ALLOWED_COUNTRIES: 'USA' }, false, {
     key: 'ALLOWED_COUNTRIES',

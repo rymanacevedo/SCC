@@ -20,6 +20,11 @@ export const openAiEnvironmentSchema = z.object({
 
 export const DEFAULT_JOB_SEARCH_DAILY_LIMIT = 100;
 
+const loopbackUrlSchema = z
+  .string()
+  .regex(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/?$/)
+  .optional();
+
 export const jobsEnvironmentSchema = z.object({
   JOB_SEARCH_DAILY_LIMIT: z
     .string()
@@ -27,8 +32,11 @@ export const jobsEnvironmentSchema = z.object({
     .optional(),
   USAJOBS_API_KEY: z.string().min(1).optional(),
   USAJOBS_USER_AGENT: z.string().min(1).optional(),
+  USAJOBS_BASE_URL: loopbackUrlSchema,
   JSEARCH_API_KEY: z.string().min(1).optional(),
+  JSEARCH_BASE_URL: loopbackUrlSchema,
   JOOBLE_API_KEY: z.string().min(1).optional(),
+  JOOBLE_BASE_URL: loopbackUrlSchema,
 });
 
 export const turnstileEnvironmentSchema = z.object({
@@ -94,9 +102,9 @@ export type TimelineEnvSchema = {
 
 export type JobsEnvSchema = {
   dailyLimit: number;
-  usajobs?: { apiKey: string; userAgent: string };
-  jsearch?: { apiKey: string };
-  jooble?: { apiKey: string };
+  usajobs?: { apiKey: string; userAgent: string; baseUrl?: string };
+  jsearch?: { apiKey: string; baseUrl?: string };
+  jooble?: { apiKey: string; baseUrl?: string };
 };
 
 export type WebhookEnvSchema = {
@@ -183,16 +191,27 @@ export function validateJobsEnvironment(envFromContext: object): JobsEnvSchema {
   const {
     USAJOBS_API_KEY,
     USAJOBS_USER_AGENT,
+    USAJOBS_BASE_URL,
     JSEARCH_API_KEY,
+    JSEARCH_BASE_URL,
     JOOBLE_API_KEY,
+    JOOBLE_BASE_URL,
   } = parsed;
   const providers: Omit<JobsEnvSchema, 'dailyLimit'> = {
     ...(USAJOBS_API_KEY &&
       USAJOBS_USER_AGENT && {
-        usajobs: { apiKey: USAJOBS_API_KEY, userAgent: USAJOBS_USER_AGENT },
+        usajobs: {
+          apiKey: USAJOBS_API_KEY,
+          userAgent: USAJOBS_USER_AGENT,
+          baseUrl: USAJOBS_BASE_URL,
+        },
       }),
-    ...(JSEARCH_API_KEY && { jsearch: { apiKey: JSEARCH_API_KEY } }),
-    ...(JOOBLE_API_KEY && { jooble: { apiKey: JOOBLE_API_KEY } }),
+    ...(JSEARCH_API_KEY && {
+      jsearch: { apiKey: JSEARCH_API_KEY, baseUrl: JSEARCH_BASE_URL },
+    }),
+    ...(JOOBLE_API_KEY && {
+      jooble: { apiKey: JOOBLE_API_KEY, baseUrl: JOOBLE_BASE_URL },
+    }),
   };
   if (Object.keys(providers).length === 0)
     throw new EnvironmentValidationError(

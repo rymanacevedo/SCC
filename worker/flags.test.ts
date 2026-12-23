@@ -62,3 +62,35 @@ test('only the complete Flow setup overrides an off personalHistory flag', async
     true,
   );
 });
+
+test('only the complete Flow setup overrides an off jobSearchDemo flag', async () => {
+  const { env, reads } = stubBinding({ jobSearchDemo: false });
+  const stubbed = {
+    ...env,
+    OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
+    OPENAI_API_KEY: 'flow-stub',
+    USAJOBS_BASE_URL: 'http://127.0.0.1:8788',
+    USAJOBS_API_KEY: 'flow-stub',
+    JSEARCH_BASE_URL: 'http://127.0.0.1:8788',
+    JSEARCH_API_KEY: 'flow-stub',
+    JOOBLE_BASE_URL: 'http://127.0.0.1:8788',
+    JOOBLE_API_KEY: 'flow-stub',
+  };
+  const flags = await workerFlags(stubbed);
+  expect(flags.jobSearchDemo).toBe(true);
+  expect(flags.personalHistory).toBe(false);
+  expect(reads).toContainEqual(['jobSearchDemo', false]);
+
+  const incomplete = Object.keys(stubbed)
+    .filter((key) => key !== 'FLAGS')
+    .flatMap((key) => [
+      { ...stubbed, [key]: undefined },
+      {
+        ...stubbed,
+        [key]: key.endsWith('_KEY') ? 'live-key' : 'http://127.0.0.1:9999',
+      },
+    ]);
+  expect(incomplete).toHaveLength(16);
+  for (const values of incomplete)
+    expect((await workerFlags(values)).jobSearchDemo).toBe(false);
+});
