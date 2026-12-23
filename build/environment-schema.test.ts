@@ -21,6 +21,7 @@ import {
   STUB_SECRETS,
   useEnvironmentProjects,
 } from './environment-fixture.ts';
+import { TARGET_ALLOWLIST } from './secrets.ts';
 
 const project = useEnvironmentProjects();
 
@@ -240,6 +241,13 @@ test('the environment schema marks the fourteen credentials as secrets and nothi
     'USAJOBS_API_KEY',
     'USAJOBS_USER_AGENT',
   ]);
+}, SPAWN_TIMEOUT);
+
+test('every secret can be synced from Bitwarden or is never stored there', () => {
+  const neverStored = ['BWS_ACCESS_TOKEN', 'SCC_E2E_WEBHOOK_SECRET'];
+  const synced = new Set(Object.values(TARGET_ALLOWLIST).flat());
+
+  expect([...synced, ...neverStored].sort()).toEqual(loadedSchema().secretKeys);
 }, SPAWN_TIMEOUT);
 
 test('every Wrangler var is a declared key that is not a secret', () => {

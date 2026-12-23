@@ -29,6 +29,12 @@ const project = useEnvironmentProjects();
 
 const VALID_PEPPER = 'pepper-value-with-at-least-32-characters-12345';
 const VALID_WEBHOOK_SECRET = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
+const JOB_PROVIDER_SECRETS = {
+  JOOBLE_API_KEY: 'jooble-stub',
+  JSEARCH_API_KEY: 'jsearch-stub',
+  USAJOBS_API_KEY: 'usajobs-stub',
+  USAJOBS_USER_AGENT: 'jobs@example.com',
+};
 const VALID_LOCAL_SECRETS = {
   EMAIL_HASH_PEPPER: VALID_PEPPER,
   GEMINI_API_KEY: 'gemini-secret-value-123',
@@ -179,6 +185,32 @@ describe('validateTargetSecrets', () => {
         validateTargetSecrets(
           'production',
           VALID_PRODUCTION_SECRETS,
+          directory,
+          environment,
+        ),
+      ).toEqual({ ok: true });
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  test.each([
+    ['local', VALID_LOCAL_SECRETS],
+    ['preview', VALID_PREVIEW_SECRETS],
+    ['production', VALID_PRODUCTION_SECRETS],
+  ] as const)(
+    'accepts the Job provider keys for %s',
+    (target, secrets) => {
+      const { directory, environment } = project({
+        previewVars: {
+          ALLOWED_COUNTRIES: 'US',
+          GITHUB_REPO: 'owner/repo',
+        },
+      });
+
+      expect(
+        validateTargetSecrets(
+          target,
+          { ...secrets, ...JOB_PROVIDER_SECRETS },
           directory,
           environment,
         ),

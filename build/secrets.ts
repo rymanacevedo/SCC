@@ -53,8 +53,16 @@ export interface CommandResult {
 
 export type CommandRunner = (request: CommandRequest) => CommandResult;
 
+const JOB_PROVIDER_KEYS = [
+  'JOOBLE_API_KEY',
+  'JSEARCH_API_KEY',
+  'USAJOBS_API_KEY',
+  'USAJOBS_USER_AGENT',
+] as const;
+
 export const TARGET_ALLOWLIST: Record<SecretTarget, readonly string[]> = {
   local: [
+    ...JOB_PROVIDER_KEYS,
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
@@ -65,12 +73,14 @@ export const TARGET_ALLOWLIST: Record<SecretTarget, readonly string[]> = {
     'TURNSTILE_SECRET_KEY',
   ],
   preview: [
+    ...JOB_PROVIDER_KEYS,
     'EMAIL_HASH_PEPPER',
     'OPENAI_API_KEY',
     'RESEND_API_KEY',
     'TURNSTILE_SECRET_KEY',
   ],
   production: [
+    ...JOB_PROVIDER_KEYS,
     'EMAIL_HASH_PEPPER',
     'GITHUB_TOKEN',
     'OPENAI_API_KEY',

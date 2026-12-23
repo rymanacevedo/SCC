@@ -114,12 +114,24 @@ would then ask JSearch on every search.
 
 ## Gate 2: secrets
 
+Add `USAJOBS_API_KEY`, `USAJOBS_USER_AGENT`, `JSEARCH_API_KEY` and
+`JOOBLE_API_KEY` to the `scc-production` project in Bitwarden, then sync them. See
+[the Secrets Manager runbook](./secrets-manager.md) for setup and tokens. The sync
+uploads every secret in the project, so read the names in the dry run first.
+
 ```sh
-bunx wrangler secret put USAJOBS_API_KEY
-bunx wrangler secret put USAJOBS_USER_AGENT
-bunx wrangler secret put JSEARCH_API_KEY
-bunx wrangler secret put JOOBLE_API_KEY
+BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production --dry-run
+BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production
 bunx wrangler secret list
+```
+
+To test on one live Worker Preview, add the keys to `scc-preview` and pass the
+branch. The next sync without `--preview-name` also puts them on Previews Base, so
+every new preview could then spend the same provider quotas.
+
+```sh
+BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --preview-name <branch> --dry-run
+BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --preview-name <branch>
 ```
 
 - `USAJOBS_USER_AGENT` is the email address registered with the USAJOBS key.

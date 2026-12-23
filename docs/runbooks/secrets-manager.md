@@ -43,6 +43,10 @@ Only `@sensitive` keys from the **Environment schema** (`.env.schema`) belong in
 | `EMAIL_HASH_PEPPER` | Optional | Optional (Personal history testing) | Required (Personal history) | Rotating or deleting orphans every **Resume timeline**. |
 | `RESEND_API_KEY` | Optional | Optional (Personal history testing) | Required (Personal history) | Sends **Verification codes**. |
 | `RESEND_WEBHOOK_SECRET` | Optional | **Blocked** | Required (Personal history) | Svix `whsec_...` secret; production webhook only ([ADR-0004](../adr/0004-worker-previews.md)). |
+| `USAJOBS_API_KEY` | Optional (live local job search) | Optional (job search testing) | Required (job search) | USAJOBS is skipped unless `USAJOBS_USER_AGENT` is set too. |
+| `USAJOBS_USER_AGENT` | Optional | Optional (job search testing) | Required (job search) | Email address registered with the USAJOBS key. |
+| `JSEARCH_API_KEY` | Optional | Optional (job search testing) | Optional (job search) | 200 requests a month per key, shared by every environment that uses the same key. |
+| `JOOBLE_API_KEY` | Optional | Optional (job search testing) | Optional (job search) | Reported lifetime cap of 500 requests per key. |
 | `GEMINI_API_KEY` | Optional (**Eval**s only) | **Blocked** | **Blocked** | Local-only; never upload to Cloudflare. |
 | `GH_TOKEN` | Optional (Sandcastle) | **Blocked** | **Blocked** | Routed exclusively to `.sandcastle/.env` (`0600`), never `.dev.vars`. |
 | `SCC_E2E_WEBHOOK_SECRET` | Not stored | **Blocked** | **Blocked** | Generated dynamically by the **Flow test** runner. |
