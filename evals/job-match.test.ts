@@ -3,9 +3,11 @@ import type { JobMatchAnalysis } from '../shared/schemas/jobs.ts';
 import { jobMatchFixtures } from './fixtures/job-match.ts';
 import {
   gradeRun,
+  isComplete,
   JUDGE_DIMENSIONS,
   type Judgement,
   type Sample,
+  sampleIds,
 } from './job-match.ts';
 
 const LUNA = { input: 0.1, output: 0.5 };
@@ -407,5 +409,81 @@ describe('incomplete runs', () => {
 
     expect(result.verdict).toBe('inconclusive');
     expect(result.incomplete).toHaveLength(30);
+  });
+
+  test('treats deterministic-failed samples and skipped-judge smoke samples as complete', () => {
+    const zeroFit = jobMatchFixtures.find(
+      ({ label }) => label === 'edge-zero-fit',
+    );
+    if (!zeroFit) throw new Error('missing edge-zero-fit fixture');
+
+    const deterministicFailed: Sample = {
+      ...sample('edge-zero-fit', 1, {
+        generation: completed([match('0')]),
+        judgement: undefined,
+      }),
+    };
+    const smokeUnjudged: Sample = sample('denver-warehouse', 1, {
+      judgement: undefined,
+    });
+
+    expect(isComplete(deterministicFailed, zeroFit)).toBe(true);
+    expect(isComplete(smokeUnjudged, undefined, { skipJudge: true })).toBe(
+      true,
+    );
+    expect(isComplete(smokeUnjudged)).toBe(false);
+  });
+});
+
+describe('sampleIds and smoke fixtures', () => {
+  test('orders sampleIds fixture-major to maximize prompt cache reuse', () => {
+    const subset = jobMatchFixtures.slice(0, 2);
+    expect(sampleIds(subset, 2)).toEqual([
+      { fixture: subset[0]?.label, repetition: 1 },
+      { fixture: subset[0]?.label, repetition: 2 },
+      { fixture: subset[1]?.label, repetition: 1 },
+      { fixture: subset[1]?.label, repetition: 2 },
+    ]);
+  });
+
+  test('tags 4 representative fixtures for smoke runs', () => {
+    expect(
+      jobMatchFixtures
+        .filter(({ smoke }) => smoke)
+        .map(({ label }) => label)
+        .toSorted(),
+    ).toEqual([
+      'edge-prompt-injection',
+      'edge-zero-fit',
+      'mix-jooble-failover',
+      'sparse-title-only',
+    ]);
+  });
+});
+
+describe('actual eval spend tracking', () => {
+  test('computes actual spend separately from the worst-case cost bar', () => {
+    const result = gradeRun({
+      samples: fullRun((entry) => ({
+        ...entry,
+        usage: {
+          inputTokens: 10_000,
+          outputTokens: 2000,
+          cachedInputTokens: 8000,
+        },
+        judgeUsage: { inputTokens: 3000, outputTokens: 500 },
+      })),
+      fixtures: jobMatchFixtures,
+      pricing: { input: 0.1, output: 0.5, cachedInput: 0.01 },
+      judgePricing: { input: 0.3, output: 2.5 },
+      judgeFreeTier: true,
+    });
+
+    expect(result.bars.cost.mean).toBeCloseTo(0.002, 10);
+    expect(result.actualCost.generationUsd).toBeCloseTo(30 * 0.00128, 10);
+    expect(result.actualCost.judgeUsd).toBe(0);
+    expect(result.actualCost.totalUsd).toBeCloseTo(30 * 0.00128, 10);
+    expect(result.actualCost.cachedInputTokens).toBe(30 * 8000);
+    expect(result.actualCost.judgeFreeTier).toBe(true);
   });
 });
