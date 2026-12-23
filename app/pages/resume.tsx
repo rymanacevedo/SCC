@@ -1,6 +1,8 @@
 import type { Handle } from 'remix/component';
 import { flags, watchFlags } from '../flags.ts';
+import { NextStepCallout } from '../jobs/next-step-callout.tsx';
 import { JOBS_PAGE } from '../jobs/paths.ts';
+import { matchableSections } from '../jobs/request.ts';
 import { ExportControls } from '../resume/export-controls.tsx';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
@@ -19,11 +21,25 @@ export interface ResumeProps {
 }
 
 export function ResumePage(handle: Handle<ResumeProps>) {
+  let callout: 'waiting' | 'shown' | 'dismissed' = 'waiting';
+  function revealCallout() {
+    if (callout !== 'waiting' || handle.signal.aborted) return;
+    callout = 'shown';
+    void handle.update();
+  }
+  function dismissCallout() {
+    callout = 'dismissed';
+    void handle.update();
+  }
   handle.queueTask(() => {
     watchFlags(handle);
   });
   return () => {
     const { outline, user, error } = handle.props;
+    const offersJobs =
+      user !== undefined &&
+      flags.current().jobSearchDemo &&
+      matchableSections(user).length > 0;
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeading
@@ -32,6 +48,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         />
         <ExportControls
           outline={outline}
+          onExported={revealCallout}
           leading={
             user ? (
               <ButtonLink href={editingPath(user)} variant="secondary">
@@ -40,13 +57,18 @@ export function ResumePage(handle: Handle<ResumeProps>) {
             ) : null
           }
           trailing={
-            user && flags.current().jobSearchDemo ? (
+            offersJobs ? (
               <ButtonLink href={JOBS_PAGE} variant="add">
                 Find matching jobs
               </ButtonLink>
             ) : null
           }
         />
+        <div aria-live="polite">
+          {offersJobs && callout === 'shown' ? (
+            <NextStepCallout onDismiss={dismissCallout} />
+          ) : null}
+        </div>
         {error ? (
           <div className="mb-4">
             <Alert tone="error">{error}</Alert>
@@ -55,7 +77,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
         <div className={cardClass('outlined', 'p-8')}>
           <Preview outline={outline} />
         </div>
-        {user ? <SaveDock user={user} /> : null}
+        {user ? <SaveDock user={user} onSaved={revealCallout} /> : null}
       </div>
     );
   };

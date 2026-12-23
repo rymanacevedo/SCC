@@ -1,8 +1,8 @@
 # Job search: rollout and rollback
 
 The SCC [Flagship](./feature-flags.md) flag `jobSearchDemo` defaults to **off**.
-It controls the **Find matching jobs** link on Preview, the `/jobs` page and
-`POST /api/jobs/search`. A person runs every step here. Turn the flag on only
+It controls the **Find matching jobs** link and callout on Preview, the `/jobs`
+page and `POST /api/jobs/search`. A person runs every step here. Turn the flag on only
 after the open checks and gates 1 to 4 are done.
 
 `APP_ID` is `60edd5e7-cc0b-4bb1-a9cd-db6decd34208`. Run commands from the repo root.
