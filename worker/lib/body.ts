@@ -1,5 +1,5 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
-import { jobFunnelEventSchema } from '../../shared/job-funnel.ts';
+import { JOB_FUNNEL_REQUEST_SIZE } from '../../shared/job-funnel.ts';
 import { JOB_SEARCH_REQUEST_SIZE } from '../../shared/schemas/jobs.ts';
 import { ROLE_IDEAS_REQUEST_SIZE } from '../../shared/schemas/role-ideas.ts';
 import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
@@ -19,20 +19,7 @@ const sizedBodyLimit = (size: {
 export const saveRequestBodyLimit = sizedBodyLimit(SAVE_REQUEST_SIZE);
 export const jobSearchBodyLimit = sizedBodyLimit(JOB_SEARCH_REQUEST_SIZE);
 export const roleIdeasBodyLimit = sizedBodyLimit(ROLE_IDEAS_REQUEST_SIZE);
-
-const longestValue = (values: Iterable<unknown> = []) =>
-  Math.max(0, ...Array.from(values, (value) => String(value).length));
-
-export const jobFunnelBodyLimit = jsonBodyLimit(
-  Math.max(
-    ...jobFunnelEventSchema.def.options.map(({ def }) =>
-      Object.values(def.shape).reduce(
-        (length, field) => length + longestValue(field._zod.values),
-        0,
-      ),
-    ),
-  ),
-);
+export const jobFunnelBodyLimit = sizedBodyLimit(JOB_FUNNEL_REQUEST_SIZE);
 
 export type BoundedJson =
   | { ok: true; value: unknown }
