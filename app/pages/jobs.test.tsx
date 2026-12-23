@@ -11,6 +11,7 @@ import {
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { jobSearchReply, matchedOpening } from '../../test/matched-openings.ts';
 import { roleIdea, roleIdeas } from '../../test/role-ideas.ts';
+import { createSessionStorageMock } from '../../test/storage.ts';
 import { type User, userStorage } from '../user.ts';
 import { JobsPage } from './jobs.tsx';
 
@@ -30,7 +31,7 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-function openWorkbench(props: { user: User } = { user }) {
+function openWorkbench(props: { user: User; error?: string } = { user }) {
   const view = render(<JobsPage {...props} />);
   cleanups.push(() => view.cleanup());
   const act = interactions(view);
@@ -476,6 +477,11 @@ for (const [name, missing, links] of [
     [['Add Experience', '/experience?returnUrl=%2Fjobs']],
   ],
   [
+    'Experience and Skills before either was answered',
+    { experience: undefined, skills: undefined },
+    [['Add Experience', '/experience?returnUrl=%2Fjobs']],
+  ],
+  [
     'Experience and Skills',
     { experience: [], skills: undefined },
     [
@@ -565,6 +571,16 @@ test('opening the workbench counts one visit, however often it updates', async (
     referrerPolicy: 'no-referrer',
     keepalive: true,
   });
+});
+
+test('a page that could not read the User counts no visit until it opens', async () => {
+  const page = openWorkbench({ user: {}, error: 'Unavailable' });
+  await page.settle();
+  expect(page.alerts()).toEqual(['Unavailable']);
+  expect(pinged()).toEqual([]);
+  await page.reload(user);
+  await page.settle();
+  expect(pinged()).toEqual([{ event: 'visit' }]);
 });
 
 test('saving counts the fit level, and unsaving counts nothing', async () => {
@@ -1215,34 +1231,74 @@ for (const [name, stored] of [
   });
 }
 
-test('the Split Workbench works while tab storage refuses the job search', async () => {
+const refuse = () => {
+  throw new DOMException('Refused');
+};
+
+function replaceTabStorage(property: PropertyDescriptor) {
   const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
-  const real = window.sessionStorage;
-  const refuse = (key: string) => {
-    if (key === JOB_SEARCH_KEY) throw new DOMException('Refused');
-  };
   Object.defineProperty(window, 'sessionStorage', {
     configurable: true,
-    value: {
-      getItem: (key: string) => (refuse(key), real.getItem(key)),
-      setItem: (key: string, value: string) => (
-        refuse(key),
-        real.setItem(key, value)
-      ),
-      removeItem: (key: string) => (refuse(key), real.removeItem(key)),
-      clear: () => real.clear(),
-    },
+    ...property,
   });
-  try {
+  cleanups.push(() =>
+    Object.defineProperty(window, 'sessionStorage', original),
+  );
+}
+
+for (const [name, property] of [
+  ['cannot be opened', () => ({ get: refuse })],
+  [
+    'refuses every write',
+    () => ({ value: { ...createSessionStorageMock(), setItem: refuse } }),
+  ],
+  [
+    'refuses every read',
+    () => ({ value: { ...createSessionStorageMock(), getItem: refuse } }),
+  ],
+] as [string, () => PropertyDescriptor][]) {
+  test(`the Split Workbench works while tab storage ${name}`, async () => {
+    replaceTabStorage(property());
     const page = openWorkbench();
     await workOnSearch(page);
+    expect(api.paths()).toEqual([ROLE_IDEAS, SEARCH]);
     expect(page.openings()).toHaveLength(2);
     expect(page.text()).toContain('1 saved');
     page.leave();
     expectUntouched(openWorkbench());
-  } finally {
-    Object.defineProperty(window, 'sessionStorage', original);
-  }
+  });
+
+  test(`while tab storage ${name}, requests share one Resume identifier until the User is cleared`, async () => {
+    replaceTabStorage(property());
+    const proof = stubTurnstile();
+    cleanups.push(() => proof.restore());
+    const page = openWorkbench();
+    await page.search(challenged, found(matchedOpening()));
+    await page.press(brainstormToggle(page));
+    await page.brainstorm(jsonReply({ ideas: roleIdeas(3) }));
+    userStorage.clear();
+    await page.brainstorm(jsonReply({ ideas: roleIdeas(3) }));
+    const [first, verified, ideas, afterClear] = api.headers.map((headers) =>
+      headers.get('X-SCC-Resume'),
+    );
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect([verified, ideas]).toEqual([first, first]);
+    expect(api.headers[1].get('X-SCC-Turnstile')).toBe('proof-1');
+    expect(afterClear).toMatch(/^[0-9a-f-]{36}$/);
+    expect(afterClear).not.toBe(first);
+  });
+}
+
+test('clearing the User while a search waits for verification sends nothing for the cleared Resume', async () => {
+  const proof = stubTurnstile();
+  cleanups.push(() => proof.restore());
+  const page = openWorkbench();
+  await page.search(() => {
+    userStorage.clear();
+    return challenged();
+  });
+  expect(api.paths()).toEqual([SEARCH]);
+  expect(page.alerts()[0]).toContain('verify');
 });
 
 for (const [name, wipe] of [

@@ -386,6 +386,8 @@ export function createApiRouter(
     (await workerFlags(env)).jobSearchDemo
       ? undefined
       : apiError(404, 'Not found');
+  const requireJobSearch: Middleware = async (_context, next) =>
+    (await refuseWithoutJobSearch()) ?? next();
   const admitJobSearch: Middleware = async (context, next) => {
     const started = Date.now();
     const refused = await refuseWithoutJobSearch();
@@ -483,9 +485,7 @@ export function createApiRouter(
           visitorRequests: 10,
         }),
       ],
-      guardsBeforeBody: [
-        async (_context, next) => (await refuseWithoutJobSearch()) ?? next(),
-      ],
+      guardsBeforeBody: [requireJobSearch],
     },
   );
   register(
@@ -570,6 +570,7 @@ export function createApiRouter(
           ...REPORT_BUDGET,
         }),
       ],
+      guardsBeforeBody: [requireJobSearch],
     },
   );
   register(

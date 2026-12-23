@@ -6,7 +6,7 @@ import {
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
-import { JOB_SEARCH_KEY } from './jobs/tab-storage.ts';
+import { JOB_SEARCH_KEY, jobSearchGeneration } from './jobs/tab-storage.ts';
 import {
   BACKUP_KEY,
   createUserStorage,
@@ -382,4 +382,43 @@ test('clearing or replacing the User also wipes the job search, and a refused re
   storage.clear();
   expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
+});
+
+test.each([
+  ['cannot be parsed', '{private content'],
+  [
+    'lost an invalid Section',
+    JSON.stringify({
+      version: 1,
+      timestamp: '2026-10-14T05:44:41.000Z',
+      user: { info, summary: { summary: 3 } },
+      drafts: {},
+    }),
+  ],
+])(
+  'a stored User that %s takes the job search with it, once',
+  (_name, stored) => {
+    const { mock, storage } = setup();
+    mock.setItem(STORAGE_KEY, stored);
+    mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+    const opened = jobSearchGeneration();
+    expect(storage.read().ok).toBe(true);
+    expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+    expect(jobSearchGeneration()).not.toBe(opened);
+
+    mock.setItem(JOB_SEARCH_KEY, 'new shortlist');
+    storage.read();
+    expect(mock.getItem(JOB_SEARCH_KEY)).toBe('new shortlist');
+  },
+);
+
+test('reading a valid User, or a tab without one, keeps the job search', () => {
+  const { mock, storage } = setup();
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  const opened = jobSearchGeneration();
+  storage.read();
+  storage.write('info', info);
+  storage.read();
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
+  expect(jobSearchGeneration()).toBe(opened);
 });

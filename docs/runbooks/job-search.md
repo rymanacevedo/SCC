@@ -274,8 +274,8 @@ be retired only when all three hold for those 2 weeks:
 3. **Real openings.** A person, such as a coach working with visitors, confirms that
    visitors consistently leave with 1 to 3 real, active Colorado Openings, including
    credible ones outside their past field. The **Job search funnel** in AdminDashboard
-   supports this but cannot prove it: it counts actions, not visitors, and does not
-   know whether an Opening is still active.
+   supports this but cannot prove it: it counts unverified actions, not visitors, and
+   does not know whether an Opening is still active.
 
 If one does not hold, fix the cause and keep the flag. Roll back if visitors are
 affected. Record the evidence on #337.
@@ -294,8 +294,9 @@ focus, IP address or link. AdminDashboard counts only the searches the limits le
 
 Role ideas write no `job_search_usage` entry. AdminDashboard shows their tokens and
 status as `RoleIdeas`, and the **Job search funnel** there counts visits, searches with
-results, saves and outbound clicks. Funnel counting is always on: #432 retired the
-`adminDashboard` flag that was to gate it, and `jobSearchDemo` does not gate it either.
+results, saves and outbound clicks. `jobSearchDemo` gates funnel counting: while it is
+off, `POST /api/jobs/funnel` returns `404` and records nothing. While it is on, the
+reports are unverified, so a caller could inflate the counts within the request budget.
 See [Reading the numbers](../admin-dashboard.md#reading-the-numbers).
 
 | Field or category | Meaning |

@@ -129,7 +129,7 @@ An Opening paired with its nested Match analysis, returned by `POST /api/jobs/se
 _Avoid_: job match, search result, scored listing
 
 ### Job-search funnel
-The hourly totals of job-search activity AdminDashboard keeps: visits, searches with at least one Matched opening, Shortlist saves and apply clicks by fit level, and fair-chance board clicks. Each is a bare count per hour and metric, never tied to a visitor or an Opening.
+The hourly totals of job-search activity AdminDashboard keeps: visits, searches with at least one Matched opening, Shortlist saves and apply clicks by fit level, and fair-chance board clicks. Each is a bare count per hour and metric, never tied to a visitor or an Opening. Nothing is counted while `jobSearchDemo` is off. Browser reports are unverified, so the totals are signals, not proof of visits.
 _Avoid_: job analytics, user tracking, conversion events
 
 ## Quality measurement

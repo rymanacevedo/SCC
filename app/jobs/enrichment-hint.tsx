@@ -28,6 +28,12 @@ export function EnrichmentHint(handle: Handle<{ user: User }>) {
     );
     if (!missing.length) return null;
     const names = missing.map((section) => SECTION_LABELS[section]);
+    const links = missing
+      .map((section) => revisitLink(section, user))
+      .filter(
+        ({ href }, index, all) =>
+          all.findIndex((other) => other.href === href) === index,
+      );
     return (
       <aside
         aria-label="Improve your matches"
@@ -37,14 +43,11 @@ export function EnrichmentHint(handle: Handle<{ user: User }>) {
           You can search now. Adding {names.join(' and ')} helps us match your
           transferable skills to more kinds of jobs.
         </p>
-        {missing.map((section) => {
-          const { href, label } = revisitLink(section, user);
-          return (
-            <TextLink key={section} href={href} className="font-medium">
-              {label}
-            </TextLink>
-          );
-        })}
+        {links.map(({ href, label }) => (
+          <TextLink key={href} href={href} className="font-medium">
+            {label}
+          </TextLink>
+        ))}
       </aside>
     );
   };

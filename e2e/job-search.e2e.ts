@@ -109,9 +109,11 @@ test('Preview offers job search once a Section can be matched, and its callout a
   try {
     const envelope = seededEnvelope();
     await seed(page, { ...envelope, user: { info: envelope.user.info } });
-    const flags = page.waitForResponse(isFor('/api/flags'));
     await page.goto('http://localhost:5199/resume');
-    expect((await (await flags).json()).flags.jobSearchDemo).toBe(true);
+    const { flags } = await page.evaluate(async () =>
+      (await fetch('/api/flags')).json(),
+    );
+    expect(flags.jobSearchDemo).toBe(true);
     await exportResume(page, 'PDF');
     expect(await jobSearchLinks(page)).toEqual([]);
 

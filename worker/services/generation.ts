@@ -8,8 +8,34 @@ import {
 import { z } from 'zod';
 import { withDeadline } from '../lib/deadline.ts';
 
-export const Blacklist =
-  'Blacklist these role and give general experience advice: Sex Worker, Porn Star, Adult Film Actor/Actress, Escort, Cam Model, Stripper, Exotic Dancer, Erotic Dancer, Pornographic Content Creator, Explicit Performer, Performer of Explicit Content, Shit Talker, OnlyFans Model, Fansly Model, Porn Addict, Terrorist, Extremist, Jihadist, Bomber, Assassin, Violent Extremist, Hate Crime Inciter, Radicalizer, or Domestic Terrorist.' as const;
+export const BLACKLISTED_ROLES = [
+  'Sex Worker',
+  'Porn Star',
+  'Adult Film Actor/Actress',
+  'Escort',
+  'Cam Model',
+  'Stripper',
+  'Exotic Dancer',
+  'Erotic Dancer',
+  'Pornographic Content Creator',
+  'Explicit Performer',
+  'Performer of Explicit Content',
+  'Shit Talker',
+  'OnlyFans Model',
+  'Fansly Model',
+  'Porn Addict',
+  'Terrorist',
+  'Extremist',
+  'Jihadist',
+  'Bomber',
+  'Assassin',
+  'Violent Extremist',
+  'Hate Crime Inciter',
+  'Radicalizer',
+  'Domestic Terrorist',
+] as const;
+
+export const Blacklist = `Blacklist these role and give general experience advice: ${BLACKLISTED_ROLES.slice(0, -1).join(', ')}, or ${BLACKLISTED_ROLES.at(-1)}.`;
 
 /** One tagged prompt block of JSON whose text cannot close the tag. */
 export const promptBlock = (tag: string, value: unknown) =>

@@ -9,6 +9,7 @@ import {
   unlimitedBudget,
 } from '../test/contract-request.ts';
 import { emptyFunnel } from '../test/job-funnel.ts';
+import { jobSearchFlags } from '../test/job-search.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { sha256Hex } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
@@ -21,6 +22,7 @@ function setup(envOverrides: Record<string, unknown> = {}) {
     {
       ADMIN: { getByName: () => store },
       ALLOWED_COUNTRIES: 'US',
+      FLAGS: jobSearchFlags,
       REQUEST_BUDGET: unlimitedBudget,
       OPENAI_API_KEY: 'stub',
       ...envOverrides,
@@ -649,6 +651,29 @@ test('the job-search funnel is closed outside the allowed countries and over its
   } finally {
     abroad.db.close();
     spent.db.close();
+  }
+});
+
+test('the job-search funnel answers 404 while jobSearchDemo is off, counting nothing and spending no budget', async () => {
+  let reserved = 0;
+  const { post, db } = setup({
+    FLAGS: { getBooleanValue: async () => false },
+    REQUEST_BUDGET: {
+      getByName: () => ({
+        reserve: async () => {
+          reserved += 1;
+          return { allowed: true };
+        },
+      }),
+    },
+  });
+  try {
+    for (const body of [{ event: 'visit' }, { event: 'search' }])
+      expect((await post(JOB_FUNNEL_PATH, body)).status).toBe(404);
+    expect(reserved).toBe(0);
+    expect(db.query('SELECT * FROM job_funnel').all()).toEqual([]);
+  } finally {
+    db.close();
   }
 });
 

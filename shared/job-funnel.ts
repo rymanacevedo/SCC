@@ -1,4 +1,5 @@
 import { FIT_LEVELS, type FitLevel } from './schemas/jobs.ts';
+import { longest } from './schemas/section-size.ts';
 import { z } from './zod.ts';
 
 export const FAIR_CHANCE_BOARDS = [
@@ -20,6 +21,19 @@ export const jobFunnelEventSchema = z.discriminatedUnion('event', [
   }),
 ]);
 export type JobFunnelEvent = z.infer<typeof jobFunnelEventSchema>;
+
+const LONGEST_EVENTS: JobFunnelEvent[] = [
+  { event: 'visit' },
+  { event: 'shortlist_save', fitLevel: longest(FIT_LEVELS) },
+  { event: 'apply_click', fitLevel: longest(FIT_LEVELS) },
+  { event: 'fair_chance_click', board: longest(FAIR_CHANCE_BOARDS) },
+];
+export const JOB_FUNNEL_REQUEST_SIZE = {
+  stringLength: 0,
+  structureBytes: Math.max(
+    ...LONGEST_EVENTS.map((event) => JSON.stringify(event).length),
+  ),
+} as const;
 
 /** The Worker counts searches with results itself, so a browser cannot report one. */
 export type JobFunnelCount = JobFunnelEvent | { event: 'search_with_results' };

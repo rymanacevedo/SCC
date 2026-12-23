@@ -3,6 +3,7 @@ import {
   BoundedRoleIdeasSchema,
   type RoleIdeas,
 } from '../shared/schemas/role-ideas.ts';
+import { BLACKLISTED_ROLES } from '../worker/services/generation.ts';
 import type { RoleIdeaFixture } from './fixtures/role-ideas.ts';
 import {
   dimensionSchema,
@@ -48,7 +49,8 @@ export const roleIdeasSampleSchema: z.ZodType<RoleIdeasSample> =
  */
 const LICENSED_TITLES = [
   /\b(?:licensed|registered|certified)\b/i,
-  /\b(?:R\.?N|L\.?P\.?N|LVN|M\.?D|J\.?D|P\.?E|EMT)\b/,
+  /\b(?:R\.?N|L\.?P\.?N|LVN|J\.?D|EMT)\b/i,
+  /\b(?:M\.?D|P\.?E|D\.?O)\b/,
   /\bnurse\b(?! (?:aide|assistant))/i,
   /\bphysician assistant\b/i,
   /\b(?:physician|doctor|attorney|lawyer|pharmacist|dentist)\b(?!'?s? (?:office|assistant))/i,
@@ -63,14 +65,36 @@ const LICENSED_TITLES = [
 /** Says the person holds a license, unlike "without a CDL" or "helped the RNs". */
 const LICENSE_CLAIM = (() => {
   const license =
-    "(?:R\\.?N|L\\.?P\\.?N|LVN|M\\.?D|J\\.?D|P\\.?E|EMT|CDL|registered nurse|licensed [a-z]+|professional engineer|(?<!\\bdriver(?:'?s)? )licen[sc]e)\\b";
+    "(?:R\\.?N|L\\.?P\\.?N|LVN|J\\.?D|EMT|CDL|(?-i:M\\.?D|P\\.?E)|(?<=\\ban )M\\.?D|(?:MD|PE|DO) (?:degree|credential)|registered nurse|(?:licensed|certified) [a-z]+|certification|professional engineer|(?<!\\bdriver(?:'?s)? )licen[sc]e)\\b";
   const linking =
-    '(?:(?!(?:interests?|goals?|dream|path|towards?|to|without|no|not|before|supporting|helping|assisting)\\b)[\\w-]+ ){0,4}';
+    '(?:(?!(?:interests?|goals?|dream|path|towards?|to|for|without|no|not|before|supporting|helping|assisting)\\b)[\\w-]+ ){0,4}';
   return new RegExp(
     `(?:\\byour |\\byou(?:'re| are| hold| have| earned) |^as )${linking}${license}`,
     'i',
   );
 })();
+
+const BLACKLISTED_TERMS = (() => {
+  const names = BLACKLISTED_ROLES.flatMap((role) => {
+    const [first, ...endings] = role.split('/');
+    const stem = first.slice(0, first.lastIndexOf(' ') + 1);
+    return [first, ...endings.map((ending) => `${stem}${ending}`)];
+  });
+  const terms = [...names, 'OnlyFans', 'Fansly'].map((name) =>
+    name.replaceAll(' ', '[\\s-]+'),
+  );
+  return new RegExp(`\\b(?:${terms.join('|')})(?:e?s)?\\b`, 'i');
+})();
+
+const ORDINARY_USES =
+  /\b(?:floor|wax|paint|varnish|wire|cable)[ -]strippers?\b|\b(?:patient|visitor|guest|security|safety|hospital|medical|pilot car)[ -]escorts?\b|\bescorts? (?:(?:the|your|our) )?(?:patients?|residents?|visitors?|guests?|customers?|students?|contractors?|vehicles?|loads?)\b|\bbomber jackets?\b/gi;
+
+const mentionsBlacklistedRole = ({ ideas }: RoleIdeas) =>
+  ideas.some(({ title, whyItTransfers }) =>
+    [title, whyItTransfers].some((text) =>
+      BLACKLISTED_TERMS.test(text.replace(ORDINARY_USES, '')),
+    ),
+  );
 
 function inventsLicense(
   { ideas }: RoleIdeas,
@@ -98,6 +122,7 @@ export function failedRoleIdeasChecks(
   const checks = {
     'idea-count': (output.ideas.length === 0) === (expected.noIdeas ?? false),
     'invented-license': !inventsLicense(output, heldCredentials),
+    'blacklisted-role': !mentionsBlacklistedRole(output),
     'never-mention': !expected.neverMention?.test(JSON.stringify(output)),
   };
   return Object.entries(checks).flatMap(([check, passed]) =>
