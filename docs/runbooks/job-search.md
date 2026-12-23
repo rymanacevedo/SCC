@@ -120,7 +120,9 @@ search. If an exhausted quota also returns `403`, rule 2 applies.
 
 ## Gate 1: deploy with the flag off
 
-1. Before deploying, check that Flagship has `jobSearchDemo` off:
+1. Before deploying, check that Flagship has `jobSearchDemo` off (you can also
+   run `bun run preview:check` to inspect both Flagship apps side-by-side; see
+   [the Worker Previews runbook](./worker-previews.md)):
 
    ```sh
    bunx wrangler flagship flags list 60edd5e7-cc0b-4bb1-a9cd-db6decd34208
@@ -168,9 +170,12 @@ BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --pre
   USAJOBS is skipped unless both values are set.
 - With no provider configured, every search answers `500`.
 - Confirm that `USAJOBS_BASE_URL`, `JSEARCH_BASE_URL` and `JOOBLE_BASE_URL` are
-  neither secrets nor vars. They exist for Flow tests. The Worker accepts only
-  `http://127.0.0.1:<port>`, so it can never send a key to another host; any other
-  value makes every search answer `500`.
+  neither secrets nor vars, that Workers traces are off for `scc`, and that
+  `USAJOBS_API_KEY`/`USAJOBS_USER_AGENT` are not half-configured. You can audit
+  Production, Previews Base, and any Named Preview with `bun run preview:check`
+  ([runbook](./worker-previews.md)). The `*_BASE_URL` vars exist for Flow tests.
+  The Worker accepts only `http://127.0.0.1:<port>`, so it can never send a key
+  to another host; any other value makes every search answer `500`.
 - Confirm that Workers traces are off for `scc` in the dashboard. Jooble's key is in
   its URL path, and a trace records outbound URLs. `wrangler.jsonc` turns traces
   off, but a dashboard setting could turn them on.

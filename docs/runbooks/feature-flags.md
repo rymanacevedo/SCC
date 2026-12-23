@@ -35,6 +35,7 @@ as the default.
 bunx wrangler flagship flags set <APP_ID> <flagName> --variation on    # on
 bunx wrangler flagship flags set <APP_ID> <flagName> --variation off   # off
 bunx wrangler flagship flags list <APP_ID>                             # what is set
+bun run preview:check                                                  # compare scc and scc-preview
 ```
 
 A flag is on when its default variation is `on`. `flags enable` and

@@ -4,7 +4,9 @@
 
 Before deployment, confirm the Durable Object bindings below, verify the Resend
 domain and webhook, install the three secrets, and check both Turnstile keys on
-the app hostname. Use `bunx wrangler secret list` to inspect secret names.
+the app hostname. Run `bun run preview:check` (see
+[the Worker Previews runbook](./worker-previews.md)) or `bunx wrangler secret list`
+to inspect secret names and pair completeness without exposing values.
 Preserve the existing pepper so saved timelines remain accessible.
 
 After deployment, verify that a signed-out visitor can start a resume without

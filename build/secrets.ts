@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   accessSync,
@@ -16,14 +15,34 @@ import { basename, delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { environmentSchema } from '../worker/lib/environment.ts';
 import {
+  type CloudflareTarget,
+  type CommandRequest,
+  type CommandResult,
+  type CommandRunner,
+  type SecretTarget,
+  TARGET_ALLOWLIST,
+  WRANGLER_BIN,
+  defaultRunCommand,
+  parseWranglerSecretNames,
+  redactValues,
+  wranglerEnvironment,
+  wranglerListArgs,
+} from './cloudflare.ts';
+import {
   checkEnvironment,
   checkValues,
   wranglerPreviewVars,
   wranglerVars,
 } from './environment-check.ts';
 
-export type SecretTarget = 'local' | 'preview' | 'production';
-export type CloudflareTarget = 'preview' | 'production';
+export {
+  TARGET_ALLOWLIST,
+  type CloudflareTarget,
+  type CommandRequest,
+  type CommandResult,
+  type CommandRunner,
+  type SecretTarget,
+} from './cloudflare.ts';
 
 export interface SecretsConfig {
   organizationId: string;
@@ -72,59 +91,6 @@ export interface SyncPlan {
   skippedPepper: boolean;
 }
 
-export interface CommandRequest {
-  command: string;
-  args: string[];
-  cwd: string;
-  env: Record<string, string | undefined>;
-  input?: string;
-}
-
-export interface CommandResult {
-  status: number;
-  stdout: string;
-  stderr: string;
-}
-
-export type CommandRunner = (request: CommandRequest) => CommandResult;
-
-const JOB_PROVIDER_KEYS = [
-  'JOOBLE_API_KEY',
-  'JSEARCH_API_KEY',
-  'USAJOBS_API_KEY',
-  'USAJOBS_USER_AGENT',
-] as const;
-
-export const TARGET_ALLOWLIST: Record<SecretTarget, readonly string[]> = {
-  local: [
-    ...JOB_PROVIDER_KEYS,
-    'EMAIL_HASH_PEPPER',
-    'GEMINI_API_KEY',
-    'GH_TOKEN',
-    'GITHUB_TOKEN',
-    'OPENAI_API_KEY',
-    'RESEND_API_KEY',
-    'RESEND_WEBHOOK_SECRET',
-    'TURNSTILE_SECRET_KEY',
-  ],
-  preview: [
-    ...JOB_PROVIDER_KEYS,
-    'EMAIL_HASH_PEPPER',
-    'OPENAI_API_KEY',
-    'RESEND_API_KEY',
-    'TURNSTILE_SECRET_KEY',
-  ],
-  production: [
-    ...JOB_PROVIDER_KEYS,
-    'EMAIL_HASH_PEPPER',
-    'GITHUB_TOKEN',
-    'OPENAI_API_KEY',
-    'RESEND_API_KEY',
-    'RESEND_WEBHOOK_SECRET',
-    'TURNSTILE_SECRET_KEY',
-  ],
-};
-
 const SECRET_KEY_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const PLAIN_DOTENV_VALUE_PATTERN = /^[A-Za-z0-9_./:@+=,-]+$/;
 const DOTENV_ASSIGNMENT_PATTERN =
@@ -132,13 +98,6 @@ const DOTENV_ASSIGNMENT_PATTERN =
 const PEPPER_KEY = 'EMAIL_HASH_PEPPER';
 const GH_TOKEN_KEY = 'GH_TOKEN';
 const CONFIG_RELATIVE_PATH = join('build', 'secrets-config.json');
-const WRANGLER_BIN = join(
-  import.meta.dirname,
-  '..',
-  'node_modules',
-  '.bin',
-  'wrangler',
-);
 const LOCAL_DEV_MANAGED_KEYS = new Set(
   TARGET_ALLOWLIST.local.filter((key) => key !== GH_TOKEN_KEY),
 );
@@ -223,12 +182,6 @@ const bwsSecretListSchema = z.array(
   }),
 );
 
-const wranglerSecretListSchema = z.array(
-  z.object({
-    name: z.string().min(1),
-  }),
-);
-
 const wranglerDeploymentSchema = z.object({
   id: z.string().min(1),
   created_on: z.string().min(1),
@@ -241,46 +194,6 @@ const wranglerDeploymentSchema = z.object({
     )
     .min(1),
 });
-
-function defaultRunCommand(request: CommandRequest): CommandResult {
-  const run = spawnSync(request.command, request.args, {
-    cwd: request.cwd,
-    env: request.env,
-    encoding: 'utf8',
-    input: request.input,
-  });
-
-  if (run.error) {
-    return {
-      status: 1,
-      stdout: '',
-      stderr: run.error.message,
-    };
-  }
-
-  return {
-    status: run.status ?? 1,
-    stdout: run.stdout ?? '',
-    stderr: run.stderr ?? '',
-  };
-}
-
-function redactValues(
-  text: string,
-  secrets: Record<string, string>,
-  extraValues: readonly string[] = [],
-): string {
-  const values = [...new Set([...Object.values(secrets), ...extraValues])]
-    .filter((value) => value.length >= 3)
-    .sort((left, right) => right.length - left.length);
-  let output = text;
-
-  for (const value of values) {
-    output = output.replaceAll(value, '[REDACTED]');
-  }
-
-  return output;
-}
 
 function defaultSleep(ms: number): void {
   if (ms > 0) {
@@ -660,28 +573,6 @@ function fetchBwsSecrets(options: {
   });
 }
 
-function wranglerEnvironment(
-  processEnvironment: Record<string, string | undefined>,
-): Record<string, string | undefined> {
-  const { BWS_ACCESS_TOKEN: _, ...rest } = processEnvironment;
-  return rest;
-}
-
-function wranglerListArgs(
-  target: CloudflareTarget,
-  previewName?: string,
-): string[] {
-  if (target === 'production') {
-    return ['secret', 'list', '--format', 'json'];
-  }
-
-  if (previewName) {
-    return ['preview', 'secret', 'list', '--json', '--name', previewName];
-  }
-
-  return ['preview', 'base-config', 'secret', 'list', '--json'];
-}
-
 function wranglerBulkArgs(
   target: CloudflareTarget,
   previewName?: string,
@@ -695,26 +586,6 @@ function wranglerBulkArgs(
   }
 
   return ['preview', 'base-config', 'secret', 'bulk'];
-}
-
-function parseWranglerSecretNames(raw: string): string[] {
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(
-      `Wrangler secret list did not return valid JSON: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  const validated = wranglerSecretListSchema.safeParse(parsed);
-
-  if (!validated.success) {
-    throw new Error('Wrangler secret list returned an unexpected JSON shape.');
-  }
-
-  return validated.data.map((entry) => entry.name);
 }
 
 export function readSecretsConfig(directory: string): SecretsConfig {

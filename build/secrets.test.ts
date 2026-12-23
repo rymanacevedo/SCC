@@ -7,6 +7,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import {
+  TARGET_ALLOWLIST as CLOUDFLARE_TARGET_ALLOWLIST,
+  parseWranglerSecretNames,
+  wranglerFlagshipListArgs,
+  wranglerListArgs,
+  wranglerWhoamiArgs,
+} from './cloudflare.ts';
 import { checkEnvironment } from './environment-check.ts';
 import {
   SPAWN_TIMEOUT,
@@ -16,6 +23,7 @@ import {
   type CommandRequest,
   type CommandRunner,
   type DeploymentSnapshot,
+  TARGET_ALLOWLIST,
   formatSyncPlan,
   mergeDotEnvFile,
   parseBwsSecretsJson,
@@ -1823,4 +1831,50 @@ describe('syncCloudflareSecrets', () => {
     },
     SPAWN_TIMEOUT,
   );
+});
+
+describe('shared cloudflare helpers', () => {
+  test('re-exports TARGET_ALLOWLIST and builds read-only Wrangler list args', () => {
+    expect(TARGET_ALLOWLIST).toBe(CLOUDFLARE_TARGET_ALLOWLIST);
+    expect(wranglerListArgs('production')).toEqual([
+      'secret',
+      'list',
+      '--format',
+      'json',
+    ]);
+    expect(wranglerListArgs('preview')).toEqual([
+      'preview',
+      'base-config',
+      'secret',
+      'list',
+      '--json',
+    ]);
+    expect(wranglerListArgs('preview', 'preview/smoke')).toEqual([
+      'preview',
+      'secret',
+      'list',
+      '--json',
+      '--name',
+      'preview/smoke',
+    ]);
+    expect(wranglerFlagshipListArgs('app-123')).toEqual([
+      'flagship',
+      'flags',
+      'list',
+      'app-123',
+      '--remote',
+      '--all',
+      '--json',
+    ]);
+    expect(wranglerWhoamiArgs()).toEqual(['whoami', '--json']);
+    expect(
+      parseWranglerSecretNames(
+        JSON.stringify([{ name: 'OPENAI_API_KEY', type: 'secret_text' }]),
+      ),
+    ).toEqual(['OPENAI_API_KEY']);
+    expect(() => parseWranglerSecretNames('not-json')).toThrow(/valid JSON/);
+    expect(() => parseWranglerSecretNames('{}')).toThrow(
+      /unexpected JSON shape/,
+    );
+  });
 });
