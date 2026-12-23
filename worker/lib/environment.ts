@@ -27,6 +27,7 @@ export const jobsEnvironmentSchema = z.object({
     .optional(),
   USAJOBS_API_KEY: z.string().min(1).optional(),
   USAJOBS_USER_AGENT: z.string().min(1).optional(),
+  JSEARCH_API_KEY: z.string().min(1).optional(),
 });
 
 export const turnstileEnvironmentSchema = z.object({
@@ -92,7 +93,8 @@ export type TimelineEnvSchema = {
 
 export type JobsEnvSchema = {
   dailyLimit: number;
-  usajobs: { apiKey: string; userAgent: string };
+  usajobs?: { apiKey: string; userAgent: string };
+  jsearch?: { apiKey: string };
 };
 
 export type WebhookEnvSchema = {
@@ -176,8 +178,15 @@ export function validateJobsEnvironment(envFromContext: object): JobsEnvSchema {
     envFromContext,
     'jobs',
   );
-  const { USAJOBS_API_KEY: apiKey, USAJOBS_USER_AGENT: userAgent } = parsed;
-  if (!apiKey || !userAgent)
+  const { USAJOBS_API_KEY, USAJOBS_USER_AGENT, JSEARCH_API_KEY } = parsed;
+  const providers: Omit<JobsEnvSchema, 'dailyLimit'> = {
+    ...(USAJOBS_API_KEY &&
+      USAJOBS_USER_AGENT && {
+        usajobs: { apiKey: USAJOBS_API_KEY, userAgent: USAJOBS_USER_AGENT },
+      }),
+    ...(JSEARCH_API_KEY && { jsearch: { apiKey: JSEARCH_API_KEY } }),
+  };
+  if (Object.keys(providers).length === 0)
     throw new EnvironmentValidationError(
       'jobs',
       new Error('No Job provider is configured.'),
@@ -186,7 +195,7 @@ export function validateJobsEnvironment(envFromContext: object): JobsEnvSchema {
     dailyLimit: Number(
       parsed.JOB_SEARCH_DAILY_LIMIT ?? DEFAULT_JOB_SEARCH_DAILY_LIMIT,
     ),
-    usajobs: { apiKey, userAgent },
+    ...providers,
   };
 }
 

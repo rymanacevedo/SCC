@@ -14,6 +14,11 @@ export const jobSearchEnv = {
   USAJOBS_USER_AGENT: 'registered@example.com',
 };
 
+export const twoProviderEnv = {
+  ...jobSearchEnv,
+  JSEARCH_API_KEY: 'jsearch-key',
+};
+
 export const jobSearchBody = {
   area: 'denver-metro',
   workMode: 'any',
@@ -112,15 +117,52 @@ export const usaJobsBody = (items: unknown[]) => ({
   },
 });
 
-export function stubUsaJobs(
-  respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+export const jsearchJob = (overrides: object = {}) => ({
+  job_id: 'abc',
+  job_title: 'Warehouse Associate',
+  employer_name: 'Front Range Freight',
+  job_publisher: 'Indeed',
+  job_apply_link: 'https://www.indeed.com/viewjob?jk=1',
+  job_apply_is_direct: false,
+  apply_options: [],
+  job_description: 'Picks, packs and ships orders on the day shift.',
+  job_is_remote: false,
+  job_posted_at_datetime_utc: '2026-01-05T00:00:00.000Z',
+  job_location: 'Denver, CO',
+  job_city: 'Denver',
+  job_state: 'Colorado',
+  job_country: 'US',
+  job_salary_string: null,
+  job_min_salary: null,
+  job_max_salary: null,
+  job_salary_period: null,
+  ...overrides,
+});
+
+export const jsearchBody = (jobs: unknown[]) => ({
+  status: 'OK',
+  data: { jobs, cursor: null },
+});
+
+type Respond = (url: URL, init?: RequestInit) => Response | Promise<Response>;
+
+const PROVIDER_ORIGINS = {
+  usajobs: 'https://data.usajobs.gov',
+  jsearch: 'https://api.openwebninja.com',
+};
+
+export function stubJobProviders(
+  responders: Partial<Record<keyof typeof PROVIDER_ORIGINS, Respond>>,
 ) {
   const calls: { url: URL; headers: Headers }[] = [];
   const fetchStub = mock(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
-      if (url.origin !== 'https://data.usajobs.gov')
-        throw new Error(`Unexpected request to ${url.origin}`);
+      const respond = Object.entries(PROVIDER_ORIGINS)
+        .filter(([, origin]) => origin === url.origin)
+        .map(([provider]) => responders[provider as keyof typeof responders])
+        .find(Boolean);
+      if (!respond) throw new Error(`Unexpected request to ${url.origin}`);
       calls.push({ url, headers: new Headers(init?.headers) });
       return respond(url, init);
     },
@@ -128,6 +170,9 @@ export function stubUsaJobs(
   globalThis.fetch = fetchStub as unknown as typeof fetch;
   return calls;
 }
+
+export const stubUsaJobs = (respond: Respond) =>
+  stubJobProviders({ usajobs: respond });
 
 export const matchFor = (candidateId: string, overrides: object = {}) => ({
   candidateId,

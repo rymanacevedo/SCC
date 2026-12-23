@@ -101,7 +101,7 @@ One of the seven closed choices a job search is scoped to: the whole state or on
 _Avoid_: region, metro, location filter
 
 ### Candidate opening
-A normalized Opening that passed the deterministic checks (https link, not expired, Colorado area, work arrangement, not a copy) and is offered to Match analysis under a positional candidate ID. It becomes a Matched opening only when the analysis returns that ID.
+A normalized Opening that passed the deterministic checks (https link, not expired, Colorado area, work arrangement, not a copy) and is offered to Match analysis under a positional candidate ID. At most 20 are offered: 5 slots are reserved for USAJOBS and 15 for private-sector Job providers, and either side fills what the other leaves. It becomes a Matched opening only when the analysis returns that ID.
 _Avoid_: raw job, prospect
 
 ### Match analysis

@@ -130,6 +130,21 @@ describe('environment validation', () => {
   });
 
   test.each([
+    [
+      'JSearch alone',
+      { JSEARCH_API_KEY: 'key' },
+      { dailyLimit: 100, jsearch: { apiKey: 'key' } },
+    ],
+    [
+      'JSearch with half of the USAJOBS pair',
+      { JSEARCH_API_KEY: 'key', USAJOBS_API_KEY: 'other' },
+      { dailyLimit: 100, jsearch: { apiKey: 'key' } },
+    ],
+  ])('the jobs scope accepts %s', (_case, values, expected) => {
+    expect(validateJobsEnvironment(values)).toEqual(expected);
+  });
+
+  test.each([
     ['no Job provider', {}],
     ['a USAJOBS key without its registered email', { USAJOBS_API_KEY: 'key' }],
     [

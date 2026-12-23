@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import type {
   Attribution,
   JobProvider,
   JobSearchRequest,
 } from '../../../shared/schemas/jobs.ts';
+import { withDeadline } from '../../lib/deadline.ts';
 import type { CandidateOpening } from './opening.ts';
 
 export type JobQuery = Pick<JobSearchRequest, 'area' | 'workMode'> & {
@@ -46,6 +48,32 @@ export class JobProvidersFailedError extends Error {
     this.name = 'JobProvidersFailedError';
   }
 }
+
+/** A source field that reads as absent when it is null or malformed. */
+export const optionalField = <T extends z.ZodType>(schema: T) =>
+  schema.nullish().catch(undefined);
+
+/**
+ * Makes one attempt at a provider call. Any failure but a timeout or a
+ * disconnect becomes a `JobProviderError`, so no URL or key reaches a log.
+ */
+export const requestOpenings = (
+  provider: JobProvider,
+  { timeoutMs, signal }: { timeoutMs: number; signal?: AbortSignal },
+  send: (signal: AbortSignal) => Promise<Response>,
+  read: (body: unknown) => ProviderResult,
+) =>
+  withDeadline({ upstream: provider, timeoutMs, signal }, async (deadline) => {
+    let status: number | undefined;
+    try {
+      const response = await send(deadline);
+      status = response.status;
+      if (!response.ok) throw new JobProviderError(provider, status);
+      return read(await response.json());
+    } catch {
+      throw new JobProviderError(provider, status);
+    }
+  });
 
 export function buildJobQuery({
   area,

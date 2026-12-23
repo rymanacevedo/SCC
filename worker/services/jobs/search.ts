@@ -4,11 +4,12 @@ import type {
   JobSearchRequest,
   JobSearchResponse,
 } from '../../../shared/schemas/jobs.ts';
-import { UpstreamTimeoutError } from '../../lib/deadline.ts';
+import { UpstreamTimeoutError, withDeadline } from '../../lib/deadline.ts';
 import type { JobsEnvSchema } from '../../lib/environment.ts';
 import type { ObserveUsage } from '../generation.ts';
 import { analyzeMatches } from '../job-match.ts';
 import { InvalidGroundingError, joinMatches } from './join.ts';
+import { createJSearchProvider } from './jsearch.ts';
 import { selectCandidates } from './opening.ts';
 import {
   buildJobQuery,
@@ -18,6 +19,8 @@ import {
   type JobQuery,
 } from './provider.ts';
 import { createUsaJobsProvider } from './usajobs.ts';
+
+export const RETRIEVAL_DEADLINE_MS = 6_000;
 
 export type ProviderUsage = {
   status: 'ok' | 'timeout' | 'error' | 'aborted';
@@ -52,7 +55,11 @@ export const newJobSearchUsage = ({
 
 export const createJobProviders = ({
   usajobs,
-}: JobsEnvSchema): JobProviderAdapter[] => [createUsaJobsProvider(usajobs)];
+  jsearch,
+}: JobsEnvSchema): JobProviderAdapter[] => [
+  ...(usajobs ? [createUsaJobsProvider(usajobs)] : []),
+  ...(jsearch ? [createJSearchProvider(jsearch)] : []),
+];
 
 function failureUsage(
   error: unknown,
@@ -79,7 +86,14 @@ async function observedSearch(
     };
   };
   try {
-    const { rawCount, openings } = await adapter.search(query, signal);
+    const { rawCount, openings } = await withDeadline(
+      {
+        upstream: adapter.provider,
+        timeoutMs: RETRIEVAL_DEADLINE_MS,
+        signal,
+      },
+      (deadline) => adapter.search(query, deadline),
+    );
     observe({ status: 'ok', rawCount });
     return openings;
   } catch (error) {

@@ -9,6 +9,7 @@ import { AREA_TABLE } from './areas.ts';
 
 export const DESCRIPTION_MAX_LENGTH = 600;
 export const CANDIDATE_POOL_LIMIT = 20;
+const FEDERAL_RESERVED_SLOTS = 5;
 
 export type OpeningPlace = {
   city?: string;
@@ -31,6 +32,9 @@ export type SearchScope = Pick<JobSearchRequest, 'area' | 'workMode'> & {
 
 export const collapseWhitespace = (text: string) =>
   text.replace(/\s+/g, ' ').trim();
+
+export const isUnitedStates = (country: string) =>
+  /^(?:US|USA|United States)$/i.test(country.trim());
 
 /** Reads a source date as UTC when it names no timezone. */
 export function parseSourceDate(value: string | null | undefined) {
@@ -165,6 +169,25 @@ function deduplicated(openings: CandidateOpening[], area: ColoradoArea) {
   return openings.filter((opening) => kept.has(opening));
 }
 
+/**
+ * Caps the pool. Federal and private-sector Openings each have reserved slots,
+ * and either tier fills the ones the other leaves.
+ */
+function pooled(openings: CandidateOpening[]) {
+  const isFederal = ({ provider }: CandidateOpening) => provider === 'usajobs';
+  const federal = openings.filter(isFederal);
+  const privateSector = openings.filter((opening) => !isFederal(opening));
+  const keptPrivate = privateSector.slice(
+    0,
+    CANDIDATE_POOL_LIMIT - Math.min(federal.length, FEDERAL_RESERVED_SLOTS),
+  );
+  const kept = new Set([
+    ...federal.slice(0, CANDIDATE_POOL_LIMIT - keptPrivate.length),
+    ...keptPrivate,
+  ]);
+  return openings.filter((opening) => kept.has(opening));
+}
+
 /** Applies every rule an Opening must pass before Match analysis, in source order. */
 export function selectCandidates(
   openings: CandidateOpening[],
@@ -186,5 +209,5 @@ export function selectCandidates(
         DESCRIPTION_MAX_LENGTH,
       ),
     }));
-  return deduplicated(eligible, scope.area).slice(0, CANDIDATE_POOL_LIMIT);
+  return pooled(deduplicated(eligible, scope.area));
 }

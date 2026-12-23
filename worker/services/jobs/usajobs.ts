@@ -1,21 +1,22 @@
 import { z } from 'zod';
 import type { OpeningWorkMode } from '../../../shared/schemas/jobs.ts';
 import { truncateText } from '../../../shared/text.ts';
-import { withDeadline } from '../../lib/deadline.ts';
 import { AREA_TABLE } from './areas.ts';
 import {
   type CandidateOpening,
   collapseWhitespace,
   DESCRIPTION_MAX_LENGTH,
   formatPay,
+  isUnitedStates,
   type OpeningPlace,
   parseSourceDate,
   type PayPeriod,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
-  JobProviderError,
   type JobQuery,
+  optionalField,
+  requestOpenings,
 } from './provider.ts';
 
 export const USAJOBS_BASE_URL = 'https://data.usajobs.gov';
@@ -25,9 +26,7 @@ const DUTIES_MAX_LENGTH = 350;
 const DESCRIPTION_MIN_LENGTH = 120;
 const NEGOTIABLE_LOCATION = /location negotiable after selection/i;
 
-const optional = <T extends z.ZodType>(schema: T) =>
-  schema.nullish().catch(undefined);
-const indicator = optional(
+const indicator = optionalField(
   z.union([z.boolean(), z.stringbool({ truthy: ['true'], falsy: ['false'] })]),
 );
 
@@ -43,14 +42,14 @@ const itemSchema = z.object({
     PositionLocation: z
       .array(
         z.object({
-          LocationName: optional(z.string()),
-          CountryCode: optional(z.string()),
-          CountrySubDivisionCode: optional(z.string()),
-          CityName: optional(z.string()),
+          LocationName: optionalField(z.string()),
+          CountryCode: optionalField(z.string()),
+          CountrySubDivisionCode: optionalField(z.string()),
+          CityName: optionalField(z.string()),
         }),
       )
       .catch([]),
-    PositionRemuneration: optional(
+    PositionRemuneration: optionalField(
       z.array(
         z.object({
           MinimumRange: z.string(),
@@ -59,14 +58,16 @@ const itemSchema = z.object({
         }),
       ),
     ),
-    PublicationStartDate: optional(z.string()),
-    ApplicationCloseDate: optional(z.string()),
-    QualificationSummary: optional(z.string()),
-    UserArea: optional(
+    PublicationStartDate: optionalField(z.string()),
+    ApplicationCloseDate: optionalField(z.string()),
+    QualificationSummary: optionalField(z.string()),
+    UserArea: optionalField(
       z.object({
-        Details: optional(
+        Details: optionalField(
           z.object({
-            MajorDuties: optional(z.union([z.string(), z.array(z.string())])),
+            MajorDuties: optionalField(
+              z.union([z.string(), z.array(z.string())]),
+            ),
             RemoteIndicator: indicator,
             TeleworkEligible: indicator,
           }),
@@ -101,8 +102,7 @@ function toPlace({
   const [city, region] = (CityName || LocationName || '')
     .split(',')
     .map((part) => part.trim());
-  const domestic =
-    !CountryCode || /^(?:US|USA|United States)$/i.test(CountryCode.trim());
+  const domestic = !CountryCode || isUnitedStates(CountryCode);
   return {
     city: city || undefined,
     state:
@@ -198,30 +198,25 @@ export function createUsaJobsProvider({
       url: 'https://www.usajobs.gov',
     },
     search: (query, signal) =>
-      withDeadline(
-        { upstream: 'usajobs', timeoutMs: USAJOBS_DEADLINE_MS, signal },
-        async (deadline) => {
-          let status: number | undefined;
-          try {
-            const response = await fetch(searchUrl(baseUrl, query), {
-              headers: {
-                'Authorization-Key': apiKey,
-                'User-Agent': userAgent,
-              },
-              signal: deadline,
-            });
-            status = response.status;
-            if (!response.ok) throw new JobProviderError('usajobs', status);
-            const items = responseSchema
-              .parse(await response.json())
-              .SearchResult.SearchResultItems.slice(0, RESULT_LIMIT);
-            return {
-              rawCount: items.length,
-              openings: items.flatMap(toOpenings),
-            };
-          } catch {
-            throw new JobProviderError('usajobs', status);
-          }
+      requestOpenings(
+        'usajobs',
+        { timeoutMs: USAJOBS_DEADLINE_MS, signal },
+        (deadline) =>
+          fetch(searchUrl(baseUrl, query), {
+            headers: {
+              'Authorization-Key': apiKey,
+              'User-Agent': userAgent,
+            },
+            signal: deadline,
+          }),
+        (body) => {
+          const items = responseSchema
+            .parse(body)
+            .SearchResult.SearchResultItems.slice(0, RESULT_LIMIT);
+          return {
+            rawCount: items.length,
+            openings: items.flatMap(toOpenings),
+          };
         },
       ),
   };

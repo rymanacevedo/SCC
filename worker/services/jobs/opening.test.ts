@@ -76,6 +76,38 @@ test('keeps at most twenty Openings and 600 characters of each description', () 
   expect(pool[0].description).toBe(`a b ${'x'.repeat(596)}`);
 });
 
+test.each([
+  [20, 20, 5, 15],
+  [10, 20, 5, 15],
+  [2, 20, 2, 18],
+  [20, 3, 17, 3],
+  [0, 25, 0, 20],
+  [25, 0, 20, 0],
+  [4, 6, 4, 6],
+])(
+  'of %p federal and %p private Openings the pool keeps %p and %p',
+  (federal, privateSector, keptFederal, keptPrivate) => {
+    const from = (provider: 'usajobs' | 'jsearch', count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        opening({
+          provider,
+          title: `${provider} ${index}`,
+          sourceUrl: `https://example.com/${provider}/${index}`,
+        }),
+      );
+    const pool = select([
+      ...from('usajobs', federal),
+      ...from('jsearch', privateSector),
+    ]);
+    const kept = (provider: string) =>
+      pool.filter((candidate) => candidate.provider === provider).length;
+    expect([kept('usajobs'), kept('jsearch')]).toEqual([
+      keptFederal,
+      keptPrivate,
+    ]);
+  },
+);
+
 test('a link is identified without its port, fragment, tracking or trailing slash', () => {
   expect(
     canonicalUrl(
