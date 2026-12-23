@@ -143,33 +143,39 @@ describe('runJobMatchEval', () => {
     );
   });
 
-  test('records a truncated answer as a model failure and does not judge it', async () => {
-    const truncated = new MockLanguageModelV4({
-      doGenerate: async () => ({
-        content: [{ type: 'text', text: '{"matches":[' }],
-        finishReason: { unified: 'length', raw: 'length' },
-        usage: {
-          inputTokens: {
-            total: 5000,
-            noCache: 5000,
-            cacheRead: undefined,
-            cacheWrite: undefined,
+  test.each([
+    ['an unreadable', '{"matches":['],
+    ['a readable', '{"matches":[]}'],
+  ])(
+    'records %s truncated answer as a model failure and does not judge it',
+    async (_name, text) => {
+      const truncated = new MockLanguageModelV4({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text }],
+          finishReason: { unified: 'length', raw: 'length' },
+          usage: {
+            inputTokens: {
+              total: 5000,
+              noCache: 5000,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 6000, text: 6000, reasoning: undefined },
           },
-          outputTokens: { total: 6000, text: 6000, reasoning: undefined },
-        },
-        warnings: [],
-      }),
-    });
-    const judge = createMockJsonModel(topScores);
+          warnings: [],
+        }),
+      });
+      const judge = createMockJsonModel(topScores);
 
-    const [first] = await run({ generator: truncated, judge });
+      const [first] = await run({ generator: truncated, judge });
 
-    expect(first).toMatchObject({
-      usage: { inputTokens: 5000, outputTokens: 6000 },
-      generation: { status: 'failed', reason: 'token_limit' },
-    });
-    expect(judge.doGenerateCalls).toHaveLength(0);
-  });
+      expect(first).toMatchObject({
+        usage: { inputTokens: 5000, outputTokens: 6000 },
+        generation: { status: 'failed', reason: 'token_limit' },
+      });
+      expect(judge.doGenerateCalls).toHaveLength(0);
+    },
+  );
 
   test('records output beyond the limits and unreadable output as model failures', async () => {
     const overLimit = {

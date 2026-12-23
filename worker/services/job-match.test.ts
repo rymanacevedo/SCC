@@ -124,22 +124,28 @@ test('an over-limit answer is refused', async () => {
     ).rejects.toBeInstanceOf(GeneratedOutputLimitError);
 });
 
-test('an answer cut off at the output-token limit is refused and its usage observed', async () => {
-  const model = createMockJsonModel({});
-  const complete = model.doGenerate;
-  model.doGenerate = async (options) => ({
-    ...(await complete(options)),
-    content: [{ type: 'text', text: '{"matches":[{"cand' }],
-    finishReason: { unified: 'length', raw: 'length' },
-  });
-  const observed: unknown[] = [];
-  await expect(
-    analyzeMatches(input, model, undefined, (usage) => {
-      observed.push(usage.outputTokens);
-    }),
-  ).rejects.toBeInstanceOf(OutputTokenLimitError);
-  expect(observed).toEqual([20]);
-});
+test.each([
+  ['unreadable', '{"matches":[{"cand'],
+  ['readable', '{"matches":[]}'],
+])(
+  'a %s answer cut off at the output-token limit is refused and its usage observed',
+  async (_name, text) => {
+    const model = createMockJsonModel({});
+    const complete = model.doGenerate;
+    model.doGenerate = async (options) => ({
+      ...(await complete(options)),
+      content: [{ type: 'text', text }],
+      finishReason: { unified: 'length', raw: 'length' },
+    });
+    const observed: unknown[] = [];
+    await expect(
+      analyzeMatches(input, model, undefined, (usage) => {
+        observed.push(usage.outputTokens);
+      }),
+    ).rejects.toBeInstanceOf(OutputTokenLimitError);
+    expect(observed).toEqual([20]);
+  },
+);
 
 test('a model that never answers is aborted at 15 seconds', async () => {
   jest.useFakeTimers();

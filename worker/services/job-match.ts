@@ -108,6 +108,7 @@ export async function analyzeMatches(
     maxOutputTokens: JOB_MATCH_MAX_OUTPUT_TOKENS,
     deadlineMs: JOB_MATCH_DEADLINE_MS,
     maxRetries: JOB_MATCH_MAX_RETRIES,
+    refuseTruncated: true,
     output: Output.object({ schema: JobMatchAnalysisSchema }),
     prompt: matchPrompt(input),
     instructions: INSTRUCTIONS,
