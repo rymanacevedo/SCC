@@ -34,7 +34,7 @@ function hasContent(value: unknown): boolean {
   return Object.values(value).some(hasContent);
 }
 
-export function submittedSections(user: User): Section[] {
+export function submittedSections(user: Sections): Section[] {
   return (Object.keys(SECTION_LABELS) as Section[]).filter((section) =>
     hasContent(user[section]),
   );
@@ -75,7 +75,9 @@ export function diffResume(
   next: Sections,
 ): ResumeDiff {
   if (!previous)
-    return { empty: false, description: FIRST_VERSION_DESCRIPTION };
+    return submittedSections(next).length > 0
+      ? { empty: false, description: FIRST_VERSION_DESCRIPTION }
+      : { empty: true };
   const changed: Record<Change, string[]> = {
     Added: [],
     Updated: [],

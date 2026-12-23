@@ -155,11 +155,9 @@ export function createSyncStorage(
       if (!state) return undefined;
       const content = contentDigest(user);
       let { save } = state;
-      if (!save) {
-        if (state.savedContent === content) return undefined;
-        if (!state.baseVersionId && submittedSections(user).length === 0)
-          return undefined;
-      }
+      if (!save && state.savedContent === content) return undefined;
+      if (!state.baseVersionId && submittedSections(user).length === 0)
+        return undefined;
       if (save?.content !== content) {
         const revision = state.localRevision + 1;
         save = {
