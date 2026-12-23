@@ -70,3 +70,39 @@ every candidate sample by hand (no LLM judge) for:
 
 Record failures, revise prompt/schema, and recheck before approving. Attach the samples report,
 deterministic check results, and human verdict to #390 before merge.
+
+## Running
+
+All runs store resumable state (`results.json` written atomically via `results.json.pending`) and
+reports (`report.md`) under the shared gitignored cache root resolved by `resolveEvalCacheRoot`
+(`<commonParent>/.cache/evals/summaries/<run>/`), so every worktree and branch shares one cache.
+
+```sh
+# Fast smoke run (4 smoke: true fixtures, 1 rep each, default --max-cost 0.10)
+bun run evals summaries --smoke
+
+# Full baseline capture (10 fixtures x 2 reps, fixture-major order, writes baseline cache)
+bun run evals summaries --capture-baseline --run baseline-summaries
+
+# Full candidate run compared side-by-side against a captured baseline fingerprint/key or run name
+bun run evals summaries --baseline <key> --run candidate-summaries
+```
+
+### Flags & cost controls
+
+- `--model <id>`: roster generation model (default `gpt-6-luna`).
+- `--run <name>`: run folder name (letters, digits, `-`, `_`; default UTC timestamp).
+- `--smoke`: filter to the 4 `smoke: true` fixtures with 1 repetition (`~$0.013` max uncached on `gpt-6-luna`).
+- `--concurrency <n>`: parallel generation calls (default `4`).
+- `--max-cost <usd>`: pre-flight worst-case uncached spend limit (default `0.10`). Aborts before loading credentials or making API calls if exceeded.
+- `--capture-baseline`: store content-addressed per-fixture entries and a manifest keyed by the prompt+schema fingerprint under `<cacheRoot>/summaries/baseline-cache/`.
+- `--baseline <key>`: load a cached baseline manifest (or prior run name) for verbatim side-by-side comparison.
+
+Only `OPENAI_API_KEY` is requested for OpenAI generators; `GEMINI_API_KEY` is never requested because Summaries uses no LLM judge.
+
+### Prompt caching & cost reporting
+
+Samples run in **fixture-major order** (`f1 rep1, f1 rep2, f2 rep1, f2 rep2`) so repeated calls
+maximize implicit prompt-cache hits. Every report lists **actual eval spend** (with prompt-cache
+discounts and cached input token count) separately from **worst-case production cost** (every
+input token billed at the full uncached published rate).
