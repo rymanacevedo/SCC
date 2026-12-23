@@ -193,7 +193,7 @@ test('regeneration uses previous Suggestions as separate reference data and acce
       ]),
     }),
   );
-  expect(JSON.stringify(messages)).toContain('Vary the wording');
+  expect(JSON.stringify(messages)).toContain('vary the wording');
 });
 
 test('previous Suggestions are bounded and filtered before generation', async () => {
