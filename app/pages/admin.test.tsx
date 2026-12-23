@@ -105,15 +105,15 @@ test('overview shows median completion time and count, and Activity log shows mi
     const completionIndex = headers.indexOf('Completion time');
     expect(completionIndex).toBeGreaterThan(-1);
     const rows = Array.from(view.$$('tbody tr'));
-    expect(
-      rows[0]!.querySelectorAll('td')[completionIndex]!.textContent,
-    ).toBe('14 min');
-    expect(
-      rows[1]!.querySelectorAll('td')[completionIndex]!.textContent,
-    ).toBe('—');
-    expect(
-      rows[2]!.querySelectorAll('td')[completionIndex]!.textContent,
-    ).toBe('—');
+    expect(rows[0]!.querySelectorAll('td')[completionIndex]!.textContent).toBe(
+      '14 min',
+    );
+    expect(rows[1]!.querySelectorAll('td')[completionIndex]!.textContent).toBe(
+      '—',
+    );
+    expect(rows[2]!.querySelectorAll('td')[completionIndex]!.textContent).toBe(
+      '—',
+    );
   } finally {
     view.cleanup();
   }

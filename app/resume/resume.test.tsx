@@ -8,10 +8,10 @@ import {
   summaryUser,
 } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
+import { flags } from '../flags.ts';
 import { ResumePage } from '../pages/resume.tsx';
 import { builderPageIds, createAppRouter } from '../router.tsx';
 import { guardInitialUrl } from '../steps.ts';
-import { flags } from '../flags.ts';
 import { createUserStorage } from '../user.ts';
 import { COMPLETION_TIMER_KEY } from './completion-timer.ts';
 import { renderDocx } from './docx.ts';

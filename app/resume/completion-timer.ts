@@ -326,10 +326,7 @@ export function createCompletionTimer({
       markIneligible();
       return;
     }
-    if (
-      current.kind === 'absent' &&
-      (answeredWhileDisabled || hasContent())
-    ) {
+    if (current.kind === 'absent' && (answeredWhileDisabled || hasContent())) {
       markIneligible();
     }
   }
