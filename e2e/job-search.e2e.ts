@@ -31,6 +31,8 @@ const openings = (page: Page) =>
   );
 const roleValue = (page: Page) =>
   page.$eval(ROLE, (input) => (input as HTMLInputElement).value);
+const areaValue = (page: Page) =>
+  page.$eval(AREA, (select) => (select as HTMLSelectElement).value);
 const savedCount = (page: Page) =>
   page.$eval(`${RAIL} h2 + [role="status"]`, (badge) => badge.textContent);
 
@@ -91,6 +93,8 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
       'https://careers.frontrangefreight.example/warehouse',
     ]);
 
+    await page.click(`${RAIL} ol > li:nth-child(1) button[aria-pressed]`);
+    await waitText(page, '1 saved');
     await page.click(`${RAIL} ol > li:nth-child(3) h3 button`);
     await waitText(page, 'The listing asks for OSHA 10 training.');
     await clickLabel(page, 'Edit Skills on Resume →');
@@ -102,13 +106,14 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
     ]);
 
     await page.waitForSelector(AREA);
-    await page.select(AREA, 'denver-metro');
-    await replaceRole(page, 'Warehouse Associate');
+    expect(await areaValue(page)).toBe('denver-metro');
+    expect(await roleValue(page)).toBe('Warehouse Associate');
+    expect(await savedCount(page)).toBe('1 saved');
+    await waitText(page, 'Saved from earlier searches');
+    expect(await openings(page)).toEqual([]);
     await clickLabel(page, 'Find matching jobs');
     await waitText(page, '3 matching openings');
-    expect(await savedCount(page)).toBe('');
-    await page.click(`${RAIL} ol > li:nth-child(1) button[aria-pressed]`);
-    await waitText(page, '1 saved');
+    expect(await savedCount(page)).toBe('1 saved');
     await page.click(`${RAIL} ol > li:nth-child(2) button[aria-pressed]`);
     await waitText(page, '2 saved');
 
