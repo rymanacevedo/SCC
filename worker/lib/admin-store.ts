@@ -4,12 +4,26 @@ import {
   type Dashboard,
   type DashboardQuery,
 } from '../../shared/admin.ts';
-import type { ExportReport } from '../../shared/exports.ts';
+import {
+  type ExportReport,
+  isValidDurationMinutes,
+  MAX_COMPLETION_MINUTES,
+  MIN_COMPLETION_MINUTES,
+} from '../../shared/exports.ts';
 import { diffResume, SECTION_LABELS } from '../../shared/resumeDiff.ts';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const PAGE = 25;
+
+function median(sorted: number[]): number | null {
+  const count = sorted.length;
+  if (count === 0) return null;
+  const middle = Math.floor(count / 2);
+  return count % 2 === 1
+    ? sorted[middle]!
+    : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
 
 type Storage = Pick<
   DurableObjectStorage,
@@ -37,10 +51,18 @@ export class AdminStore {
         visitor TEXT NOT NULL, fingerprints TEXT NOT NULL, format TEXT NOT NULL,
         revision INTEGER NOT NULL,
         event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) ON DELETE CASCADE,
+        duration_minutes INTEGER,
         PRIMARY KEY(visitor, fingerprints)
       );
       CREATE INDEX IF NOT EXISTS by_visitor ON export_receipts(visitor, event_id);
     `);
+    const columns = this.sql
+      .exec<{ name: string }>('PRAGMA table_info(export_receipts)')
+      .toArray();
+    if (!columns.some((column) => column.name === 'duration_minutes'))
+      this.sql.exec(
+        'ALTER TABLE export_receipts ADD COLUMN duration_minutes INTEGER',
+      );
   }
 
   private async scheduleCleanup() {
@@ -90,12 +112,20 @@ export class AdminStore {
     });
   }
 
-  async recordExport({ visitor, format, sections }: ExportReport) {
+  async recordExport({
+    visitor,
+    format,
+    sections,
+    durationMinutes,
+  }: ExportReport) {
     // Order the keys on the server so retries, reordered JSON and both formats agree.
     const labels = Object.keys(
       SECTION_LABELS,
     ) as (keyof typeof SECTION_LABELS)[];
     const fingerprints = JSON.stringify(sections, labels);
+    const validDuration = isValidDurationMinutes(durationMinutes)
+      ? durationMinutes
+      : null;
     this.storage.transactionSync(() => {
       if (
         this.sql
@@ -132,12 +162,13 @@ export class AdminStore {
         )
         .toArray();
       this.sql.exec(
-        'INSERT INTO export_receipts(visitor,fingerprints,format,revision,event_id) VALUES (?,?,?,?,?)',
+        'INSERT INTO export_receipts(visitor,fingerprints,format,revision,event_id,duration_minutes) VALUES (?,?,?,?,?,?)',
         visitor,
         fingerprints,
         format,
         (previous?.revision ?? 0) + 1,
         event.id,
+        previous ? null : validDuration,
       );
     });
     await this.scheduleCleanup();
@@ -183,6 +214,20 @@ export class AdminStore {
         since,
       )
       .toArray();
+    const durations = this.sql
+      .exec<{ duration_minutes: number }>(
+        `
+      SELECT duration_minutes
+      FROM events JOIN export_receipts ON event_id=id
+      WHERE ${visible} AND activity='Export' AND duration_minutes BETWEEN ? AND ?
+      ORDER BY duration_minutes ASC
+    `,
+        since,
+        MIN_COMPLETION_MINUTES,
+        MAX_COMPLETION_MINUTES,
+      )
+      .toArray()
+      .map((row) => row.duration_minutes);
     const condition =
       filter === 'Submissions'
         ? "AND activity='Export'"
@@ -192,7 +237,8 @@ export class AdminStore {
     const events = this.sql
       .exec<Dashboard['events'][number]>(
         `
-      SELECT id, hour, activity, status, input, output, format, visitor, revision, sections AS changes
+      SELECT id, hour, activity, status, input, output, format, visitor, revision,
+        sections AS changes, duration_minutes AS durationMinutes
       FROM events LEFT JOIN export_receipts ON event_id=id
       WHERE ${visible} AND id<? ${condition} ${visitor ? 'AND visitor=?' : ''} ORDER BY id DESC LIMIT ?
     `,
@@ -206,6 +252,10 @@ export class AdminStore {
     if (more) events.pop();
     return {
       totals,
+      completion: {
+        medianMinutes: median(durations),
+        count: durations.length,
+      },
       events,
       next: more ? events.at(-1)?.id : undefined,
       expires: access.expires,
