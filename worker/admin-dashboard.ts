@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { GenerationEvent, DashboardQuery } from '../shared/admin.ts';
 import type { ExportReport } from '../shared/exports.ts';
+import type { JobFunnelCount } from '../shared/job-funnel.ts';
 import { AdminStore } from './lib/admin-store.ts';
 
 export class AdminDashboard extends DurableObject {
@@ -20,6 +21,9 @@ export class AdminDashboard extends DurableObject {
   }
   record(event: GenerationEvent) {
     return this.store.record(event);
+  }
+  countJobFunnel(count: JobFunnelCount) {
+    return this.store.countJobFunnel(count);
   }
   read(session: string, query: DashboardQuery) {
     return this.store.read(session, query);

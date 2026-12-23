@@ -5,7 +5,36 @@ import {
   RESUME_HEADER,
 } from '../shared/visitor.ts';
 
-export const RESUME_KEY = 'scc:suggestion-resume';
+const RESUME_KEY = 'scc:suggestion-resume';
+let unstoredResume: string | undefined;
+
+function storedResume() {
+  try {
+    return window.sessionStorage.getItem(RESUME_KEY) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const currentResume = () => storedResume() ?? unstoredResume;
+
+function resumeIdentifier() {
+  const current = currentResume();
+  if (current) return current;
+  const created = crypto.randomUUID();
+  try {
+    window.sessionStorage.setItem(RESUME_KEY, created);
+  } catch {}
+  unstoredResume = storedResume() === created ? undefined : created;
+  return created;
+}
+
+export function clearResumeIdentifier(storage: () => Storage) {
+  unstoredResume = undefined;
+  try {
+    storage().removeItem(RESUME_KEY);
+  } catch {}
+}
 
 interface Turnstile {
   render(
@@ -168,19 +197,14 @@ async function verifiedFetch(
   init: RequestInit,
 ) {
   const headers = new Headers(init.headers);
-  const storage = window.sessionStorage;
-  let resume = storage.getItem(RESUME_KEY);
-  if (!resume) {
-    resume = crypto.randomUUID();
-    storage.setItem(RESUME_KEY, resume);
-  }
+  const resume = resumeIdentifier();
   headers.set(RESUME_HEADER, resume);
   const response = await fetch(path, { ...init, headers });
   const sitekey = response.headers.get(CHALLENGE_HEADER);
   if (response.status !== 401 || !sitekey) return response;
   try {
     const token = await verify(sitekey, copy, init.signal ?? undefined);
-    if (storage.getItem(RESUME_KEY) !== resume) return response;
+    if (currentResume() !== resume) return response;
     headers.set(CHALLENGE_HEADER, token);
   } catch (error) {
     if (init.signal?.aborted) throw error;
@@ -199,6 +223,13 @@ export const fetchSuggestions = (path: string, init: RequestInit) =>
 export const fetchJobSearch = (path: string, init: RequestInit) =>
   verifiedFetch(
     { title: 'Verify to search for jobs', skip: 'Cancel search' },
+    path,
+    init,
+  );
+
+export const fetchRoleIdeas = (path: string, init: RequestInit) =>
+  verifiedFetch(
+    { title: 'Verify to get role ideas', skip: 'Skip role ideas' },
     path,
     init,
   );

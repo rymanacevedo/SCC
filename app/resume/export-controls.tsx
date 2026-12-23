@@ -11,6 +11,7 @@ interface ExportControlsProps {
   outline: Outline;
   leading?: RemixNode;
   trailing?: RemixNode;
+  onExported?: () => void;
 }
 
 export function ExportControls(handle: Handle<ExportControlsProps>) {
@@ -38,6 +39,7 @@ export function ExportControls(handle: Handle<ExportControlsProps>) {
           .find((block) => block.kind === 'person-name')
           ?.text.replaceAll(' ', '_') || 'resume';
       downloadDocument(blob, `${name}_resume.${format}`);
+      handle.props.onExported?.();
     } catch {
       exportError = 'The Export could not be created. Please try again.';
     } finally {

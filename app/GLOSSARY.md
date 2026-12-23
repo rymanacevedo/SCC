@@ -13,7 +13,7 @@ The page where the user answers the questions for one Section. The builder pages
 _Avoid_: form page, wizard step
 
 **User**:
-The per-session record of everything the user has answered so far, written by the builder pages and read by the Outline.
+The per-session record of everything the user has answered so far, written by the builder pages and read by the Outline. Clearing it, as signing out does, also drops the tab's Suggestion verification, so the next person is asked to verify again before getting Suggestions, job searches or Role ideas.
 _Avoid_: profile, session data, resume data
 
 **Draft**:
@@ -118,7 +118,7 @@ _Avoid_: session id, epoch
 ## API
 
 **API client**:
-The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
+The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Role ideas, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation. Usage reports, which are Exports and job-search funnel counts, go through `app/report.ts` instead: they carry no credentials and outlive the page.
 _Avoid_: fetcher, proxy, resource route, service
 
 ## Reporting
@@ -130,7 +130,7 @@ _Avoid_: fetcher, proxy, resource route, service
 ## Job matching
 
 **Split Workbench**:
-The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
+The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume. A Revisit brings back the Shortlist, search preferences, Role focus and Role ideas, but never earlier results or a Job request failure; clearing or replacing the User wipes them all.
 _Avoid_: job board, job research page, variant A
 
 **Role focus**:
@@ -142,11 +142,15 @@ A transferable career direction generated on request from the user's chosen Resu
 _Avoid_: role suggestion, recommended role, career path
 
 **Shortlist**:
-The Matched openings the user has saved on the Split Workbench, kept for the current browser tab across searches and Revisits. Ones missing from the latest results stay readable in their own list; the Shortlist clears with the session or tab and is never sent to the server.
+The Matched openings the user has saved on the Split Workbench, kept for the current browser tab across searches and Revisits. Ones missing from the latest results stay readable in their own list; the Shortlist clears with the User or tab and is never sent to the server.
 _Avoid_: favorites, bookmarks, saved jobs
 
+**Job request failure**:
+Why a job search or a request for Role ideas on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. The Resume and Exports are never affected.
+_Avoid_: request error, fallback
+
 **Job search failure**:
-Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. Retry sends the failed search again, whatever the form now says. The Resume and Exports are never affected.
+A Job request failure of a search. Retry repeats the failed search's Colorado area, Work arrangement and Role focus, whatever the form now says, but matches with the Sections selected now: it never sends a deselected Section, and cannot be sent while the selection is empty or too long.
 _Avoid_: search error, fallback
 
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).

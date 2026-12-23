@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
+import { render } from 'remix/component/test';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
 import { createAppRouter } from '../router.tsx';
@@ -24,6 +25,40 @@ test('the Privacy page says who handles saved data, how long it is kept and how 
   ])
     expect(html).toContain(text);
   expect(html).toContain('href="/"');
+});
+
+test('the Privacy page says what job search sends, where its links lead and what is counted', () => {
+  const view = render(<PrivacyPage />);
+  const topic = (title: string) =>
+    [...view.container.querySelectorAll('h2')].find(
+      ({ textContent }) => textContent === title,
+    )?.parentElement?.textContent;
+  const searching = topic('Searching for jobs');
+  for (const text of [
+    'only the Colorado area, work arrangement and any role focus',
+    'never send them your resume text, personal details or IP address',
+    'role ideas',
+    'resume sections you select, without your contact details, to our AI provider',
+    'job search choices, saved openings and role ideas only in this browser tab, until you close it, sign out or open a saved resume',
+  ])
+    expect(searching).toContain(text);
+  const links = topic('Opening job and job board links');
+  for (const text of [
+    'third-party sites',
+    'their own privacy policies',
+    "don't send them your resume",
+  ])
+    expect(links).toContain(text);
+  const counts = topic('Counting job search activity');
+  for (const text of [
+    'anonymous totals',
+    'resume text, web addresses, employer names, emails or anything that identifies you',
+    '30 days',
+  ])
+    expect(counts).toContain(text);
+  for (const text of [topic('Monitoring the service'), counts])
+    expect(text).not.toContain('When monitoring is enabled');
+  view.cleanup();
 });
 
 test('the Privacy page is served without a Resume', async () => {

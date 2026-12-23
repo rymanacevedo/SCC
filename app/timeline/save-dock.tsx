@@ -47,6 +47,7 @@ export function limitErrors(errors: string[]) {
 
 export interface SaveDockProps {
   user: User;
+  onSaved?: () => void;
   navigate?: (path: string) => Promise<void>;
   clock?: SignInClock;
   reload?: () => Promise<void>;
@@ -111,10 +112,16 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
   handle.queueTask(() => {
+    let previous = syncRunner.status();
     handle.signal.addEventListener(
       'abort',
       syncRunner.subscribe(() => {
-        if (!handle.signal.aborted) void handle.update().catch(() => {});
+        if (handle.signal.aborted) return;
+        const status = syncRunner.status();
+        if (previous === 'saving' && status === 'saved')
+          handle.props.onSaved?.();
+        previous = status;
+        void handle.update().catch(() => {});
       }),
     );
     handle.signal.addEventListener(
@@ -133,6 +140,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
       if (result.kind === 'switched')
         await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
       else if (result.kind === 'new') syncRunner.trigger();
+      else handle.props.onSaved?.();
     },
     () => handle.props.clock,
   );

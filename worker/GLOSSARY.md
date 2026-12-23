@@ -14,7 +14,7 @@ A function that maps one section's input to AI-generated content. There are thre
 A safety constant in `services/generation.ts` listing roles the generators must not write resume content for; on a match the generator returns general advice instead. Interpolated into every section generator's system prompt. Safety-critical — editing it changes what the product will and won't produce. Steers the model's *output*; refusing *input* is the Profanity filter's job.
 
 ### Profanity filter
-A guard that refuses a request whose extracted text contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered: each route supplies a text extractor and, optionally, the Error envelope `code` to refuse with. The three Section generation routes scan the prompt and any `previous` Suggestions, and send no `code`. Job search scans the target role and every text in the selected Sections, and sends `filtered`. A refusal names the matched term in the Error envelope.
+A guard that refuses a request whose extracted text contains a disallowed word or role, before any model is called. Refuses input; the Blacklist, by contrast, steers output. One copy, on the Worker, so every caller is covered: each route supplies a text extractor and, optionally, the Error envelope `code` to refuse with. The three Section generation routes scan the prompt and any `previous` Suggestions, and send no `code`. Job search scans the target role and every text in the selected Sections; Role idea generation scans the interests and the same Sections. Both send `filtered`. A refusal names the matched term in the Error envelope.
 
 ## API surface
 
@@ -31,10 +31,10 @@ The middleware that replaces CORS now that UI and API share one origin: rejects 
 The per-route byte cap on an `/api/*` JSON request body, sized from the route's schema limits so every valid payload reaches validation while oversized payloads are rejected without buffering (see [ADR-0004](docs/adr/0004-bounded-json-body-limits.md)).
 
 ### Generated output limit
-The server-side size cap enforced on the items and text every Section generator and Match analysis returns, before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The server-side size cap enforced on the items and text every Section generator, Match analysis and Role idea generation returns, before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ### Output-token limit
-The ceiling on tokens a model may produce for one generation, set per Section and for Match analysis, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The ceiling on tokens a model may produce for one generation, set per Section, for Match analysis and for Role ideas, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ## Reporting
 
@@ -57,10 +57,10 @@ _Avoid_: scrubbing, anonymizing
 ## Generation architecture
 
 ### Generation seam
-The boundary where structured user input becomes AI output: the three Section generators and `Match analysis` (`analyzeMatches`). It is the surface Evals and Tests drive — a generator called in isolation, with no HTTP and no environment, fully exercises generation. Each generator takes its input plus an injected `LanguageModel` and optional `AbortSignal` (the injected model is the seam's second half; API routes pass the request's signal so a client disconnect cancels the provider call; see [ADR-0001](docs/adr/0001-env-driven-model-selection.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
+The boundary where structured user input becomes AI output: the three Section generators, `Match analysis` (`analyzeMatches`) and `Role idea` generation (`brainstormRoleIdeas`). It is the surface Evals and Tests drive — a generator called in isolation, with no HTTP and no environment, fully exercises generation. Each generator takes its input plus an injected `LanguageModel` and optional `AbortSignal` (the injected model is the seam's second half; API routes pass the request's signal so a client disconnect cancels the provider call; see [ADR-0001](docs/adr/0001-env-driven-model-selection.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 
 ### Model adapter (`resolveModel`)
-The single place that turns validated environment config into a concrete `LanguageModel` — the only module that may name a concrete provider or model id. The section generators never do. It reads `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (omit → OpenAI cloud; set → a self-hosted or local OpenAI-compatible endpoint such as Ollama/LM Studio), and optional `OPENAI_MODEL` (omit → `DEFAULT_MODEL`). For a job match it prefers optional `JOBS_OPENAI_MODEL`, then `OPENAI_MODEL`, then `DEFAULT_MODEL`. The API router composes it once, on the first generation request, from validated environment and reuses it for that env; evals compose it (or any `LanguageModel`) themselves and wrap it for tracing/caching.
+The single place that turns validated environment config into a concrete `LanguageModel` — the only module that may name a concrete provider or model id. The section generators never do. It reads `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (omit → OpenAI cloud; set → a self-hosted or local OpenAI-compatible endpoint such as Ollama/LM Studio), and optional `OPENAI_MODEL` (omit → `DEFAULT_MODEL`). For a job match or a Role idea it prefers optional `JOBS_OPENAI_MODEL`, then `OPENAI_MODEL`, then `DEFAULT_MODEL`. The API router composes it once, on the first generation request, from validated environment and reuses it for that env; evals compose it (or any `LanguageModel`) themselves and wrap it for tracing/caching.
 
 Introduced by [ADR-0001](docs/adr/0001-env-driven-model-selection.md) — **accepted and implemented.**
 
@@ -120,9 +120,17 @@ _Avoid_: raw job, prospect
 The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts. One model call assesses all Candidate openings of a search, with a 15-second deadline and no retry (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 _Avoid_: AI summary, ranking result, job recommendation
 
+### Role idea
+A transferable career direction, a searchable title and one sentence on why the person's skills carry over, generated by `brainstormRoleIdeas` from the chosen Resume Sections and optional interests. `POST /api/jobs/role-ideas` returns three to five, or none when only blacklisted content remains. One model call makes them, with a 10-second deadline and no retry (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)). It calls no Job provider and has its own Request budget bucket, so it never uses the job search limit. It is not an Opening and never claims that one exists.
+_Avoid_: role suggestion, recommended role, career path
+
 ### Matched opening
 An Opening paired with its nested Match analysis, returned by `POST /api/jobs/search` with source facts intact.
 _Avoid_: job match, search result, scored listing
+
+### Job-search funnel
+The hourly totals of job-search activity AdminDashboard keeps: visits, searches with at least one Matched opening, Shortlist saves and apply clicks by fit level, and fair-chance board clicks. Each is a bare count per hour and metric, never tied to a visitor or an Opening. Nothing is counted while `jobSearchDemo` is off. Browser reports are unverified, so the totals are signals, not proof of visits.
+_Avoid_: job analytics, user tracking, conversion events
 
 ## Quality measurement
 

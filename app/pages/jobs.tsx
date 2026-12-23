@@ -1,6 +1,9 @@
 import type { Handle } from 'remix/component';
+import { EnrichmentHint } from '../jobs/enrichment-hint.tsx';
+import { countJobFunnel } from '../jobs/funnel.ts';
 import { JobRail } from '../jobs/job-rail.tsx';
 import { matchableSections } from '../jobs/request.ts';
+import { jobSearchGeneration } from '../jobs/tab-storage.ts';
 import { ExportControls } from '../resume/export-controls.tsx';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
@@ -18,9 +21,14 @@ interface JobsProps {
 }
 
 export function JobsPage(handle: Handle<JobsProps>) {
+  let counted = false;
   return () => {
     const { user, error } = handle.props;
     if (error) return <Alert tone="error">{error}</Alert>;
+    if (!counted) {
+      counted = true;
+      handle.queueTask(() => countJobFunnel({ event: 'visit' }));
+    }
     if (!matchableSections(user).length)
       return (
         <div className="mx-auto max-w-xl py-16 text-center">
@@ -46,13 +54,14 @@ export function JobsPage(handle: Handle<JobsProps>) {
           />
           <ExportControls outline={outline} />
         </div>
+        <EnrichmentHint user={user} />
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
           <section aria-label="Your Resume">
             <div className={cardClass('outlined', 'bg-white p-6 sm:p-8')}>
               <Preview outline={outline} />
             </div>
           </section>
-          <JobRail user={user} />
+          <JobRail key={jobSearchGeneration()} user={user} />
         </div>
       </div>
     );

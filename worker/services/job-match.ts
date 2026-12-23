@@ -11,6 +11,7 @@ import {
   boundGeneratedOutput,
   generateStructured,
   type ObserveUsage,
+  promptBlock,
 } from './generation.ts';
 import type { CandidateOpening } from './jobs/opening.ts';
 
@@ -42,9 +43,6 @@ export const promptCandidates = (openings: MatchInput['openings']) =>
     description: opening.description,
   }));
 
-const block = (tag: string, value: unknown) =>
-  `<${tag}>\n${JSON.stringify(value).replaceAll('<', '\\u003c')}\n</${tag}>`;
-
 function matchPrompt({
   area,
   workMode,
@@ -53,10 +51,10 @@ function matchPrompt({
   openings,
 }: MatchInput) {
   return [
-    block('search_context', { area, workMode }),
-    ...(targetRole ? [block('untrusted_target_role', targetRole)] : []),
-    block('untrusted_resume', resume),
-    block('untrusted_openings', promptCandidates(openings)),
+    promptBlock('search_context', { area, workMode }),
+    ...(targetRole ? [promptBlock('untrusted_target_role', targetRole)] : []),
+    promptBlock('untrusted_resume', resume),
+    promptBlock('untrusted_openings', promptCandidates(openings)),
   ].join('\n\n');
 }
 

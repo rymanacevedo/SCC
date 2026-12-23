@@ -5,6 +5,7 @@ import {
   type DashboardQuery,
 } from '../shared/admin.ts';
 import type { ExportReport } from '../shared/exports.ts';
+import type { JobFunnelCount } from '../shared/job-funnel.ts';
 import { ADMIN_PATHS } from '../shared/routes.ts';
 import {
   validateAdminEnvironment,
@@ -66,6 +67,10 @@ export function createAdmin(
     async recordExport(report: ExportReport) {
       const visitor = (await sha256Hex(report.visitor)).slice(0, 16);
       await store().recordExport({ ...report, visitor });
+      return accepted();
+    },
+    async countJobFunnel(count: JobFunnelCount) {
+      await store().countJobFunnel(count);
       return accepted();
     },
     async link({ email }: { email: string }, request: Request) {

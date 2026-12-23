@@ -13,12 +13,15 @@ import {
 } from '../shared/errorReporting.ts';
 import { exportSchema } from '../shared/exports.ts';
 import { FLAGS_PATH } from '../shared/flags.ts';
+import { jobFunnelEventSchema } from '../shared/job-funnel.ts';
 import {
   ADMIN_PATHS,
   AUTH_PATHS,
   EXPORT_PATH,
+  JOB_FUNNEL_PATH,
   JOB_SEARCH_PATH,
   RESEND_WEBHOOK_PATH,
+  ROLE_IDEAS_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSION_PATTERN,
   TIMELINE_VERSIONS_PATH,
@@ -36,6 +39,10 @@ import {
   jobSearchTexts,
 } from '../shared/schemas/jobs.ts';
 import {
+  roleIdeasRequestSchema,
+  roleIdeasTexts,
+} from '../shared/schemas/role-ideas.ts';
+import {
   AUTH_REQUEST_STRING_LENGTH,
   cancelCodeRequestSchema,
   requestCodeRequestSchema,
@@ -48,8 +55,10 @@ import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
 import { workerFlags } from './flags.ts';
 import {
+  jobFunnelBodyLimit,
   jobSearchBodyLimit,
   jsonBodyLimit,
+  roleIdeasBodyLimit,
   saveRequestBodyLimit,
 } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
@@ -98,6 +107,10 @@ import {
   searchJobs,
 } from './services/jobs/search.ts';
 import { resolveModel as defaultResolveModel } from './services/model.ts';
+import {
+  brainstormRoleIdeas,
+  ROLE_IDEAS_MAX_RETRIES,
+} from './services/role-ideas.ts';
 
 const GENERATION_POOL = 'openai';
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
@@ -130,6 +143,14 @@ const USER_ISSUE_REPORT_BUDGET: BudgetPolicy = {
   dailyUnits: 20,
   unitsPerRequest: 1,
   visitorRequests: 3,
+  requireVerification: false,
+};
+
+const REPORT_BUDGET: Omit<BudgetPolicy, 'pool'> = {
+  dailyUnits: 10000,
+  unitsPerRequest: 1,
+  visitorRequests: 500,
+  networkRequestsPerMinute: 60,
   requireVerification: false,
 };
 
@@ -166,7 +187,7 @@ export function createApiRouter(
   );
   const geoGuard: Middleware = (context, next) => geo()(context, next);
   const model = lazy(() => resolveModel(validateOpenAiEnvironment(env)));
-  const jobMatchModel = lazy(() =>
+  const jobsModel = lazy(() =>
     resolveModel(validateOpenAiEnvironment(env), 'job-match'),
   );
   const jobs = lazy(() => validateJobsEnvironment(env));
@@ -258,11 +279,12 @@ export function createApiRouter(
       },
     });
   }
-  function record(event: GenerationEvent) {
+  type AdminStub = ReturnType<Env['ADMIN']['getByName']>;
+  function record(send: (admin: AdminStub) => Promise<unknown>) {
     if (!waitUntil) return;
     async function write() {
       try {
-        await (env as Env).ADMIN.getByName('dashboard').record(event);
+        await send((env as Env).ADMIN.getByName('dashboard'));
       } catch {
         // oxlint-disable-next-line no-console
         console.error({ category: 'admin_event_unavailable' });
@@ -290,7 +312,7 @@ export function createApiRouter(
       event.status = failureStatus(signal, error);
       throw error;
     } finally {
-      record(event);
+      record((admin) => admin.record(event));
     }
   }
   function generationRoute(
@@ -360,10 +382,16 @@ export function createApiRouter(
     };
     waitUntil?.(write());
   }
+  const refuseWithoutJobSearch = async () =>
+    (await workerFlags(env)).jobSearchDemo
+      ? undefined
+      : apiError(404, 'Not found');
+  const requireJobSearch: Middleware = async (_context, next) =>
+    (await refuseWithoutJobSearch()) ?? next();
   const admitJobSearch: Middleware = async (context, next) => {
     const started = Date.now();
-    if (!(await workerFlags(env)).jobSearchDemo)
-      return apiError(404, 'Not found');
+    const refused = await refuseWithoutJobSearch();
+    if (refused) return refused;
     const usage = newJobSearchUsage();
     context.set(jobSearchUsage, usage);
     let status: number | undefined;
@@ -388,22 +416,26 @@ export function createApiRouter(
     JOB_SEARCH_PATH,
     jobSearchRequestSchema,
     jobSearchBodyLimit,
-    async (payload, request, context) =>
-      Response.json(
-        await recorded('JobSearch', request, async (observeUsage) =>
-          searchJobs(payload, {
-            tiers: createJobProviders(jobs()),
-            cooldowns: {
-              active: context.get(providerCooldowns),
-              record: recordCooldown,
-            },
-            model: jobMatchModel(),
-            signal: request.signal,
-            usage: usageOf(context),
-            observeUsage,
-          }),
-        ),
-      ),
+    async (payload, request, context) => {
+      const found = await recorded('JobSearch', request, async (observeUsage) =>
+        searchJobs(payload, {
+          tiers: createJobProviders(jobs()),
+          cooldowns: {
+            active: context.get(providerCooldowns),
+            record: recordCooldown,
+          },
+          model: jobsModel(),
+          signal: request.signal,
+          usage: usageOf(context),
+          observeUsage,
+        }),
+      );
+      if (found.results.length)
+        record((admin) =>
+          admin.countJobFunnel({ event: 'search_with_results' }),
+        );
+      return Response.json(found);
+    },
     serverErrors('Failed to search jobs'),
     {
       guards: (key) => [
@@ -423,6 +455,37 @@ export function createApiRouter(
         })),
       ],
       guardsBeforeBody: [admitJobSearch],
+    },
+  );
+  register(
+    ROLE_IDEAS_PATH,
+    roleIdeasRequestSchema,
+    roleIdeasBodyLimit,
+    async (payload, request) =>
+      Response.json(
+        await recorded('RoleIdeas', request, async (observeUsage) =>
+          brainstormRoleIdeas(
+            payload,
+            jobsModel(),
+            request.signal,
+            observeUsage,
+          ),
+        ),
+      ),
+    serverErrors('Failed to brainstorm role ideas'),
+    {
+      guards: (key) => [
+        createProfanityFilter(key, roleIdeasTexts, { code: 'filtered' }),
+        createBudgetGuard(env, ROLE_IDEAS_PATH, {
+          pool: GENERATION_POOL,
+          bucket: 'role-ideas',
+          dailyUnits: 200,
+          networkRequestsPerMinute: 20,
+          unitsPerRequest: 1 + ROLE_IDEAS_MAX_RETRIES,
+          visitorRequests: 10,
+        }),
+      ],
+      guardsBeforeBody: [requireJobSearch],
     },
   );
   register(
@@ -489,13 +552,25 @@ export function createApiRouter(
       guards: () => [
         createBudgetGuard(env, EXPORT_PATH, {
           pool: 'exports',
-          dailyUnits: 10000,
-          unitsPerRequest: 1,
-          visitorRequests: 500,
-          networkRequestsPerMinute: 60,
-          requireVerification: false,
+          ...REPORT_BUDGET,
         }),
       ],
+    },
+  );
+  register(
+    JOB_FUNNEL_PATH,
+    jobFunnelEventSchema,
+    jobFunnelBodyLimit,
+    (event) => admin.countJobFunnel(event),
+    serverErrors('Failed to record job-search activity'),
+    {
+      guards: () => [
+        createBudgetGuard(env, JOB_FUNNEL_PATH, {
+          pool: 'job-funnel',
+          ...REPORT_BUDGET,
+        }),
+      ],
+      guardsBeforeBody: [requireJobSearch],
     },
   );
   register(

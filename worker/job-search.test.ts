@@ -2,6 +2,7 @@ import { describe, expect, jest, mock, setSystemTime, test } from 'bun:test';
 import { APICallError } from 'ai';
 import { CHALLENGE_HEADER, RESUME_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
+import { createMemoryAdminStore } from '../test/admin-store.ts';
 import {
   jobSearchBody,
   jobSearchEnv,
@@ -1129,6 +1130,65 @@ describe('observability', () => {
     expect(record.mock.calls).toEqual([
       [{ activity: 'JobSearch', status, input: 10, output: 20 }],
     ]);
+  });
+});
+
+describe('job-search funnel', () => {
+  async function searchCounted(
+    items: unknown[],
+    env: object,
+    matches?: unknown[],
+  ) {
+    stubUsaJobs(() => Response.json(usaJobsBody(items)));
+    const tasks: Promise<unknown>[] = [];
+    const response = await createApiRouter(
+      { ...jobSearchEnv, ...env },
+      {
+        resolveModel: () =>
+          createMockJsonModel({
+            matches: matches ?? everyMatch.slice(0, items.length),
+          }),
+        waitUntil: (task) => tasks.push(task),
+      },
+    ).fetch(jobSearchRequest());
+    await Promise.all(tasks);
+    return response;
+  }
+
+  test('only a search with at least one Matched opening counts, once however many it returns', async () => {
+    const { store, db } = createMemoryAdminStore();
+    const env = { ADMIN: { getByName: () => store } };
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const counted = () =>
+      store.read('session', { days: 1, filter: 'All' })?.jobFunnel;
+    try {
+      expect((await searchCounted([], env)).status).toBe(200);
+      expect((await searchCounted([usaJobsItem()], env, [])).status).toBe(200);
+      expect(counted()?.searchesWithResults).toBe(0);
+      const found = await searchCounted(
+        [usaJobsItem({ id: '1' }), usaJobsItem({ id: '2', title: 'Clerk' })],
+        env,
+      );
+      expect(((await found.json()) as JobSearchAnswer).results).toHaveLength(2);
+      expect(counted()).toMatchObject({ visits: 0, searchesWithResults: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a search still returns its Matched openings when the count cannot be stored', async () => {
+    const response = await searchCounted([usaJobsItem()], {
+      ADMIN: {
+        getByName: () => {
+          throw new Error('unavailable');
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as JobSearchAnswer).results).toHaveLength(
+      1,
+    );
   });
 });
 

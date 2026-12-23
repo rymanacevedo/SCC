@@ -9,27 +9,20 @@ import {
   TARGET_ROLE_MAX_LENGTH,
   WORK_MODES,
 } from '../../shared/schemas/jobs.ts';
+import type { RoleIdea } from '../../shared/schemas/role-ideas.ts';
 import { searchJobs } from '../api.ts';
-import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
 import { Spinner } from '../ui/spinner.tsx';
 import type { User } from '../user.ts';
 import { EmptyMatches } from './empty-matches.tsx';
-import {
-  canRetryJobSearch,
-  JOB_SEARCH_FAILURE_MESSAGES,
-  type JobSearchFailure,
-  jobSearchFailure,
-} from './failure.ts';
+import { FailedSearch } from './failed-search.tsx';
+import { type JobRequestFailure, jobRequestFailure } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
+import { countJobFunnel } from './funnel.ts';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
-import {
-  EarlierSavedOpenings,
-  MatchedOpenings,
-  type Shortlist,
-} from './matched-openings.tsx';
+import { EarlierSavedOpenings, MatchedOpenings } from './matched-openings.tsx';
 import {
   type BuiltJobSearch,
   buildJobSearch,
@@ -37,13 +30,14 @@ import {
   MATCH_SECTIONS,
   type MatchSection,
   matchableSections,
-  suggestedRole,
 } from './request.ts';
+import { BrainstormRoleIdeas, type RoleBrainstorm } from './role-ideas.tsx';
+import { openJobSearchTab } from './tab-state.ts';
 
 type Search =
   | { state: 'idle' }
   | { state: 'searching'; request: JobSearchRequest }
-  | { state: 'failed'; request: JobSearchRequest; failure: JobSearchFailure }
+  | { state: 'failed'; request: JobSearchRequest; failure: JobRequestFailure }
   | { state: 'done'; request: JobSearchRequest; response: JobSearchResponse };
 
 const panelClass = 'rounded-xl border border-slate-200 bg-white p-6';
@@ -59,26 +53,44 @@ function searchGuidance(built: BuiltJobSearch) {
 }
 
 export function JobRail(handle: Handle<{ user: User }>) {
-  let preferences: Omit<JobSearchPreferences, 'targetRole'> = {
-    area: 'all-colorado',
-    workMode: 'any',
-  };
-  let typedRole: string | undefined;
-  let excluded: readonly MatchSection[] = [];
+  const tab = openJobSearchTab();
+  let { preferences, excluded, shortlist, brainstorm } = tab.restored;
   let search: Search = { state: 'idle' };
   let sending: AbortController | undefined;
-  let shortlist: Shortlist = new Map();
+  let brainstormOpen = Boolean(brainstorm.ideas?.length);
+  const roleId = `${handle.id}-role`;
+  const interestsId = `${handle.id}-interests`;
 
-  function prefer({ targetRole, ...change }: Partial<JobSearchPreferences>) {
-    preferences = { ...preferences, ...change };
-    typedRole = targetRole ?? typedRole;
+  function keep() {
+    tab.save({ preferences, excluded, shortlist, brainstorm });
     void handle.update();
+  }
+  function prefer(change: Partial<JobSearchPreferences>) {
+    preferences = { ...preferences, ...change };
+    keep();
+  }
+  function changeBrainstorm(change: Partial<RoleBrainstorm>) {
+    brainstorm = { ...brainstorm, ...change };
+    keep();
+  }
+  function toggleBrainstorm() {
+    brainstormOpen = !brainstormOpen;
+    void handle.update();
+  }
+  async function showBrainstorm() {
+    brainstormOpen = true;
+    await handle.update();
+    document.getElementById(interestsId)?.focus();
+  }
+  function pickRoleIdea({ title }: RoleIdea) {
+    prefer({ targetRole: title });
+    document.getElementById(roleId)?.focus();
   }
   function toggle(section: MatchSection) {
     excluded = excluded.includes(section)
       ? excluded.filter((other) => other !== section)
       : [...excluded, section];
-    void handle.update();
+    keep();
   }
   function toggleSaved(opening: MatchedOpening) {
     const next = new Map(shortlist);
@@ -91,25 +103,31 @@ export function JobRail(handle: Handle<{ user: User }>) {
           ({ provider }) => provider === opening.provider,
         ),
       });
+      countJobFunnel({
+        event: 'shortlist_save',
+        fitLevel: opening.match.fitLevel,
+      });
     }
     shortlist = next;
-    void handle.update();
+    keep();
   }
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
   const includedSections = () =>
     matchableSections(handle.props.user).filter(isIncluded);
-  const currentRole = () =>
-    typedRole ?? suggestedRole(handle.props.user, includedSections());
   const build = () =>
+    buildJobSearch(handle.props.user, preferences, includedSections());
+
+  const buildRetry = ({ area, workMode, targetRole = '' }: JobSearchRequest) =>
     buildJobSearch(
       handle.props.user,
-      { ...preferences, targetRole: currentRole() },
+      { area, workMode, targetRole },
       includedSections(),
     );
 
+  const isSameSearch = (one: JobSearchRequest, other: JobSearchRequest) =>
+    JSON.stringify(one) === JSON.stringify(other);
   const isInFlight = (request: JobSearchRequest) =>
-    search.state === 'searching' &&
-    JSON.stringify(request) === JSON.stringify(search.request);
+    search.state === 'searching' && isSameSearch(request, search.request);
 
   function searchFromForm() {
     const built = build();
@@ -126,8 +144,13 @@ export function JobRail(handle: Handle<{ user: User }>) {
     if (signal.aborted) return;
     search = result.ok
       ? { state: 'done', request, response: result.value }
-      : { state: 'failed', request, failure: jobSearchFailure(result) };
+      : { state: 'failed', request, failure: jobRequestFailure(result) };
     void handle.update();
+  }
+  function retrySearch() {
+    if (search.state !== 'failed') return;
+    const retry = buildRetry(search.request);
+    if (retry.ok) void runSearch(retry.request);
   }
   function widenSearch() {
     prefer({ workMode: 'any', targetRole: '' });
@@ -137,16 +160,15 @@ export function JobRail(handle: Handle<{ user: User }>) {
   return () => {
     const { user } = handle.props;
     const available = matchableSections(user);
-    const targetRole = currentRole();
+    const { targetRole } = preferences;
     const built = build();
     const guidance = searchGuidance(built);
     const blocked = guidance !== undefined;
     const inFlight = built.ok && isInFlight(built.request);
     const failed = search.state === 'failed' ? search : undefined;
-    const failedRole = failed?.request.targetRole ?? '';
+    const retry = failed && buildRetry(failed.request);
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
-    const roleId = `${handle.id}-role`;
     const roleHelpId = `${handle.id}-role-help`;
     const guidanceId = `${handle.id}-guidance`;
     return (
@@ -200,7 +222,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 autoComplete="off"
                 maxLength={TARGET_ROLE_MAX_LENGTH}
                 value={targetRole}
-                placeholder="e.g. Office Assistant"
+                placeholder="Optional — leave blank to search all openings, or brainstorm below"
                 aria-describedby={roleHelpId}
                 className={controlClass}
                 mix={on('input', (event) =>
@@ -213,6 +235,16 @@ export function JobRail(handle: Handle<{ user: User }>) {
               </p>
             </div>
           </div>
+          <BrainstormRoleIdeas
+            open={brainstormOpen}
+            onToggle={toggleBrainstorm}
+            brainstorm={brainstorm}
+            onChange={changeBrainstorm}
+            onPick={pickRoleIdea}
+            resume={built.ok ? built.request.resume : undefined}
+            interestsId={interestsId}
+            guidanceId={guidanceId}
+          />
           <fieldset>
             <legend className={legendClass}>Work arrangement</legend>
             <div className="mt-1 grid grid-cols-4 gap-1 rounded-lg bg-slate-200 p-1">
@@ -283,27 +315,19 @@ export function JobRail(handle: Handle<{ user: User }>) {
             <Spinner label="Matching Colorado jobs to your Resume…" />
           </div>
         ) : null}
-        {failed ? (
-          <Alert tone="error">
-            <p>{JOB_SEARCH_FAILURE_MESSAGES[failed.failure]}</p>
-            {canRetryJobSearch(failed.failure) ? (
-              <>
-                {failedRole === targetRole.trim() ? null : (
-                  <p className="mt-2">
-                    Retry search repeats your last search, for{' '}
-                    {failedRole ? `“${failedRole}”` : 'all jobs'}.
-                  </p>
-                )}
-                <Button
-                  variant="outline"
-                  className="mt-3 bg-white"
-                  mix={on('click', () => void runSearch(failed.request))}
-                >
-                  Retry search
-                </Button>
-              </>
-            ) : null}
-          </Alert>
+        {failed && retry ? (
+          <FailedSearch
+            failure={failed.failure}
+            retry={retry.ok ? retry.request : undefined}
+            unchanged={
+              retry.ok &&
+              built.ok &&
+              isSameSearch(retry.request, failed.request) &&
+              isSameSearch(retry.request, built.request)
+            }
+            guidance={searchGuidance(retry)}
+            onRetry={retrySearch}
+          />
         ) : null}
         {search.state === 'done' ? (
           <MatchedOpenings
@@ -315,6 +339,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 request={search.request}
                 disabled={blocked}
                 onWiden={widenSearch}
+                onBrainstorm={() => void showBrainstorm()}
               />
             }
           />

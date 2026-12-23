@@ -13,6 +13,7 @@ import { buttonClass } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
 import { TextLink } from '../ui/link.tsx';
+import { countLinkOpened } from './funnel.ts';
 import {
   FIT_LABELS,
   formatOpeningDate,
@@ -42,6 +43,7 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
     const { opening } = handle.props;
     const { whyItFits, matchedSkills, qualificationGaps, gapActionSection } =
       opening.match;
+    const applyHelpId = `${handle.id}-apply-help`;
     return (
       <div className="space-y-4 border-t border-slate-100 bg-slate-50 p-4 text-sm text-slate-700">
         <div>
@@ -82,14 +84,25 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
             No gaps spotted between your Resume and what this opening states.
           </p>
         )}
-        <a
-          href={opening.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonClass('dark')}
-        >
-          {outboundLabel(opening)}
-        </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={opening.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-describedby={applyHelpId}
+            className={buttonClass('dark', 'shrink-0')}
+            mix={countLinkOpened({
+              event: 'apply_click',
+              fitLevel: opening.match.fitLevel,
+            })}
+          >
+            {outboundLabel(opening)}
+          </a>
+          <p id={applyHelpId} className="min-w-48 flex-1 text-slate-600">
+            Opens an external site in a new tab. Export your Resume above if you
+            need a file to upload.
+          </p>
+        </div>
       </div>
     );
   };

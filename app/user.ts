@@ -14,7 +14,9 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
+import { clearJobSearch, clearOrphanedJobSearch } from './jobs/tab-storage.ts';
 import { clearCompletionTimer } from './resume/completion-timer.ts';
+import { clearResumeIdentifier } from './visitor.ts';
 
 export type { Drafts, Section, User } from '../shared/schemas/user.ts';
 export const STORAGE_KEY = 'scc:user';
@@ -80,17 +82,22 @@ export function createUserStorage(
   function read(): Result<Envelope> {
     try {
       const raw = storage().getItem(STORAGE_KEY);
-      if (raw === null) return { ok: true, value: createEnvelope() };
+      if (raw === null) {
+        clearOrphanedJobSearch(storage);
+        return { ok: true, value: createEnvelope() };
+      }
       let parsed: z.infer<typeof envelopeSchema>;
       try {
         parsed = envelopeSchema.parse(JSON.parse(raw));
       } catch {
         storage().setItem(BACKUP_KEY, raw);
         const result = save(createEnvelope());
-        if (result.ok)
+        if (result.ok) {
+          clearCompanions();
           telemetry(
             'Stored envelope could not be parsed; started a fresh User.',
           );
+        }
         return result;
       }
       const value = createEnvelope();
@@ -114,10 +121,12 @@ export function createUserStorage(
       }
       if (changed) {
         const saved = save(value);
-        if (saved.ok)
+        if (saved.ok) {
+          clearCompanions();
           telemetry(
             'Stored envelope salvaged after validation or version change.',
           );
+        }
         return saved;
       }
       return { ok: true, value };
@@ -206,23 +215,26 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
+  function clearCompanions() {
+    clearJobSearch(storage);
+    try {
+      clearCompletionTimer(storage());
+    } catch {}
+  }
   function replace(user: User): Result<Envelope> {
     const parsed = UserSchema.safeParse(user);
     if (!parsed.success) return { ok: false, error: 'validation' };
     const saved = save({ ...createEnvelope(), user: parsed.data });
-    if (saved.ok) {
-      try {
-        clearCompletionTimer(storage());
-      } catch {}
-    }
+    if (saved.ok) clearCompanions();
     return saved;
   }
   function clear() {
     try {
       storage().removeItem(STORAGE_KEY);
       storage().removeItem(BACKUP_KEY);
-      clearCompletionTimer(storage());
     } catch {}
+    clearResumeIdentifier(storage);
+    clearCompanions();
   }
   return {
     read,

@@ -6,6 +6,7 @@ import {
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { JOB_SEARCH_KEY, jobSearchGeneration } from './jobs/tab-storage.ts';
 import {
   BACKUP_KEY,
   createUserStorage,
@@ -361,4 +362,88 @@ test('a User stored before the caps keeps its over-cap Sections on read, and its
       },
     },
   });
+});
+
+test('clearing or replacing the User also wipes the job search, and a refused replacement or an edit keeps it', () => {
+  const { mock, storage } = setup();
+  const saved = { summary: { summary: 'x'.repeat(60) } };
+
+  storage.write('info', info);
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  storage.write('info', info);
+  expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } }).ok).toBe(
+    false,
+  );
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
+
+  expect(storage.replace(saved).ok).toBe(true);
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  storage.clear();
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+  expect(mock.getItem(STORAGE_KEY)).toBeNull();
+});
+
+test.each([
+  ['cannot be parsed', '{private content'],
+  [
+    'lost an invalid Section',
+    JSON.stringify({
+      version: 1,
+      timestamp: '2026-10-14T05:44:41.000Z',
+      user: { info, summary: { summary: 3 } },
+      drafts: {},
+    }),
+  ],
+])(
+  'a stored User that %s takes the job search with it, once',
+  (_name, stored) => {
+    const { mock, storage } = setup();
+    mock.setItem(STORAGE_KEY, stored);
+    mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+    const opened = jobSearchGeneration();
+    expect(storage.read().ok).toBe(true);
+    expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+    expect(jobSearchGeneration()).not.toBe(opened);
+
+    mock.setItem(JOB_SEARCH_KEY, 'new shortlist');
+    storage.read();
+    expect(mock.getItem(JOB_SEARCH_KEY)).toBe('new shortlist');
+  },
+);
+
+test('reading a valid User keeps the job search', () => {
+  const { mock, storage } = setup();
+  storage.write('info', info);
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  const opened = jobSearchGeneration();
+  storage.read();
+  storage.write('info', info);
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
+  expect(jobSearchGeneration()).toBe(opened);
+});
+
+test('a job search left without its User is wiped by the next read, and an empty tab is left alone', () => {
+  const { mock, storage } = setup();
+  const empty = jobSearchGeneration();
+  storage.read();
+  expect(jobSearchGeneration()).toBe(empty);
+
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  expect(storage.read()).toMatchObject({ ok: true, value: { user: {} } });
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+  const wiped = jobSearchGeneration();
+  expect(wiped).not.toBe(empty);
+  storage.read();
+  expect(jobSearchGeneration()).toBe(wiped);
+});
+
+test('clearing the User closes an open job search even when tab storage is blocked', () => {
+  const storage = createUserStorage(() => {
+    throw new DOMException('blocked', 'SecurityError');
+  });
+  const opened = jobSearchGeneration();
+  storage.clear();
+  expect(jobSearchGeneration()).not.toBe(opened);
 });

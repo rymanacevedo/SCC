@@ -12,6 +12,7 @@ export const jsonReply =
   () =>
     Response.json(body, { status });
 
+import { JOB_FUNNEL_PATH } from '../shared/routes.ts';
 import { requestBodyText, requestUrl } from './request-text.ts';
 
 export function stubApi() {
@@ -20,8 +21,15 @@ export function stubApi() {
   let headers: Headers[] = [];
   let signals: (AbortSignal | undefined)[] = [];
   const replies: Record<string, Reply[]> = {};
+  let pings: { body: unknown; init: RequestInit | undefined }[] = [];
+  let pingReply: Reply = jsonReply({ ok: true });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = requestUrl(input);
+    if (path === JOB_FUNNEL_PATH) {
+      const body = init?.body && JSON.parse(requestBodyText(init.body));
+      pings = [...pings, { body, init }];
+      return pingReply();
+    }
     headers = [...headers, new Headers(init?.headers)];
     signals = [...signals, init?.signal ?? undefined];
     calls = [
@@ -38,6 +46,12 @@ export function stubApi() {
   }) as unknown as typeof fetch;
   return {
     replies,
+    get pings() {
+      return pings;
+    },
+    answerPings(reply: Reply) {
+      pingReply = reply;
+    },
     get calls() {
       return calls;
     },

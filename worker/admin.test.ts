@@ -1,52 +1,28 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { ADMIN_PATHS, EXPORT_PATH } from '../shared/routes.ts';
+import { ADMIN_PATHS, EXPORT_PATH, JOB_FUNNEL_PATH } from '../shared/routes.ts';
 import { CHALLENGE_HEADER, EMAIL_CODE_ACTION } from '../shared/visitor.ts';
+import { createMemoryAdminStore } from '../test/admin-store.ts';
 import {
   contractRequest,
   createMemoryEmailSuppression,
   unlimitedBudget,
 } from '../test/contract-request.ts';
+import { emptyFunnel } from '../test/job-funnel.ts';
+import { jobSearchFlags } from '../test/job-search.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
-import { AdminStore } from './lib/admin-store.ts';
 import { sha256Hex } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
 
 function setup(envOverrides: Record<string, unknown> = {}) {
-  const db = new Database(':memory:');
-  db.exec('PRAGMA foreign_keys = ON');
   let now = Date.UTC(2026, 0, 1, 12);
-  let alarm: number | null = null;
-  const store = new AdminStore(
-    {
-      sql: {
-        exec(sql: string, ...params: (string | number | null)[]) {
-          if (sql.includes('CREATE TABLE') || sql.includes('ALTER TABLE'))
-            return db.exec(sql);
-          const statement = db.query(sql);
-          const trimmed = sql.trim();
-          if (
-            trimmed.startsWith('SELECT') ||
-            trimmed.startsWith('PRAGMA') ||
-            sql.includes('RETURNING id')
-          )
-            return { toArray: () => statement.all(...params) };
-          return { rowsWritten: statement.run(...params).changes };
-        },
-      } as unknown as SqlStorage,
-      transactionSync: (fn) => db.transaction(fn)(),
-      getAlarm: async () => alarm,
-      setAlarm: async (at) => {
-        alarm = Number(at);
-      },
-    },
-    () => now,
-  );
+  const { store, db, alarmAt } = createMemoryAdminStore(() => now);
   const tasks: Promise<unknown>[] = [];
   const router = createApiRouter(
     {
       ADMIN: { getByName: () => store },
       ALLOWED_COUNTRIES: 'US',
+      FLAGS: jobSearchFlags,
       REQUEST_BUDGET: unlimitedBudget,
       OPENAI_API_KEY: 'stub',
       ...envOverrides,
@@ -64,6 +40,7 @@ function setup(envOverrides: Record<string, unknown> = {}) {
     store,
     db,
     tasks,
+    alarmAt,
     advance: (ms: number) => {
       now += ms;
     },
@@ -532,6 +509,182 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
   }
 });
 
+const DAY = 86400000;
+
+test('the job-search funnel counts hourly aggregates across 1, 7 and 30 UTC days, then expires them', async () => {
+  const { store, post, db, advance } = setup();
+  const read = async (days: 1 | 7 | 30) => {
+    const id = crypto.randomUUID();
+    await store.issue(id);
+    store.redeem(id, `session-${id}`);
+    return store.read(`session-${id}`, { days, filter: 'All' })?.jobFunnel;
+  };
+  try {
+    expect(await read(30)).toEqual(emptyFunnel);
+    const send = async (...events: object[]) => {
+      for (const event of events)
+        expect((await post(JOB_FUNNEL_PATH, event)).status).toBe(200);
+    };
+    await send(
+      { event: 'visit' },
+      { event: 'visit' },
+      { event: 'shortlist_save', fitLevel: 'strong' },
+    );
+    advance(10 * DAY);
+    await send(
+      { event: 'visit' },
+      { event: 'shortlist_save', fitLevel: 'good' },
+      { event: 'apply_click', fitLevel: 'stretch' },
+    );
+    advance(3 * DAY);
+    await send(
+      { event: 'visit' },
+      { event: 'visit' },
+      { event: 'fair_chance_click', board: 'honest-jobs' },
+      { event: 'fair_chance_click', board: 'connecting-colorado' },
+      { event: 'fair_chance_click', board: 'connecting-colorado' },
+    );
+    const today = {
+      ...emptyFunnel,
+      visits: 2,
+      fairChanceClicks: { 'honest-jobs': 1, 'connecting-colorado': 2 },
+    };
+    const week = {
+      ...today,
+      visits: 3,
+      shortlistSaves: { strong: 0, good: 1, stretch: 0 },
+      applyClicks: { strong: 0, good: 0, stretch: 1 },
+    };
+    expect(await read(1)).toEqual(today);
+    expect(await read(7)).toEqual(week);
+    expect(await read(30)).toEqual({
+      ...week,
+      visits: 5,
+      shortlistSaves: { strong: 1, good: 1, stretch: 0 },
+    });
+    expect(
+      db
+        .query("SELECT * FROM job_funnel WHERE metric='visit' ORDER BY hour")
+        .all(),
+    ).toEqual([
+      { hour: Date.UTC(2026, 0, 1, 12), metric: 'visit', count: 2 },
+      { hour: Date.UTC(2026, 0, 11, 12), metric: 'visit', count: 1 },
+      { hour: Date.UTC(2026, 0, 14, 12), metric: 'visit', count: 2 },
+    ]);
+
+    advance(18 * DAY);
+    await store.alarm();
+    expect(await read(30)).toEqual(week);
+    advance(31 * DAY);
+    await store.alarm();
+    expect(db.query('SELECT * FROM job_funnel').all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+test('cleanup keeps running while only job-search funnel counts remain', async () => {
+  const { store, post, db, advance, alarmAt } = setup();
+  try {
+    await post(JOB_FUNNEL_PATH, { event: 'visit' });
+    const scheduled = alarmAt();
+    expect(scheduled).toBe(Date.UTC(2026, 0, 2, 12));
+    advance(DAY);
+    await store.alarm();
+    expect(alarmAt()).toBe(Date.UTC(2026, 0, 3, 12));
+  } finally {
+    db.close();
+  }
+});
+
+test('the job-search funnel refuses anything beyond its four event shapes and stores none of it', async () => {
+  const { post, db } = setup();
+  try {
+    for (const invalid of [
+      {},
+      { event: 'search' },
+      { event: 'shortlist_save' },
+      { event: 'shortlist_save', fitLevel: 'perfect' },
+      { event: 'apply_click', fitLevel: 'strong', url: 'https://jobs.example' },
+      { event: 'apply_click', fitLevel: 'strong', openingId: 'usajobs:1' },
+      { event: 'shortlist_save', fitLevel: 'good', employer: 'Acme' },
+      { event: 'visit', visitor: 'a'.repeat(64) },
+      { event: 'visit', email: 'private@example.com' },
+      { event: 'visit', fitLevel: 'strong' },
+      { event: 'fair_chance_click', board: 'indeed' },
+      { event: 'fair_chance_click', board: 'https://www.honestjobs.com' },
+      { event: 'fair_chance_click', board: 'honest-jobs', fitLevel: 'good' },
+      [{ event: 'visit' }],
+    ])
+      expect((await post(JOB_FUNNEL_PATH, invalid)).status).toBe(400);
+    expect(
+      (await post(JOB_FUNNEL_PATH, { event: 'visit', pad: 'x'.repeat(4096) }))
+        .status,
+    ).toBe(413);
+    expect(
+      (
+        await post(JOB_FUNNEL_PATH, { event: 'visit' }, '', {
+          'Sec-Fetch-Site': 'cross-site',
+        })
+      ).status,
+    ).toBe(403);
+    expect(db.query('SELECT * FROM job_funnel').all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+test('the job-search funnel is closed outside the allowed countries and over its request budget', async () => {
+  const abroad = setup({ ALLOWED_COUNTRIES: 'CA' });
+  const reserved: unknown[] = [];
+  const spent = setup({
+    REQUEST_BUDGET: {
+      getByName: () => ({
+        reserve: async (policy: unknown) => {
+          reserved.push(policy);
+          return { allowed: false, scope: 'global', retryAfter: 60 };
+        },
+      }),
+    },
+  });
+  try {
+    const visit = { event: 'visit' };
+    expect((await abroad.post(JOB_FUNNEL_PATH, visit)).status).toBe(403);
+    expect((await spent.post(JOB_FUNNEL_PATH, visit)).status).toBe(429);
+    expect(reserved).toMatchObject([
+      { pool: 'job-funnel', requireVerification: false },
+    ]);
+    for (const { db } of [abroad, spent])
+      expect(db.query('SELECT * FROM job_funnel').all()).toEqual([]);
+  } finally {
+    abroad.db.close();
+    spent.db.close();
+  }
+});
+
+test('the job-search funnel answers 404 while jobSearchDemo is off, counting nothing and spending no budget', async () => {
+  let reserved = 0;
+  const { post, db } = setup({
+    FLAGS: { getBooleanValue: async () => false },
+    REQUEST_BUDGET: {
+      getByName: () => ({
+        reserve: async () => {
+          reserved += 1;
+          return { allowed: true };
+        },
+      }),
+    },
+  });
+  try {
+    for (const body of [{ event: 'visit' }, { event: 'search' }])
+      expect((await post(JOB_FUNNEL_PATH, body)).status).toBe(404);
+    expect(reserved).toBe(0);
+    expect(db.query('SELECT * FROM job_funnel').all()).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 test('AdminStore migrates legacy SQLite export_receipts tables without duration_minutes', async () => {
   const db = new Database(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
@@ -560,29 +713,7 @@ test('AdminStore migrates legacy SQLite export_receipts tables without duration_
     ['abcd1234efgh5678', '{"info":"' + '1'.repeat(64) + '"}', 'pdf', 1, 1],
   );
   try {
-    const store = new AdminStore(
-      {
-        sql: {
-          exec(sql: string, ...params: (string | number | null)[]) {
-            if (sql.includes('CREATE TABLE') || sql.includes('ALTER TABLE'))
-              return db.exec(sql);
-            const statement = db.query(sql);
-            const trimmed = sql.trim();
-            if (
-              trimmed.startsWith('SELECT') ||
-              trimmed.startsWith('PRAGMA') ||
-              sql.includes('RETURNING id')
-            )
-              return { toArray: () => statement.all(...params) };
-            return { rowsWritten: statement.run(...params).changes };
-          },
-        } as unknown as SqlStorage,
-        transactionSync: (fn) => db.transaction(fn)(),
-        getAlarm: async () => null,
-        setAlarm: async () => {},
-      },
-      () => now,
-    );
+    const { store } = createMemoryAdminStore(() => now, db);
     await store.issue('link');
     store.redeem('link', 'session');
     const dashboard = store.read('session', { days: 7, filter: 'All' });

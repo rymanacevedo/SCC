@@ -1,7 +1,14 @@
 import type { ExportReport } from './exports.ts';
+import type { JobFunnel } from './job-funnel.ts';
+
 export const ADMIN_SESSION_SECONDS = 3600;
 export const ADMIN_DAYS = [1, 7, 30] as const;
-export type Generation = 'Summary' | 'Skills' | 'Experience' | 'JobSearch';
+export type Generation =
+  | 'Summary'
+  | 'Skills'
+  | 'Experience'
+  | 'JobSearch'
+  | 'RoleIdeas';
 export type Activity = 'Export' | Generation;
 export type ActivityFilter = 'All' | 'Submissions' | 'Failures';
 export type GenerationEvent = {
@@ -30,6 +37,7 @@ export type Dashboard = {
     medianMinutes: number | null;
     count: number;
   };
+  jobFunnel: JobFunnel;
   events: {
     id: number;
     hour: number;

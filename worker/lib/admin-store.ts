@@ -10,7 +10,14 @@ import {
   MAX_COMPLETION_MINUTES,
   MIN_COMPLETION_MINUTES,
 } from '../../shared/exports.ts';
+import {
+  FAIR_CHANCE_BOARDS,
+  type JobFunnel,
+  type JobFunnelCount,
+  jobFunnelMetric,
+} from '../../shared/job-funnel.ts';
 import { diffResume, SECTION_LABELS } from '../../shared/resumeDiff.ts';
+import { FIT_LEVELS } from '../../shared/schemas/jobs.ts';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -24,6 +31,15 @@ function median(sorted: number[]): number | null {
     ? sorted[middle]!
     : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
+
+const byKey = <Key extends string>(
+  keys: readonly Key[],
+  count: (key: Key) => number,
+) =>
+  Object.fromEntries(keys.map((key) => [key, count(key)])) as Record<
+    Key,
+    number
+  >;
 
 type Storage = Pick<
   DurableObjectStorage,
@@ -54,6 +70,10 @@ export class AdminStore {
         duration_minutes INTEGER,
         PRIMARY KEY(visitor, fingerprints)
       );
+      CREATE TABLE IF NOT EXISTS job_funnel (
+        hour INTEGER NOT NULL, metric TEXT NOT NULL, count INTEGER NOT NULL,
+        PRIMARY KEY(hour, metric)
+      );
       CREATE INDEX IF NOT EXISTS by_visitor ON export_receipts(visitor, event_id);
     `);
     const columns = this.sql
@@ -74,8 +94,10 @@ export class AdminStore {
     const now = this.clock();
     this.sql.exec('DELETE FROM access WHERE expires <= ?', now);
     this.sql.exec('DELETE FROM events WHERE hour < ?', now - 30 * DAY);
+    this.sql.exec('DELETE FROM job_funnel WHERE hour < ?', now - 30 * DAY);
     if (
       this.sql.exec('SELECT 1 FROM events LIMIT 1').toArray().length ||
+      this.sql.exec('SELECT 1 FROM job_funnel LIMIT 1').toArray().length ||
       this.sql.exec('SELECT 1 FROM access LIMIT 1').toArray().length
     )
       await this.storage.setAlarm(now + DAY);
@@ -187,6 +209,43 @@ export class AdminStore {
     await this.scheduleCleanup();
   }
 
+  async countJobFunnel(count: JobFunnelCount) {
+    this.sql.exec(
+      `INSERT INTO job_funnel(hour,metric,count) VALUES (?,?,1)
+        ON CONFLICT(hour,metric) DO UPDATE SET count=count+1`,
+      Math.floor(this.clock() / HOUR) * HOUR,
+      jobFunnelMetric(count),
+    );
+    await this.scheduleCleanup();
+  }
+
+  private readJobFunnel(since: number): JobFunnel {
+    const counts = new Map(
+      this.sql
+        .exec<{ metric: string; count: number }>(
+          'SELECT metric, SUM(count) AS count FROM job_funnel WHERE hour>=? GROUP BY metric',
+          since,
+        )
+        .toArray()
+        .map(({ metric, count }) => [metric, count]),
+    );
+    const total = (count: JobFunnelCount) =>
+      counts.get(jobFunnelMetric(count)) ?? 0;
+    return {
+      visits: total({ event: 'visit' }),
+      searchesWithResults: total({ event: 'search_with_results' }),
+      shortlistSaves: byKey(FIT_LEVELS, (fitLevel) =>
+        total({ event: 'shortlist_save', fitLevel }),
+      ),
+      applyClicks: byKey(FIT_LEVELS, (fitLevel) =>
+        total({ event: 'apply_click', fitLevel }),
+      ),
+      fairChanceClicks: byKey(FAIR_CHANCE_BOARDS, (board) =>
+        total({ event: 'fair_chance_click', board }),
+      ),
+    };
+  }
+
   read(
     session: string,
     { days, filter, before, visitor }: DashboardQuery,
@@ -256,6 +315,7 @@ export class AdminStore {
         medianMinutes: median(durations),
         count: durations.length,
       },
+      jobFunnel: this.readJobFunnel(since),
       events,
       next: more ? events.at(-1)?.id : undefined,
       expires: access.expires,

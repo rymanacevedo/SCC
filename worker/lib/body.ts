@@ -1,5 +1,7 @@
 import { readBoundedText } from '../../shared/boundedText.ts';
+import { JOB_FUNNEL_REQUEST_SIZE } from '../../shared/job-funnel.ts';
 import { JOB_SEARCH_REQUEST_SIZE } from '../../shared/schemas/jobs.ts';
+import { ROLE_IDEAS_REQUEST_SIZE } from '../../shared/schemas/role-ideas.ts';
 import { SAVE_REQUEST_SIZE } from '../../shared/schemas/timeline.ts';
 
 const MAX_JSON_BYTES_PER_CODE_UNIT = 6;
@@ -9,13 +11,15 @@ export function jsonBodyLimit(maxStringLength: number) {
   return maxStringLength * MAX_JSON_BYTES_PER_CODE_UNIT + JSON_STRUCTURE_BYTES;
 }
 
-export const saveRequestBodyLimit =
-  jsonBodyLimit(SAVE_REQUEST_SIZE.stringLength) +
-  SAVE_REQUEST_SIZE.structureBytes;
+const sizedBodyLimit = (size: {
+  stringLength: number;
+  structureBytes: number;
+}) => jsonBodyLimit(size.stringLength) + size.structureBytes;
 
-export const jobSearchBodyLimit =
-  jsonBodyLimit(JOB_SEARCH_REQUEST_SIZE.stringLength) +
-  JOB_SEARCH_REQUEST_SIZE.structureBytes;
+export const saveRequestBodyLimit = sizedBodyLimit(SAVE_REQUEST_SIZE);
+export const jobSearchBodyLimit = sizedBodyLimit(JOB_SEARCH_REQUEST_SIZE);
+export const roleIdeasBodyLimit = sizedBodyLimit(ROLE_IDEAS_REQUEST_SIZE);
+export const jobFunnelBodyLimit = sizedBodyLimit(JOB_FUNNEL_REQUEST_SIZE);
 
 export type BoundedJson =
   | { ok: true; value: unknown }
