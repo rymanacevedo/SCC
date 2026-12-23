@@ -67,7 +67,7 @@ function runPreCommit(dir: string) {
 }
 
 const fullPreCommit = [
-  'bun lint --no-script --staged --fix',
+  'bun lint --no-script --staged --type-aware --fix',
   'bun fmt --no-script --staged',
 ];
 

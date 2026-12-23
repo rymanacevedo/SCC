@@ -8,5 +8,5 @@ if load_classifier HEAD &&
   echo "Doc-only commit: skipping lint and format"
   exit 0
 fi
-bun lint --no-script --staged --fix
+bun lint --no-script --staged --type-aware --fix
 bun fmt --no-script --staged

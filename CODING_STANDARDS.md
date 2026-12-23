@@ -5,7 +5,7 @@
 - `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
   `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
   `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
-  workflow. Pre-commit runs `bun lint --no-script --staged --fix`
+  workflow. Pre-commit runs `bun lint --no-script --staged --type-aware --fix`
   and `bun fmt --no-script --staged`. Pushes run no local checks. The
   dependency boundary check, typecheck and full test suite run in CI on
   non-draft pull requests. Agents do not run full local validation to
