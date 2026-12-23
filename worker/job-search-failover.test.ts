@@ -15,6 +15,7 @@ import {
   usaJobsItem,
   setUpJobSearch,
   type JobSearchAnswer,
+  type Respond,
   type Responders,
   stalled,
 } from '../test/job-search.ts';
@@ -534,10 +535,12 @@ describe('deadlines', () => {
       jsearch: Promise.withResolvers<void>(),
       jooble: Promise.withResolvers<void>(),
     };
-    const announced = (provider: keyof typeof asked) => (url: URL) => {
-      asked[provider].resolve();
-      return respond[provider]?.(url) ?? stalled();
-    };
+    const announced =
+      (provider: keyof typeof asked): Respond =>
+      (url, init) => {
+        asked[provider].resolve();
+        return respond[provider]?.(url, init) ?? stalled();
+      };
     const { send, callsTo } = searcher({
       ...options,
       respond: {
@@ -581,6 +584,37 @@ describe('deadlines', () => {
     expect(usage()).toMatchObject({
       status: 504,
       providers: {
+        jsearch: { status: 'timeout' },
+        jooble: { status: 'timeout' },
+      },
+    });
+  });
+
+  test('retrieval ends at 6 seconds, cancels the stalled call and keeps what USAJOBS returned', async () => {
+    let upstream: AbortSignal | null | undefined;
+    const { asked, advance, result, settled } = clocked({
+      respond: {
+        usajobs: () => Response.json(usaJobsBody([usaJobsItem()])),
+        jooble: (_url, init) => {
+          upstream = init?.signal;
+          return stalled();
+        },
+      },
+    });
+    await asked.jsearch.promise;
+    await advance(3_500);
+    await asked.jooble.promise;
+    await advance(2_499);
+    expect([settled(), upstream?.aborted]).toEqual([false, false]);
+    await advance(1);
+    expect(upstream?.aborted).toBe(true);
+    const { response, body } = await result;
+    expect(response.status).toBe(200);
+    expect(body.partialSources).toBe(true);
+    expect(providersOf(body.results)).toEqual(['usajobs']);
+    expect(usage()).toMatchObject({
+      providers: {
+        usajobs: { status: 'ok' },
         jsearch: { status: 'timeout' },
         jooble: { status: 'timeout' },
       },
