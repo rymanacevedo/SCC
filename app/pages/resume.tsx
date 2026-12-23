@@ -42,7 +42,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
           }
           trailing={
             user && flags.current().jobSearchDemo ? (
-              <ButtonLink href={JOBS_PAGE} variant="add" className="w-full">
+              <ButtonLink href={JOBS_PAGE} variant="add">
                 <ActionIcon name="search" />
                 Find matching jobs
               </ButtonLink>
