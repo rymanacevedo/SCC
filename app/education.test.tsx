@@ -14,12 +14,14 @@ import {
 import { normalizeEducationEntry, sortEducationEntries } from './education.ts';
 import { EducationSummaryPage } from './pages/education-summary.tsx';
 import {
+  EDUCATION_NONE_OPTION,
   EducationEntryPage,
   EducationLevelPage,
   EducationPage,
 } from './pages/education.tsx';
+import { createOutline } from './resume/outline.ts';
 import { createAppRouter } from './router.tsx';
-import { builderNav, guardInitialUrl } from './steps.ts';
+import { builderNav, continuePath, guardInitialUrl } from './steps.ts';
 import { buttonClass } from './ui/button.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
 
@@ -480,6 +482,7 @@ test('Education level offers each level as a submit button and marks the saved c
     'Some College',
     'Vocational',
     'Certificate',
+    EDUCATION_NONE_OPTION,
   ]);
   for (const [button, level] of buttons) {
     expect(button).toContain('type="submit"');
@@ -492,6 +495,199 @@ test('Education level offers each level as a submit button and marks the saved c
     else expect(button).not.toContain('aria-current');
   }
   expect(html).not.toContain('Next Step');
+});
+
+test('Education level shows, highlights, and hides None / N/A by saved entries and draft state', async () => {
+  const buttonsOf = (html: string) => [
+    ...html.matchAll(
+      /<button[^>]*name="educationLevel"[^>]*>([^<]*)<\/button>/g,
+    ),
+  ];
+  const findNone = (html: string) =>
+    buttonsOf(html).find((match) => match[1] === EDUCATION_NONE_OPTION)?.[0];
+  const url = new URL('https://scc.example/education-level');
+
+  const initial = await renderToString(
+    <EducationLevelPage user={{}} url={url} values={{}} />,
+  );
+  const initialNone = findNone(initial);
+  expect(initialNone).toBeDefined();
+  expect(initialNone).toContain(buttonClass('secondary'));
+  expect(initialNone).not.toContain('aria-current');
+
+  const fromPrevious = await renderToString(
+    <EducationLevelPage
+      user={{ education: [] }}
+      url={new URL('https://scc.example/education-level?educationId=draft-1')}
+      values={{ educationId: 'draft-1', educationLevel: 'High School' }}
+    />,
+  );
+  const previousNone = findNone(fromPrevious);
+  expect(previousNone).toBeDefined();
+  expect(previousNone).toContain(buttonClass('secondary'));
+  expect(previousNone).not.toContain('aria-current');
+  const previousHighSchool = buttonsOf(fromPrevious).find(
+    (match) => match[1] === 'High School',
+  )?.[0];
+  expect(previousHighSchool).toContain(buttonClass('primary'));
+  expect(previousHighSchool).toContain('aria-current="true"');
+
+  const draftIdOnly = await renderToString(
+    <EducationLevelPage
+      user={{ education: [] }}
+      url={new URL('https://scc.example/education-level?educationId=draft-1')}
+      values={{ educationId: 'draft-1' }}
+    />,
+  );
+  expect(findNone(draftIdOnly)).toContain(buttonClass('secondary'));
+  expect(findNone(draftIdOnly)).not.toContain('aria-current');
+
+  const skipped = await renderToString(
+    <EducationLevelPage user={{ education: [] }} url={url} values={{}} />,
+  );
+  const skippedNone = findNone(skipped);
+  expect(skippedNone).toBeDefined();
+  expect(skippedNone).toContain(buttonClass('primary'));
+  expect(skippedNone).toContain('aria-current="true"');
+
+  const populated = await renderToString(
+    <EducationLevelPage
+      user={{
+        education: [{ educationId: 'saved-1', schoolName: 'School' }],
+      }}
+      url={url}
+      values={{}}
+    />,
+  );
+  expect(findNone(populated)).toBeUndefined();
+});
+
+test('None / N/A clears education draft, saves empty array, redirects, rejects when entries exist, and handles storage failures', async () => {
+  const { mock, storage, router } = setupEducation();
+  storage.writeDraft('education', {
+    educationId: 'draft-1',
+    educationLevel: 'High School',
+  });
+  storage.writeDraft('experience', { jobTitle: 'Kept' });
+
+  const fromDraft = await router.fetch(
+    builderRequest('/education-level?educationId=draft-1', {
+      educationLevel: EDUCATION_NONE_OPTION,
+    }),
+  );
+  expect(fromDraft.status).toBe(303);
+  expect(fromDraft.headers.get('Location')).toBe('/skills');
+  const afterSkip = storage.read();
+  if (!afterSkip.ok) throw Error('read');
+  expect(afterSkip.value.user).toMatchObject({
+    info,
+    experience,
+    education: [],
+  });
+  expect(afterSkip.value.drafts).toEqual({
+    experience: { jobTitle: 'Kept' },
+  });
+
+  const revisit = await router.fetch(
+    builderRequest('/education-level?returnUrl=%2Ffinish-up', {
+      educationLevel: EDUCATION_NONE_OPTION,
+    }),
+  );
+  expect(revisit.status).toBe(303);
+  expect(revisit.headers.get('Location')).toBe('/finish-up');
+
+  const invalidReturn = await router.fetch(
+    builderRequest('/education-level?returnUrl=https%3A%2F%2Fevil.example', {
+      educationLevel: EDUCATION_NONE_OPTION,
+    }),
+  );
+  expect(invalidReturn.status).toBe(303);
+  expect(invalidReturn.headers.get('Location')).toBe('/skills');
+
+  const submitLevel = async (
+    targetStorage: ReturnType<typeof createUserStorage>,
+    path: string,
+    values: Record<string, string>,
+  ) => {
+    const levelController = educationControllers(targetStorage)[0]!;
+    const action = levelController.controller.actions.action;
+    if (typeof action !== 'function') throw Error('Expected submit action');
+    const request = builderRequest(path, values);
+    let page: RemixNode = null;
+    let status = 200;
+    await action({
+      request,
+      url: new URL(request.url),
+      render(node: RemixNode, init?: { status?: number }) {
+        page = node;
+        status = init?.status ?? 200;
+        return new Response();
+      },
+    } as never);
+    return { status, html: await renderToString(page) };
+  };
+
+  const failClearStorage = {
+    ...storage,
+    clearDrafts: () => ({ ok: false as const, error: 'storage' as const }),
+  };
+  const failClear = await submitLevel(failClearStorage, '/education-level', {
+    educationLevel: EDUCATION_NONE_OPTION,
+  });
+  expect(failClear.status).toBe(500);
+  expect(failClear.html).toContain(SAVE_ERROR);
+
+  let clearedCalled = false;
+  const failWriteStorage = {
+    ...storage,
+    clearDrafts: (section?: 'education' | 'experience') => {
+      clearedCalled = true;
+      return storage.clearDrafts(section);
+    },
+    write: () => ({ ok: false as const, error: 'storage' as const }),
+  };
+  const failWrite = await submitLevel(failWriteStorage, '/education-level', {
+    educationLevel: EDUCATION_NONE_OPTION,
+  });
+  expect(clearedCalled).toBe(true);
+  expect(failWrite.status).toBe(500);
+  expect(failWrite.html).toContain(SAVE_ERROR);
+
+  const savedEntries = [
+    { educationId: 'saved-1', schoolName: 'Existing School' },
+  ];
+  expect(storage.write('education', savedEntries).ok).toBe(true);
+  const before = mock.getItem(STORAGE_KEY);
+  const rejected = await submitLevel(storage, '/education-level', {
+    educationLevel: EDUCATION_NONE_OPTION,
+  });
+  expect(rejected.status).toBe(400);
+  expect(rejected.html).toContain(
+    'Remove your saved education entries before choosing None / N/A.',
+  );
+  expect(mock.getItem(STORAGE_KEY)).toBe(before);
+  expect(storage.read()).toMatchObject({
+    value: { user: { education: savedEntries } },
+  });
+});
+
+test('Education summary label, outline omission, and step routing handle empty education array', async () => {
+  const emptyHub = await renderToString(
+    <EducationSummaryPage
+      user={{ education: [] }}
+      url={new URL('https://scc.example/education-summary')}
+      values={{}}
+      entries={[]}
+    />,
+  );
+  expect(emptyHub).toContain('Add an education entry');
+  expect(emptyHub).not.toContain('Add another education entry');
+
+  const user = { info, experience, education: [] };
+  const outline = createOutline(user);
+  expect(outline.some((block) => block.section === 'education')).toBe(false);
+  expect(outline.some((block) => block.text === 'EDUCATION')).toBe(false);
+  expect(continuePath('experience-summary', user)).toBe('/education-level');
 });
 
 for (const [origin, destination] of [

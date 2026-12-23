@@ -11,9 +11,21 @@ import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Checkbox } from '../ui/checkbox.tsx';
 
+export const EDUCATION_NONE_OPTION = 'None / N/A';
+
 export function EducationLevelPage(handle: Handle<BuilderPageProps>) {
   return () => {
-    const { values, errors } = handle.props;
+    const { values, errors, user } = handle.props;
+    const canSkip = (user.education?.length ?? 0) === 0;
+    const skipped =
+      canSkip &&
+      Array.isArray(user.education) &&
+      user.education.length === 0 &&
+      !values.educationLevel &&
+      !values.educationId;
+    const options = canSkip
+      ? [...educationLevels, EDUCATION_NONE_OPTION]
+      : educationLevels;
     return (
       <BuilderLayout
         {...handle.props}
@@ -24,8 +36,11 @@ export function EducationLevelPage(handle: Handle<BuilderPageProps>) {
       >
         <fieldset className="mx-auto flex max-w-xs flex-col justify-center gap-4 md:max-w-4xl md:flex-row md:flex-wrap">
           <legend className="sr-only">Education level</legend>
-          {educationLevels.map((value) => {
-            const saved = values.educationLevel === value;
+          {options.map((value) => {
+            const saved =
+              value === EDUCATION_NONE_OPTION
+                ? skipped
+                : values.educationLevel === value;
             return (
               <Button
                 key={value}

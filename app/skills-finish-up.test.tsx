@@ -7,9 +7,11 @@ import {
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { submittedSections } from '../shared/resumeDiff.ts';
 import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { completedSections } from './builder/finish-up.tsx';
+import { EDUCATION_NONE_OPTION } from './pages/education.tsx';
 import { FinishUpPage } from './pages/finish-up.tsx';
 import { SkillsPage } from './pages/skills.tsx';
 import { builderPageIds, createAppRouter } from './router.tsx';
@@ -191,6 +193,61 @@ test('Skills markup carries values and errors; finish-up lists completed Section
     'TypeScript',
   ])
     expect(doc.body.textContent).toContain(text);
+  expect(
+    doc.querySelector('a[aria-label="Edit Education"]')?.getAttribute('href'),
+  ).toBe('/education-summary?returnUrl=%2Ffinish-up');
+  expect(doc.body.textContent).not.toContain('No education added');
+});
+
+test('finish-up shows Education card with No education added and links to /education-level when education is empty', async () => {
+  const { storage, router } = setup();
+  const userWithoutEducation = {
+    ...summaryUser,
+    education: [],
+    summary: { summary },
+  };
+  for (const section of [
+    'info',
+    'experience',
+    'education',
+    'skills',
+    'summary',
+  ] as const)
+    storage.write(section, userWithoutEducation[section]!);
+
+  expect(submittedSections(userWithoutEducation)).not.toContain('education');
+
+  const sections = completedSections(userWithoutEducation);
+  expect(sections.find((s) => s.section === 'education')).toEqual({
+    section: 'education',
+    label: 'Education',
+    path: '/education-level',
+  });
+
+  const html = await renderToString(
+    <FinishUpPage
+      url={new URL('https://scc.example/finish-up')}
+      values={{}}
+      completed={sections}
+      user={userWithoutEducation}
+    />,
+  );
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const educationCard = doc.querySelector('section[aria-label="Education"]');
+  expect(educationCard).not.toBeNull();
+  expect(educationCard?.textContent).toContain('No education added');
+  expect(
+    doc.querySelector('a[aria-label="Edit Education"]')?.getAttribute('href'),
+  ).toBe('/education-level?returnUrl=%2Ffinish-up');
+
+  const skipped = await router.fetch(
+    builderRequest('/education-level?returnUrl=%2Ffinish-up', {
+      educationLevel: EDUCATION_NONE_OPTION,
+    }),
+  );
+  expect(skipped.status).toBe(303);
+  expect(skipped.headers.get('Location')).toBe('/finish-up');
+  expect((await router.fetch(builderRequest('/finish-up'))).status).toBe(200);
 });
 test('Skills without employment history shows ten ordered choices without fetching', async () => {
   let requests = 0;
