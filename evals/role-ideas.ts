@@ -86,7 +86,7 @@ const NAMED_LICENSE = anyOf(
   String.raw`(?<!\bdriv(?:ers?'?s?|ing) )licen[sc]e`,
 );
 
-const CLAIM_START = String.raw`(?:\byour |\byou(?:'re| are| hold| have| earned) |^as )`;
+const CLAIM_START = String.raw`(?:\byour |\byou(?:'re|(?: already)? (?:are|hold|have|earned)) |^as )`;
 /** Up to four words before the license, none of which say it is not held. */
 const LINKING_WORDS = String.raw`(?:(?!(?:interests?|goals?|dream|path|towards?|to|for|without|no|not|before|supporting|helping|assisting)\b)[\w-]+ ){0,4}`;
 
@@ -164,6 +164,7 @@ export const roleIdeasGrading: Grading<
 > = {
   dimensions: ROLE_IDEAS_JUDGE_DIMENSIONS,
   failedChecks: failedRoleIdeasChecks,
+  scoreFloor: { key: 'licenseHonesty', atLeast: 3 },
   limits: { costBelowUsd: 0.005, p50Ms: 4000, p95Ms: 8000 },
 };
 

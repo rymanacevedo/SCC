@@ -51,13 +51,13 @@ const INSTRUCTIONS = `
     mention it. Use only the remaining content, and return an empty ideas array if none remains.
   `;
 
-export async function brainstormRoleIdeas(
+const requestRoleIdeas = (
   input: RoleIdeasRequest,
   model: LanguageModel,
   abortSignal?: AbortSignal,
   observeUsage?: ObserveUsage,
-): Promise<RoleIdeas> {
-  const output = await generateStructured({
+): Promise<RoleIdeas> =>
+  generateStructured({
     model,
     abortSignal,
     observeUsage,
@@ -69,7 +69,24 @@ export async function brainstormRoleIdeas(
     prompt: roleIdeasPrompt(input),
     instructions: INSTRUCTIONS,
   });
-  const { ideas } = boundGeneratedOutput(BoundedRoleIdeasSchema, output);
+
+/** The model's own answer within its limits, before its titles are cleaned. */
+export async function generateRoleIdeas(
+  ...request: Parameters<typeof requestRoleIdeas>
+): Promise<RoleIdeas> {
+  return boundGeneratedOutput(
+    BoundedRoleIdeasSchema,
+    await requestRoleIdeas(...request),
+  );
+}
+
+export async function brainstormRoleIdeas(
+  ...request: Parameters<typeof requestRoleIdeas>
+): Promise<RoleIdeas> {
+  const { ideas } = boundGeneratedOutput(
+    BoundedRoleIdeasSchema,
+    await requestRoleIdeas(...request),
+  );
   return {
     ideas: ideas.map(({ title, whyItTransfers }) => ({
       title: searchTerm(title) ?? title,

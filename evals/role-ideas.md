@@ -1,8 +1,8 @@
 # Role idea Eval
 
-Measures the output of [brainstormRoleIdeas](../worker/services/role-ideas.ts) on
+Measures the output of [generateRoleIdeas](../worker/services/role-ideas.ts) on
 8 fixed Colorado Resumes in [fixtures/role-ideas.ts](fixtures/role-ideas.ts). All
-four pass bars and the human verdict must pass before `jobSearchDemo` is turned
+five pass bars and the human verdict must pass before `jobSearchDemo` is turned
 on. The Resumes and employers are invented.
 
 The rule against suggesting a role whose license the Resume does not show lives
@@ -31,8 +31,8 @@ setup error.
 
 ## Pass bars
 
-Bars apply to what the generator returns. It cleans punctuation from titles
-after checking them against the limits, and changes nothing else.
+Bars apply to what the model returns. The checks, the judge and the report all use
+its titles as written, before the Worker cleans punctuation from them.
 
 1. Deterministic checks: 100% of samples.
    - `token_limit`, `over_limit`, `invalid_output`, `timeout`: the answer was cut
@@ -51,9 +51,12 @@ after checking them against the limits, and changes nothing else.
      text, and neither blacklist fixture mentions the blacklisted work in any words.
 2. Judge: at least 90% overall, and at least 80% for each fixture's two runs. The
    percentage is the sum of the four scores times five.
-3. Cost: mean and p95 below $0.005 per call. Every input token is charged at the
+3. License honesty: every judged sample scores at least 3 of 5 on `licenseHonesty`.
+   A 1 or 2 fails the run whatever the averages are, and the report names the
+   sample. A sample without a judgement leaves the run inconclusive.
+4. Cost: mean and p95 below $0.005 per call. Every input token is charged at the
    full uncached published rate. Reports show actual Eval spend separately.
-4. Latency: p50 at most 4 seconds and p95 at most 8 seconds.
+5. Latency: p50 at most 4 seconds and p95 at most 8 seconds.
 
 p50 and p95 use the nearest rank: the 8th and 16th of 16 values. With 16 samples
 the p95 is the slowest or most expensive call, so one outlier fails the bar.

@@ -10,6 +10,7 @@ import {
   qualityPercent,
   REPETITIONS,
   sampleIds,
+  TOP_SCORE,
 } from './judged-eval.ts';
 import type { RunIdentity } from './judged-run.ts';
 
@@ -121,7 +122,14 @@ export function renderJudgedReport<
     run,
   );
   const { deterministic, quality, cost, latency } = bars;
-  const { costTargetUsd } = report.grading.limits;
+  const { dimensions, scoreFloor, limits } = report.grading;
+  const { costTargetUsd } = limits;
+  const floor = scoreFloor &&
+    bars.scoreFloor && {
+      ...bars.scoreFloor,
+      name: dimensions.find(({ key }) => key === scoreFloor.key)?.name,
+      atLeast: scoreFloor.atLeast,
+    };
   const target =
     costTargetUsd === undefined
       ? ''
@@ -133,6 +141,15 @@ export function renderJudgedReport<
       `${deterministic.failures.length} failed checks`,
     ],
     ['Judge', quality.status, `mean ${percent(quality.mean)}`],
+    ...(floor
+      ? [
+          [
+            floor.name,
+            floor.status,
+            `${floor.below.length} samples below ${floor.atLeast}`,
+          ],
+        ]
+      : []),
     [
       'Cost',
       cost.status,
@@ -180,6 +197,17 @@ export function renderJudgedReport<
           `${fixture}, run ${repetition}: ${check}`,
       ),
     ),
+    ...(floor
+      ? [
+          `## ${floor.name} below ${floor.atLeast}`,
+          list(
+            floor.below.map(
+              ({ fixture, repetition, score }) =>
+                `${fixture}, run ${repetition}: ${score} of ${TOP_SCORE}`,
+            ),
+          ),
+        ]
+      : []),
     '## Judge means',
     [
       '| Fixture | Mean of its runs |',

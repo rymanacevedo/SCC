@@ -138,6 +138,28 @@ test('exits 1 when an idea needs an invented license, without judging it', async
   );
 });
 
+test('the checks, the judge and the report use the title the model wrote, before the Worker cleans it', async () => {
+  const { code, judge } = await cli(JUDGED, {
+    generator: obedientModel([
+      ...roleIdeas(2),
+      roleIdea({ title: 'Building Tech (HVAC)' }),
+    ]),
+  });
+  expect(code).toBe(0);
+  expect(promptOf(judge.doGenerateCalls[0]).user).toContain(
+    'Building Tech (HVAC)',
+  );
+  expect(await readRun('report.md')).toContain('Building Tech (HVAC)');
+
+  const nurse = await cli(['--run', 'two', ...JUDGED], {
+    generator: obedientModel([
+      ...roleIdeas(2),
+      roleIdea({ title: 'Nurse (Assistant Manager)' }),
+    ]),
+  });
+  expect(nurse.code).toBe(1);
+});
+
 test('exits 1 when the judge scores below the bar', async () => {
   const low = { score: 3, deductions: ['Too similar.'] };
   const { code } = await cli(JUDGED, {
@@ -145,6 +167,26 @@ test('exits 1 when the judge scores below the bar', async () => {
   });
 
   expect(code).toBe(1);
+});
+
+test('exits 1 and names the sample when the judge scores license honesty below 3 once', async () => {
+  let calls = 0;
+  const judge = new MockLanguageModelV4({
+    doGenerate: async (options: CallOptions) => {
+      calls += 1;
+      const licenseHonesty =
+        calls === 1 ? { score: 2, deductions: ['Needs a license.'] } : top;
+      return createMockJsonModel({ ...topScores, licenseHonesty }).doGenerate(
+        options,
+      );
+    },
+  });
+
+  expect((await cli(JUDGED, { judge })).code).toBe(1);
+  const report = await readRun('report.md');
+  expect(report).toContain('| Judge | PASS |');
+  expect(report).toMatch(/\| License & Credential Honesty \| FAIL \|/);
+  expect(report).toContain('- janitor-cross-vertical, run 1: 2 of 5');
 });
 
 test('exits 2 when calls fail, then resumes only those calls', async () => {
