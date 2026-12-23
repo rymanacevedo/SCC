@@ -9,6 +9,8 @@
     "shared/**/*.ts",
     "packages/**/*.ts",
     "evals/**/*.ts",
-    "test/mock-model.ts"
+    "test/admin-store.ts",
+    "test/mock-model.ts",
+    "e2e/openai-stub.test.ts"
   ]
 }

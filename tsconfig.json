@@ -16,5 +16,6 @@
     "test/**/*.ts",
     "test/**/*.tsx",
     "e2e/**/*.ts"
-  ]
+  ],
+  "exclude": ["test/admin-store.ts", "e2e/openai-stub.test.ts"]
 }

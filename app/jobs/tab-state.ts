@@ -91,6 +91,11 @@ export function openJobSearchTab() {
           JSON.stringify({
             ...state,
             version: JOB_SEARCH_VERSION,
+            excluded: [...state.excluded],
+            brainstorm: {
+              ...state.brainstorm,
+              ideas: state.brainstorm.ideas && [...state.brainstorm.ideas],
+            },
             shortlist: [...state.shortlist.values()],
           } satisfies z.input<typeof recordSchema>),
         );

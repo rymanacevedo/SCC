@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
+
 export const summaries = JSON.parse(
   readFileSync(new URL('./summaries-fixture.json', import.meta.url), 'utf8'),
 );

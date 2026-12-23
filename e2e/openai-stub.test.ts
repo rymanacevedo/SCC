@@ -81,15 +81,20 @@ test('the loopback stub answers POST /api/jobs/role-ideas the same way each time
 });
 
 test('the loopback stub answers POST /api/jobs/search with Matched openings', async () => {
-  const { status, body } = await send('/api/jobs/search', {
-    ...jobSearchBody,
-    targetRole: 'Inventory Clerk',
+  expect(
+    await send('/api/jobs/search', {
+      ...jobSearchBody,
+      targetRole: 'Inventory Clerk',
+    }),
+  ).toMatchObject({
+    status: 200,
+    body: {
+      results: [
+        { title: 'Warehouse Associate' },
+        { title: 'Supply Clerk' },
+        { title: 'Forklift Trainer' },
+      ],
+    },
   });
-  expect(status).toBe(200);
-  expect(body.results.map(({ title }: { title: string }) => title)).toEqual([
-    'Warehouse Associate',
-    'Supply Clerk',
-    'Forklift Trainer',
-  ]);
   expect([...requestedOrigins]).toEqual([stubOrigin]);
 });
