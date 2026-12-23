@@ -50,14 +50,14 @@ The pass bars have not been measured. See gate 3.
 
 ### Product and content review
 
-- **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) says answers
-  go to the AI provider. Job search also sends a search term to the Job providers:
+- **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) covers
+  what job search sends to the Job providers and the AI provider, external links, and
+  the anonymous job-search totals. Job search sends a search term to the Job providers:
   the role focus. SCC fills that field with a job title, skill or degree from the
   Resume, and the User sees it and can edit or clear it before searching. A blank
   field searches all jobs, and nothing else from the Resume goes to a Job provider.
   The chosen area and work arrangement are sent too. The role field on `/jobs` says
-  that its text goes to job boards. The maintainer decides the privacy page's wording; that page
-  has not been changed.
+  that its text goes to job boards. The maintainer approves the privacy page's final wording.
 - **Area table.** Someone who knows Colorado reviews the cities, hubs and radius
   values in [areas.ts](../../worker/services/jobs/areas.ts). A city missing from its
   area is dropped from that area's results.

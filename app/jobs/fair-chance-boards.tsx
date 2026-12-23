@@ -8,18 +8,24 @@ const FAIR_CHANCE_BOARDS = [
 
 export function FairChanceBoards(_handle: Handle) {
   return () => (
-    <p className="flex flex-wrap gap-x-3 px-1 text-sm text-slate-600">
-      More places to look for fair-chance jobs:
-      {FAIR_CHANCE_BOARDS.map(({ label, url }) => (
-        <TextLink
-          key={url}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {label} ↗
-        </TextLink>
-      ))}
-    </p>
+    <div className="space-y-1 px-1 text-sm text-slate-600">
+      <p>
+        Colorado search results here come from general job boards and are not
+        pre-verified as fair-chance.
+      </p>
+      <p className="flex flex-wrap gap-x-3">
+        More places to look:
+        {FAIR_CHANCE_BOARDS.map(({ label, url }) => (
+          <TextLink
+            key={url}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {label} ↗
+          </TextLink>
+        ))}
+      </p>
+    </div>
   );
 }
