@@ -379,6 +379,37 @@ describe('failover from JSearch to Jooble', () => {
     expect(budget.entries.get('provider-cooldown:jsearch')).toBe(until);
   });
 
+  test('of two searches out of quota at once, the later expiry stays whichever is stored last', async () => {
+    const replies = [
+      Promise.withResolvers<Response>(),
+      Promise.withResolvers<Response>(),
+    ];
+    const bothAsked = Promise.withResolvers<void>();
+    let asked = 0;
+    const { send, budget, tasks } = searcher({
+      respond: {
+        jsearch: () => {
+          asked += 1;
+          if (asked === 2) bothAsked.resolve();
+          return replies[asked - 1].promise;
+        },
+      },
+    });
+    const quota = (seconds: string) =>
+      status(429, { 'Retry-After': seconds })();
+    const searches = [send(), send()];
+    await bothAsked.promise;
+    replies[1].resolve(quota('86400'));
+    await searches[1];
+    await Promise.all(tasks);
+    replies[0].resolve(quota('60'));
+    await searches[0];
+    await Promise.all(tasks);
+    expect(budget.entries.get('provider-cooldown:jsearch')).toBe(
+      NOW + 24 * HOUR,
+    );
+  });
+
   test.each<[string, () => Response]>([
     ['an upstream error', status(503)],
     ['a malformed body', () => new Response('<html>')],

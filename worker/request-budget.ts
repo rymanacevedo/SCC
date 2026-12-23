@@ -46,6 +46,9 @@ export class RequestBudget extends DurableObject {
   }
 
   recordProviderCooldown(provider: string, until: number) {
-    recordProviderCooldown(this.ctx.storage.kv, provider, until);
+    const storage = this.ctx.storage;
+    storage.transactionSync(() =>
+      recordProviderCooldown(storage.kv, provider, until),
+    );
   }
 }

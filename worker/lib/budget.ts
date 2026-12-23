@@ -44,8 +44,9 @@ export function reserveBudget(
 ) {
   const day = Math.floor(now / DAY_MS);
   if (counters.get('day') !== day) {
-    for (const [key] of Array.from(counters.list()))
-      if (!key.startsWith(COOLDOWN_PREFIX)) counters.delete(key);
+    for (const [key, value] of Array.from(counters.list()))
+      if (!key.startsWith(COOLDOWN_PREFIX) || Number(value) <= now)
+        counters.delete(key);
     counters.put('day', day);
   }
   const retryAfter = Math.ceil(((day + 1) * DAY_MS - now) / 1000);
@@ -113,10 +114,12 @@ export function reserveBudget(
   } as const;
 }
 
+/** Keeps the later of the stored and the given expiry. Run it in one transaction. */
 export function recordProviderCooldown(
   counters: Counters,
   provider: string,
   until: number,
 ) {
-  counters.put(`${COOLDOWN_PREFIX}${provider}`, until);
+  const key = `${COOLDOWN_PREFIX}${provider}`;
+  if (until > Number(counters.get(key) ?? 0)) counters.put(key, until);
 }

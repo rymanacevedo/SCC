@@ -487,6 +487,9 @@ test('a provider cooldown outlives the UTC daily rollover and is reported until 
 
   const rolledOver = reserve(jobsPolicy, { now: NEXT_DAY, verified: true });
   expect(rolledOver).toMatchObject({ cooldowns: { jsearch: until } });
+  expect(
+    [...entries.keys()].filter((key) => key.startsWith('provider-cooldown:')),
+  ).toEqual(['provider-cooldown:jsearch']);
   expect(newSession(rolledOver)).not.toBe(session);
   expect(entries.get('used:jobs')).toBe(1);
   expect(entries.has(`session:${session}`)).toBe(false);
