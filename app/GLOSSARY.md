@@ -133,6 +133,14 @@ _Avoid_: fetcher, proxy, resource route, service
 The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
 _Avoid_: job board, job research page, variant A
 
+**Shortlist**:
+The Matched openings the user has saved on the Split Workbench, kept by Opening id. It lasts across searches and is cleared when the user leaves the page.
+_Avoid_: favorites, bookmarks, saved jobs
+
+**Job search failure**:
+Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. The Resume and Exports are never affected.
+_Avoid_: search error, fallback
+
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
 - **Match analysis**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#match-analysis).
 - **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Split Workbench shows them beside the Preview.

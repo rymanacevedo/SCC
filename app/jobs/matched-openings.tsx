@@ -1,9 +1,13 @@
 import { type Handle, on } from 'remix/component';
+import type { RemixNode } from 'remix/component/jsx-runtime';
+import { SECTION_LABELS } from '../../shared/resumeDiff.ts';
 import type {
   FitLevel,
   JobSearchResponse,
   MatchedOpening,
 } from '../../shared/schemas/jobs.ts';
+import { editPaths } from '../resume/preview.tsx';
+import { hrefWithReturn } from '../steps.ts';
 import { buttonClass } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
@@ -14,6 +18,7 @@ import {
   outboundLabel,
   WORK_MODE_LABELS,
 } from './labels.ts';
+import { JOBS_PAGE } from './paths.ts';
 
 const fitClasses: Record<FitLevel, string> = {
   strong: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
@@ -25,7 +30,8 @@ const detailHeadingClass = 'text-sm font-semibold text-slate-900';
 function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
   return () => {
     const { opening } = handle.props;
-    const { whyItFits, matchedSkills, qualificationGaps } = opening.match;
+    const { whyItFits, matchedSkills, qualificationGaps, gapActionSection } =
+      opening.match;
     return (
       <div className="space-y-4 border-t border-slate-100 bg-slate-50 p-4 text-sm text-slate-700">
         <div>
@@ -52,8 +58,20 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
                 <li key={gap}>{gap}</li>
               ))}
             </ul>
+            {gapActionSection ? (
+              <TextLink
+                href={hrefWithReturn(editPaths[gapActionSection], JOBS_PAGE)}
+                className="mt-2 inline-block font-medium"
+              >
+                Edit {SECTION_LABELS[gapActionSection]} on Resume →
+              </TextLink>
+            ) : null}
           </div>
-        ) : null}
+        ) : (
+          <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+            No gaps spotted between your Resume and what this listing states.
+          </p>
+        )}
         <a
           href={opening.sourceUrl}
           target="_blank"
@@ -70,12 +88,14 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
 interface MatchedOpeningCardProps {
   opening: MatchedOpening;
   expanded: boolean;
+  saved: boolean;
   onToggle: () => void;
+  onSave: () => void;
 }
 
 function MatchedOpeningCard(handle: Handle<MatchedOpeningCardProps>) {
   return () => {
-    const { opening, expanded, onToggle } = handle.props;
+    const { opening, expanded, saved, onToggle, onSave } = handle.props;
     const { workMode, compensation, postedAt, closesAt, match } = opening;
     const facts = [
       compensation,
@@ -86,47 +106,63 @@ function MatchedOpeningCard(handle: Handle<MatchedOpeningCardProps>) {
     const detailId = `${handle.id}-detail`;
     return (
       <>
-        <h3>
+        <div className="flex items-start">
+          <h3 className="min-w-0 flex-1">
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              className="flex w-full cursor-pointer items-start justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50"
+              mix={on('click', () => onToggle())}
+            >
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900">
+                    {opening.title}
+                  </span>
+                  <span
+                    className={classes(
+                      'rounded-full px-2 py-0.5 text-xs font-medium ring-1',
+                      fitClasses[match.fitLevel],
+                    )}
+                  >
+                    {FIT_LABELS[match.fitLevel]}
+                  </span>
+                  {workMode === 'unknown' ? null : (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
+                      {WORK_MODE_LABELS[workMode]}
+                    </span>
+                  )}
+                </span>
+                <span className="block text-sm text-slate-700">
+                  {[opening.employer, opening.location]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                <span className="block text-sm text-slate-600">
+                  {facts.join(' · ')}
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-xs text-slate-500">
+                {expanded ? '▲' : '▼'}
+              </span>
+            </button>
+          </h3>
           <button
             type="button"
-            aria-expanded={expanded}
-            aria-controls={detailId}
-            className="flex w-full cursor-pointer items-start justify-between gap-3 p-4 text-left transition-colors hover:bg-slate-50"
-            mix={on('click', () => onToggle())}
+            aria-pressed={saved}
+            className={classes(
+              'mt-3 mr-3 shrink-0 cursor-pointer rounded-md border px-2 py-1 text-sm font-medium',
+              saved
+                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400',
+            )}
+            mix={on('click', () => onSave())}
           >
-            <span className="min-w-0 flex-1 space-y-1">
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900">
-                  {opening.title}
-                </span>
-                <span
-                  className={classes(
-                    'rounded-full px-2 py-0.5 text-xs font-medium ring-1',
-                    fitClasses[match.fitLevel],
-                  )}
-                >
-                  {FIT_LABELS[match.fitLevel]}
-                </span>
-                {workMode === 'unknown' ? null : (
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
-                    {WORK_MODE_LABELS[workMode]}
-                  </span>
-                )}
-              </span>
-              <span className="block text-sm text-slate-700">
-                {[opening.employer, opening.location]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-              <span className="block text-sm text-slate-600">
-                {facts.join(' · ')}
-              </span>
-            </span>
-            <span aria-hidden="true" className="text-xs text-slate-500">
-              {expanded ? '▲' : '▼'}
-            </span>
+            <span aria-hidden="true">{saved ? '★ ' : '☆ '}</span>
+            Save<span className="sr-only"> {opening.title}</span>
           </button>
-        </h3>
+        </div>
         <div id={detailId} hidden={!expanded}>
           {expanded ? <MatchDetail opening={opening} /> : null}
         </div>
@@ -135,14 +171,19 @@ function MatchedOpeningCard(handle: Handle<MatchedOpeningCardProps>) {
   };
 }
 
-export function MatchedOpenings(
-  handle: Handle<{ response: JobSearchResponse }>,
-) {
+interface MatchedOpeningsProps {
+  response: JobSearchResponse;
+  shortlist: ReadonlySet<string>;
+  onSave: (id: string) => void;
+  emptyState: RemixNode;
+}
+
+export function MatchedOpenings(handle: Handle<MatchedOpeningsProps>) {
   let shown: JobSearchResponse | undefined;
   let expandedId: string | undefined;
   return () => {
-    const { response } = handle.props;
-    const { results, attributions } = response;
+    const { response, shortlist, onSave, emptyState } = handle.props;
+    const { results, attributions, partialSources } = response;
     if (shown !== response) {
       shown = response;
       expandedId = results[0]?.id;
@@ -156,21 +197,33 @@ export function MatchedOpenings(
               : `${results.length} matching openings`}
           </span>
         </h2>
-        <ol className="divide-y divide-slate-200">
-          {results.map((opening) => (
-            <li key={opening.id}>
-              <MatchedOpeningCard
-                opening={opening}
-                expanded={expandedId === opening.id}
-                onToggle={() => {
-                  expandedId =
-                    expandedId === opening.id ? undefined : opening.id;
-                  void handle.update();
-                }}
-              />
-            </li>
-          ))}
-        </ol>
+        {partialSources ? (
+          <p className="border-b border-slate-200 px-4 py-2 text-sm text-slate-600">
+            Some job sources didn't respond, so this list may be missing
+            openings.
+          </p>
+        ) : null}
+        {results.length ? (
+          <ol className="divide-y divide-slate-200">
+            {results.map((opening) => (
+              <li key={opening.id}>
+                <MatchedOpeningCard
+                  opening={opening}
+                  expanded={expandedId === opening.id}
+                  saved={shortlist.has(opening.id)}
+                  onSave={() => onSave(opening.id)}
+                  onToggle={() => {
+                    expandedId =
+                      expandedId === opening.id ? undefined : opening.id;
+                    void handle.update();
+                  }}
+                />
+              </li>
+            ))}
+          </ol>
+        ) : (
+          emptyState
+        )}
         {attributions.length ? (
           <p
             data-attributions

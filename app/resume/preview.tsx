@@ -3,7 +3,7 @@ import { hrefWithReturn, stepPath } from '../steps.ts';
 import { TextLink } from '../ui/link.tsx';
 import type { Block, Outline } from './outline.ts';
 
-const editPaths = {
+export const editPaths = {
   info: stepPath('info'),
   experience: stepPath('experience-summary'),
   education: stepPath('education-summary'),

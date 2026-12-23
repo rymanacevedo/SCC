@@ -6,6 +6,7 @@ import {
   jsonReply,
   type Reply,
   stubApi,
+  stubTurnstile,
 } from '../../test/api-stub.ts';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { jobSearchReply, matchedOpening } from '../../test/matched-openings.ts';
@@ -40,6 +41,7 @@ function openWorkbench(props: { user: User } = { user }) {
   return {
     ...act,
     container: view.container,
+    leave: () => view.cleanup(),
     toggle: (label: string) =>
       [...view.container.querySelectorAll('button')].find((button) =>
         button.textContent?.endsWith(label),
@@ -265,19 +267,6 @@ test('contributing Job providers are credited with a link', async () => {
   ]);
 });
 
-test('a failed search says so and can be sent again', async () => {
-  const page = openWorkbench();
-  await page.search(
-    jsonReply({ error: 'Failed to search jobs' }, 502),
-    found(matchedOpening()),
-  );
-  expect(page.alerts()).toHaveLength(1);
-  expect(page.openings()).toEqual([]);
-  await page.click('Find matching jobs');
-  expect(page.alerts()).toEqual([]);
-  expect(page.openings()).toHaveLength(1);
-});
-
 test('a search in flight shows a loading state and cannot be sent twice', async () => {
   const page = openWorkbench();
   const reply = Promise.withResolvers<Response>();
@@ -289,4 +278,271 @@ test('a search in flight shows a loading state and cannot be sent twice', async 
   await page.settle();
   expect(page.openings()).toHaveLength(1);
   expect(page.text()).not.toContain('Matching Colorado jobs to your Resume…');
+});
+
+const saveButton = (card: HTMLElement) =>
+  card.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+const link = (scope: Element, label: string) =>
+  [...scope.querySelectorAll('a')].find(
+    ({ textContent }) => textContent === label,
+  );
+
+test('saved Matched openings stay saved across searches, and leaving clears them', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening(), second));
+  expect(page.text()).not.toContain('saved');
+  const [first, last] = page.openings();
+  expect(saveButton(first).textContent).toContain('Save Records Clerk');
+  await page.press(saveButton(first));
+  await page.press(saveButton(last));
+  expect(page.text()).toContain('2 saved');
+  await page.press(saveButton(last));
+  expect(page.text()).toContain('1 saved');
+  expect(page.openings().map(expanded)).toEqual(['true', 'false']);
+
+  await page.search(found(second));
+  expect(page.text()).toContain('1 saved');
+  await page.search(found(second, matchedOpening()));
+  expect(
+    page
+      .openings()
+      .map((card) => saveButton(card).getAttribute('aria-pressed')),
+  ).toEqual(['false', 'true']);
+
+  const reopened = openWorkbench();
+  await reopened.search(found(matchedOpening()));
+  expect(reopened.text()).not.toContain('saved');
+});
+
+for (const [gapActionSection, label, path] of [
+  ['experience', 'Experience', '/experience-summary'],
+  ['education', 'Education', '/education-summary'],
+  ['skills', 'Skills', '/skills'],
+  ['summary', 'Summary', '/summary'],
+] as const) {
+  test(`a gap the ${label} Section can address links there and back`, async () => {
+    const page = openWorkbench();
+    await page.search(found(matchedOpening({ match: { gapActionSection } })));
+    expect(
+      link(page.openings()[0], `Edit ${label} on Resume →`)?.getAttribute(
+        'href',
+      ),
+    ).toBe(`${path}?returnUrl=%2Fjobs`);
+  });
+}
+
+test('gaps without a Section to edit get no link, and no gaps is said plainly', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening(), second));
+  const [gaps, none] = page.openings();
+  expect(gaps.textContent).toContain('Gaps to keep in mind');
+  expect(gaps.textContent).not.toMatch(/on Resume →|No gaps spotted/);
+  await page.press(none.querySelector('button')!);
+  expect(none.textContent).toContain('No gaps spotted');
+  expect(none.textContent).not.toContain('Gaps to keep in mind');
+});
+
+test('missing sources are noted beside the results, only when some are missing', async () => {
+  const notice = "Some job sources didn't respond";
+  const page = openWorkbench();
+  await page.search(found(matchedOpening()));
+  expect(page.text()).not.toContain(notice);
+  for (const results of [[matchedOpening()], []]) {
+    await page.search(
+      jsonReply({ ...jobSearchReply(results), partialSources: true }),
+    );
+    expect(page.text()).toContain(notice);
+    expect(page.alerts()).toEqual([]);
+    expect(page.openings()).toHaveLength(results.length);
+  }
+});
+
+test('the rail links to Colorado fair-chance boards', () => {
+  const page = openWorkbench();
+  for (const [label, href] of [
+    ['Honest Jobs', 'https://www.honestjobs.com'],
+    ['Connecting Colorado', 'https://www.connectingcolorado.gov'],
+  ]) {
+    const board = link(page.container, `${label} ↗`)!;
+    expect(board.getAttribute('href')).toBe(href);
+    expect(board.target).toBe('_blank');
+    expect(board.rel).toContain('noopener');
+  }
+});
+
+test('an empty result names the filters searched, and one press widens them and searches again', async () => {
+  const page = openWorkbench();
+  await page.fill('Colorado area', 'pueblo');
+  await page.fill('Role focus (optional)', 'Records Clerk');
+  await page.click('Hybrid');
+  await page.search(found());
+  const filters = () =>
+    page.container.querySelector('[aria-label="Filters searched"]')
+      ?.textContent;
+  expect(page.text()).toContain('0 matching openings');
+  expect(filters()).toContain('Pueblo');
+  expect(filters()).toContain('Hybrid');
+  expect(filters()).toContain('Records Clerk');
+  expect(page.alerts()).toEqual([]);
+
+  await page.fill('Colorado area', 'grand-junction');
+  expect(filters()).toContain('Pueblo');
+  await page.fill('Colorado area', 'pueblo');
+
+  api.replies[SEARCH] = [found()];
+  await page.click('Widen search');
+  expect(api.calls).toHaveLength(2);
+  expect(api.calls[1].body).toMatchObject({ area: 'pueblo', workMode: 'any' });
+  expect(api.calls[1].body).not.toHaveProperty('targetRole');
+  expect(page.button('Any')?.getAttribute('aria-pressed')).toBe('true');
+  expect(page.field<HTMLInputElement>('Role focus (optional)').value).toBe('');
+  expect(filters()).not.toMatch(/Hybrid|Records Clerk/);
+  expect(page.button('Widen search')).toBeUndefined();
+});
+
+const UNAFFECTED = "Your Resume and Exports aren't affected.";
+const refused =
+  (status: number, code?: string): Reply =>
+  () =>
+    Response.json({ error: 'sensitive', code }, { status });
+
+for (const [name, reply, message] of [
+  ['provider failure', refused(502), "couldn't be completed"],
+  ['timeout', refused(504), "couldn't be completed"],
+  [
+    'lost connection',
+    async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    'Check your internet connection',
+  ],
+  ['unreadable reply', jsonReply({ results: 'none' }), "couldn't be completed"],
+  ['dismissed verification', refused(401), 'verify'],
+] as [string, Reply, string][]) {
+  test(`a ${name} reassures the user and Retry search runs it again`, async () => {
+    const page = openWorkbench();
+    await page.search(reply, found(matchedOpening()));
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.alerts()[0]).toContain(message);
+    expect(page.alerts()[0]).toContain(UNAFFECTED);
+    expect(page.text()).not.toContain('sensitive');
+    await page.click('Retry search');
+    expect(page.alerts()).toEqual([]);
+    expect(page.openings()).toHaveLength(1);
+    expect(api.calls[1].body).toEqual(api.calls[0].body);
+  });
+}
+
+for (const [name, reply, message] of [
+  ['request limit', refused(429), 'limit reached'],
+  ['region restriction', refused(403), "isn't available in your region"],
+  ['filtered input', refused(400, 'filtered'), 'Edit your role focus'],
+  ['rejected input', refused(400), 'Check your search options'],
+] as [string, Reply, string][]) {
+  test(`a ${name} says why and offers no Retry`, async () => {
+    const page = openWorkbench();
+    await page.search(reply);
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.alerts()[0]).toContain(message);
+    expect(page.alerts()[0]).toContain(UNAFFECTED);
+    expect(page.button('Retry search')).toBeUndefined();
+  });
+}
+
+test('a changed search replaces the one in flight, and the late reply is ignored', async () => {
+  const page = openWorkbench();
+  const early = Promise.withResolvers<Response>();
+  const late = Promise.withResolvers<Response>();
+  await page.search(
+    () => early.promise,
+    () => late.promise,
+  );
+  await page.fill('Colorado area', 'pueblo');
+  await page.click('Find matching jobs');
+  expect(api.calls.map(({ body }) => body?.area)).toEqual([
+    'all-colorado',
+    'pueblo',
+  ]);
+  expect(api.signals.map((signal) => signal?.aborted)).toEqual([true, false]);
+
+  early.resolve(Response.json(jobSearchReply()));
+  await page.settle();
+  await page.settle();
+  expect(page.openings()).toEqual([]);
+  expect(page.button('Searching…')?.disabled).toBe(true);
+
+  late.resolve(Response.json(jobSearchReply([second])));
+  await page.settle();
+  await page.settle();
+  expect(page.openings()).toHaveLength(1);
+  expect(page.openings()[0].textContent).toContain('Office Assistant');
+  expect(page.alerts()).toEqual([]);
+});
+
+test('leaving the workbench aborts the search in flight', async () => {
+  const page = openWorkbench();
+  const reply = Promise.withResolvers<Response>();
+  await page.search(() => reply.promise);
+  expect(api.signals[0]?.aborted).toBe(false);
+  page.leave();
+  expect(api.signals[0]?.aborted).toBe(true);
+  reply.resolve(Response.json(jobSearchReply()));
+  await reply.promise;
+});
+
+const challenged: Reply = () =>
+  Response.json(
+    { error: 'Verification required.' },
+    { status: 401, headers: { 'X-SCC-Turnstile': 'public' } },
+  );
+const verification = () =>
+  document.querySelector<HTMLDialogElement>('body > dialog');
+
+test('a challenged search asks to verify in job-search words, and skipping it offers Retry search', async () => {
+  const pending = stubTurnstile('pending');
+  cleanups.push(pending.restore);
+  const page = openWorkbench();
+  await page.search(challenged);
+  const dialog = verification()!;
+  expect(dialog.getAttribute('aria-label')).toBe('Verify to search for jobs');
+  expect(dialog.textContent).toContain('Verify to search for jobs');
+  expect(dialog.textContent).not.toMatch(/suggestion/i);
+  expect(pending.renders.map(({ action }) => action)).toEqual(['suggestions']);
+
+  dialog.querySelector('button')!.click();
+  await page.settle();
+  await page.settle();
+  expect(verification()).toBeNull();
+  expect(page.alerts()[0]).toContain('verify');
+  expect(page.button('Retry search')).toBeDefined();
+});
+
+test('a job search reuses the verified session Suggestions started', async () => {
+  window.sessionStorage.setItem('scc:suggestion-resume', 'verified-resume');
+  const proof = stubTurnstile();
+  cleanups.push(proof.restore);
+  const page = openWorkbench();
+  await page.search(challenged, found(matchedOpening()));
+  expect(
+    api.headers.map((headers) => [
+      headers.get('X-SCC-Resume'),
+      headers.get('X-SCC-Turnstile'),
+    ]),
+  ).toEqual([
+    ['verified-resume', null],
+    ['verified-resume', 'proof-1'],
+  ]);
+  expect(page.openings()).toHaveLength(1);
+});
+
+test('leaving while the verification dialog is open closes it', async () => {
+  const pending = stubTurnstile('pending');
+  cleanups.push(pending.restore);
+  const page = openWorkbench();
+  await page.search(challenged);
+  page.leave();
+  await new Promise((done) => setTimeout(done, 0));
+  expect(verification()).toBeNull();
+  expect(pending.live()).toBe(0);
+  expect(api.calls).toHaveLength(1);
 });

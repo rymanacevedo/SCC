@@ -245,6 +245,9 @@ test('a verification challenge retries once with the same resume and removes the
     ) {
       expect(options.sitekey).toBe('public');
       expect(options.action).toBe('suggestions');
+      expect(document.querySelector('dialog')?.textContent).toBe(
+        'Verify to get suggestionsSkip suggestions',
+      );
       options.callback('proof');
       return 'widget';
     },

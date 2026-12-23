@@ -39,7 +39,7 @@ import {
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
 import { ownerTag } from './timeline/owner-tag.ts';
-import { emailCodeFetch, fetchSuggestions } from './visitor.ts';
+import { emailCodeFetch, fetchJobSearch, fetchSuggestions } from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
   400: 'validation',
@@ -127,13 +127,7 @@ export const createExperience = (
   signal?: AbortSignal,
 ) => post('/api/experience', input, ExperienceSchema, signal, fetchSuggestions);
 export const searchJobs = (input: JobSearchRequest, signal?: AbortSignal) =>
-  post(
-    JOB_SEARCH_PATH,
-    input,
-    jobSearchResponseSchema,
-    signal,
-    fetchSuggestions,
-  );
+  post(JOB_SEARCH_PATH, input, jobSearchResponseSchema, signal, fetchJobSearch);
 export const reportError = (
   input: SanitizedErrorTelemetry,
   signal?: AbortSignal,

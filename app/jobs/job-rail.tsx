@@ -3,6 +3,7 @@ import { SECTION_LABELS } from '../../shared/resumeDiff.ts';
 import {
   COLORADO_AREAS,
   type ColoradoArea,
+  type JobSearchRequest,
   type JobSearchResponse,
   TARGET_ROLE_MAX_LENGTH,
   WORK_MODES,
@@ -10,9 +11,18 @@ import {
 import { searchJobs } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
+import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
 import { Spinner } from '../ui/spinner.tsx';
 import type { User } from '../user.ts';
+import { EmptyMatches } from './empty-matches.tsx';
+import {
+  canRetryJobSearch,
+  JOB_SEARCH_FAILURE_MESSAGES,
+  type JobSearchFailure,
+  jobSearchFailure,
+} from './failure.ts';
+import { FairChanceBoards } from './fair-chance-boards.tsx';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
 import { MatchedOpenings } from './matched-openings.tsx';
 import {
@@ -25,8 +35,10 @@ import {
 } from './request.ts';
 
 type Search =
-  | { state: 'idle' | 'searching' | 'failed' }
-  | { state: 'done'; response: JobSearchResponse };
+  | { state: 'idle' }
+  | { state: 'searching'; request: JobSearchRequest }
+  | { state: 'failed'; failure: JobSearchFailure }
+  | { state: 'done'; request: JobSearchRequest; response: JobSearchResponse };
 
 const panelClass = 'rounded-xl border border-slate-200 bg-white p-6';
 const legendClass = 'block text-sm font-medium text-gray-700';
@@ -55,6 +67,8 @@ export function JobRail(handle: Handle<{ user: User }>) {
   };
   let excluded: readonly MatchSection[] = [];
   let search: Search = { state: 'idle' };
+  let sending: AbortController | undefined;
+  let shortlist: ReadonlySet<string> = new Set();
 
   function prefer(change: Partial<JobSearchPreferences>) {
     preferences = { ...preferences, ...change };
@@ -66,6 +80,12 @@ export function JobRail(handle: Handle<{ user: User }>) {
       : [...excluded, section];
     void handle.update();
   }
+  function toggleSaved(id: string) {
+    shortlist = shortlist.has(id)
+      ? new Set([...shortlist].filter((other) => other !== id))
+      : new Set([...shortlist, id]);
+    void handle.update();
+  }
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
   const build = () =>
     buildJobSearch(
@@ -74,29 +94,53 @@ export function JobRail(handle: Handle<{ user: User }>) {
       matchableSections(handle.props.user).filter(isIncluded),
     );
 
+  const isInFlight = (built: BuiltJobSearch) =>
+    search.state === 'searching' &&
+    built.ok &&
+    JSON.stringify(built.request) === JSON.stringify(search.request);
+
   async function runSearch() {
     const built = build();
-    if (search.state === 'searching' || !built.ok) return;
-    search = { state: 'searching' };
+    if (!built.ok || isInFlight(built)) return;
+    const { request } = built;
+    sending?.abort();
+    sending = new AbortController();
+    const signal = AbortSignal.any([handle.signal, sending.signal]);
+    search = { state: 'searching', request };
     void handle.update();
-    const result = await searchJobs(built.request, handle.signal);
-    if (handle.signal.aborted) return;
+    const result = await searchJobs(request, signal);
+    if (signal.aborted) return;
     search = result.ok
-      ? { state: 'done', response: result.value }
-      : { state: 'failed' };
+      ? { state: 'done', request, response: result.value }
+      : { state: 'failed', failure: jobSearchFailure(result) };
     void handle.update();
+  }
+  function widenSearch() {
+    prefer({ workMode: 'any', targetRole: '' });
+    void runSearch();
   }
 
   return () => {
     const { user } = handle.props;
     const available = matchableSections(user);
-    const guidance = searchGuidance(build());
-    const searching = search.state === 'searching';
+    const built = build();
+    const guidance = searchGuidance(built);
+    const blocked = guidance !== undefined;
+    const inFlight = isInFlight(built);
+    const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
     const roleId = `${handle.id}-role`;
     const guidanceId = `${handle.id}-guidance`;
     return (
-      <section aria-label="Colorado job matching" className="space-y-4">
+      <section aria-labelledby={headingId} className="space-y-4">
+        <div className="flex min-h-7 items-center justify-between gap-3">
+          <h2 id={headingId} className="text-lg font-semibold text-slate-900">
+            Colorado job matching
+          </h2>
+          <span role="status">
+            {shortlist.size ? <Chip>{shortlist.size} saved</Chip> : null}
+          </span>
+        </div>
         <form
           novalidate
           className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5"
@@ -201,29 +245,51 @@ export function JobRail(handle: Handle<{ user: User }>) {
           <div className="flex flex-wrap items-center gap-3">
             <Button
               type="submit"
-              disabled={searching || guidance !== undefined}
+              disabled={inFlight || blocked}
               aria-describedby={guidance ? guidanceId : undefined}
             >
-              {searching ? 'Searching…' : 'Find matching jobs'}
+              {inFlight ? 'Searching…' : 'Find matching jobs'}
             </Button>
             <p id={guidanceId} role="status" className="text-sm text-rose-700">
               {guidance}
             </p>
           </div>
         </form>
-        {searching ? (
+        {search.state === 'searching' ? (
           <div className={panelClass}>
             <Spinner label="Matching Colorado jobs to your Resume…" />
           </div>
         ) : null}
         {search.state === 'failed' ? (
           <Alert tone="error">
-            The job search didn't work. Please try again.
+            <p>{JOB_SEARCH_FAILURE_MESSAGES[search.failure]}</p>
+            {canRetryJobSearch(search.failure) ? (
+              <Button
+                variant="outline"
+                className="mt-3 bg-white"
+                disabled={blocked}
+                mix={on('click', () => void runSearch())}
+              >
+                Retry search
+              </Button>
+            ) : null}
           </Alert>
         ) : null}
         {search.state === 'done' ? (
-          <MatchedOpenings response={search.response} />
+          <MatchedOpenings
+            response={search.response}
+            shortlist={shortlist}
+            onSave={toggleSaved}
+            emptyState={
+              <EmptyMatches
+                request={search.request}
+                disabled={blocked}
+                onWiden={widenSearch}
+              />
+            }
+          />
         ) : null}
+        <FairChanceBoards />
       </section>
     );
   };
