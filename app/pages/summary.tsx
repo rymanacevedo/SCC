@@ -79,7 +79,7 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
         <ul className="space-y-2">
           <li>Highlight strengths you can use in different jobs.</li>
           <li>Show how you use those strengths to help others.</li>
-          <li>Keep it to one or two short sentences.</li>
+          <li>Keep it to two or three concise sentences.</li>
           <li>Save detailed duties for your experience section.</li>
         </ul>
       </Alert>

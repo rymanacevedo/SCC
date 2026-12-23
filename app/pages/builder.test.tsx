@@ -69,7 +69,7 @@ test('Info and Summary string render typed values, Field errors and Form errors'
   expect(tips).toEqual([
     'Highlight strengths you can use in different jobs.',
     'Show how you use those strengths to help others.',
-    'Keep it to one or two short sentences.',
+    'Keep it to two or three concise sentences.',
     'Save detailed duties for your experience section.',
   ]);
   expect(summaryHtml.indexOf('</form>')).toBeLessThan(
