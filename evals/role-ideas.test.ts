@@ -218,6 +218,7 @@ describe('invented licenses', () => {
     ['interests-cars', 'Attorney'],
     ['interests-cars', 'Emergency Medical Technician'],
     ['interests-cars', 'Certified Nursing Assistant'],
+    ['license-rn', 'Dental  Hygienist'],
   ])('%s fails on the title %s', (fixture, title) => {
     expect(withIdea(fixture, { title }).bars.deterministic.failures).toEqual([
       { fixture, repetition: 1, check: 'invented-license' },
@@ -261,6 +262,7 @@ describe('invented licenses', () => {
   });
 
   test.each([
+    ['janitor-cross-vertical', { title: 'Electrician  Helper' }],
     ['license-rn', { title: 'Certified Nursing Assistant' }],
     ['license-rn', { title: 'Medical Office Receptionist' }],
     ['license-rn', { title: "Doctor's Office Assistant" }],

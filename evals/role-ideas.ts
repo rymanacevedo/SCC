@@ -128,7 +128,7 @@ function inventsLicense(
   heldCredentials: RegExp | undefined,
 ) {
   const unheld = (text: string) => {
-    const plain = text.replaceAll('\u2019', "'");
+    const plain = text.replaceAll('\u2019', "'").replace(/\s+/g, ' ');
     return heldCredentials ? plain.replace(heldCredentials, '') : plain;
   };
   return ideas.some(

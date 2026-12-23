@@ -174,27 +174,41 @@ test('the Job search funnel shows totals and breakdowns for the selected UTC day
     const section = [...view.$$('section')].find(
       (node) => node.querySelector('h2')?.textContent === 'Job search funnel',
     );
-    return [...(section?.querySelectorAll('dl > div') ?? [])].map((row) =>
-      [...row.querySelectorAll('dd')].flatMap(
-        ({ textContent }) => textContent?.match(/[\d,]+/g) ?? [],
-      ),
+    return Object.fromEntries(
+      [...(section?.querySelectorAll('dt') ?? [])].map((term) => {
+        const [total, detail] = [
+          ...term.parentElement!.querySelectorAll('dd'),
+        ].map(({ textContent }) => textContent ?? '');
+        return [
+          term.textContent,
+          detail ? [total, detail.split(' · ')] : total,
+        ];
+      }),
     );
   };
   try {
-    expect(funnel()).toEqual([
-      ['1,234'],
-      ['56'],
-      ['15', '7', '5', '3'],
-      ['7', '4', '2', '1'],
-      ['8', '6', '2'],
-    ]);
+    expect(funnel()).toEqual({
+      'Visits to /jobs': '1,234',
+      'Searches with a match': '56',
+      'Shortlist saves': [
+        '15',
+        ['Strong fit 7', 'Good fit 5', 'Stretch fit 3'],
+      ],
+      'Apply clicks': ['7', ['Strong fit 4', 'Good fit 2', 'Stretch fit 1']],
+      'Fair-chance board clicks': [
+        '8',
+        ['Honest Jobs 6', 'Connecting Colorado 2'],
+      ],
+    });
     await view.act(async () => {
       [...view.$$('button')]
         .find((button) => button.textContent === 'Today')!
         .click();
       await settle();
     });
-    expect(funnel().map(([total]) => total)).toEqual(['0', '0', '0', '0', '0']);
+    expect(Object.values(funnel()).map((value) => [value].flat()[0])).toEqual(
+      Array(5).fill('0'),
+    );
   } finally {
     view.cleanup();
   }

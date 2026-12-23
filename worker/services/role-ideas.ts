@@ -83,10 +83,7 @@ export async function generateRoleIdeas(
 export async function brainstormRoleIdeas(
   ...request: Parameters<typeof requestRoleIdeas>
 ): Promise<RoleIdeas> {
-  const { ideas } = boundGeneratedOutput(
-    BoundedRoleIdeasSchema,
-    await requestRoleIdeas(...request),
-  );
+  const { ideas } = await generateRoleIdeas(...request);
   return {
     ideas: ideas.map(({ title, whyItTransfers }) => ({
       title: searchTerm(title) ?? title,

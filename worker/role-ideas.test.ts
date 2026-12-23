@@ -251,6 +251,7 @@ describe('failures', () => {
     await expect(
       fetch(withSignal(request(), controller.signal)),
     ).rejects.toMatchObject({ name: 'AbortError' });
+    await new Promise((settled) => setTimeout(settled));
     expect(upstream?.aborted).toBe(true);
     expect(errorLog()).not.toHaveBeenCalled();
     expect(await recorded()).toEqual([
