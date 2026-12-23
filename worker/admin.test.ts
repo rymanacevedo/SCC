@@ -372,6 +372,7 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
     // Direct call with invalid duration leaves valid submission intact with null duration.
     await store.recordExport({
       ...fourth,
+      format: 'pdf' as const,
       visitor: 'e'.repeat(64).slice(0, 16),
       durationMinutes: 999,
     });
