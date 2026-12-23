@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { info } from '../test/builder-fixtures.ts';
 import {
+  click,
   levelButton,
   openBrowser,
   previous,
@@ -46,6 +47,26 @@ test('User walks every Step, persists answers and creates both Exports', async (
       'Certificate',
     );
     await type(page, 'schoolName', 'College');
+    await waitStored(
+      page,
+      (envelope) => envelope.drafts.education?.schoolName === 'College',
+    );
+    const firstEducationId = new URL(page.url()).searchParams.get(
+      'educationId',
+    );
+    await page.reload();
+    await waitPath(page, '/education');
+    await page.waitForSelector('[name="schoolName"]');
+    expect(new URL(page.url()).searchParams.get('educationId')).toBe(
+      firstEducationId,
+    );
+    expect(
+      await page.$eval(
+        '[name="schoolName"]',
+        (input) => (input as HTMLInputElement).value,
+      ),
+    ).toBe('College');
+    expect((await stored(page)).drafts.education.schoolName).toBe('College');
     await submit(page, '/education-entry');
     expect((await stored(page)).drafts.education.schoolName).toBe('College');
     await type(page, 'graduationDate', '2024');
@@ -90,6 +111,128 @@ test('User walks every Step, persists answers and creates both Exports', async (
         graduationDate: '2024',
       }),
     ]);
+    await click(page, 'a[href="/education-level"]');
+    await waitPath(page, '/education-level');
+    await submit(page, '/education', levelButton('Certificate'));
+    await type(page, 'schoolName', 'Earlier School');
+    await submit(page, '/education-entry');
+    await type(page, 'graduationDate', '2020');
+    await submit(page, '/education-summary');
+    await click(page, 'a[href="/education-level"]');
+    await waitPath(page, '/education-level');
+    await submit(page, '/education', levelButton('Bachelors'));
+    await type(page, 'schoolName', 'Current Institute');
+    await submit(page, '/education-entry');
+    await type(page, 'degree', 'Biology');
+    await type(page, 'location', 'Boston');
+    await click(page, '[name="currentlyEnrolled"]');
+    await submit(page, '/education-summary');
+    expect(
+      await page.$$eval('article h2', (nodes) =>
+        nodes.map((node) => node.textContent?.trim()),
+      ),
+    ).toEqual(['Current Institute', 'College', 'Earlier School']);
+    expect((await stored(page)).user.education).toHaveLength(3);
+    await click(page, 'a[href="/education-level"]');
+    await waitPath(page, '/education-level');
+    await submit(page, '/education', levelButton('Certificate'));
+    await type(page, 'schoolName', 'Fourth School');
+    await waitStored(
+      page,
+      (envelope) => envelope.drafts.education?.schoolName === 'Fourth School',
+    );
+    await click(page, 'nav button[type="submit"]');
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('form[aria-busy="true"]') &&
+        document.querySelector('form > [role="alert"]')?.textContent?.trim() ===
+          'You can add up to three schools.',
+    );
+    expect(new URL(page.url()).pathname).toBe('/education');
+    expect(
+      await page.$eval('[name="schoolName"]', (input) => ({
+        value: (input as HTMLInputElement).value,
+        invalid: input.getAttribute('aria-invalid'),
+      })),
+    ).toEqual({ value: 'Fourth School', invalid: null });
+    expect(
+      (await stored(page)).user.education.map(
+        (entry: { schoolName: string }) => entry.schoolName,
+      ),
+    ).toEqual(['College', 'Earlier School', 'Current Institute']);
+    await previous(page, '/education-level');
+    await previous(page, '/education-summary');
+    expect((await stored(page)).drafts).toEqual({});
+    await click(page, 'a[aria-label="Edit Earlier School"]');
+    await waitPath(page, '/education-level');
+    expect(
+      await page.$eval(levelButton('Certificate'), (button) =>
+        button.getAttribute('aria-current'),
+      ),
+    ).toBe('true');
+    await submit(page, '/education', levelButton('Certificate'));
+    await page.waitForFunction(
+      () =>
+        (
+          document.querySelector(
+            '[name="schoolName"]',
+          ) as HTMLInputElement | null
+        )?.value === 'Earlier School',
+    );
+    await submit(page, '/education-entry');
+    await type(page, 'graduationDate', '98');
+    await click(page, 'nav button[type="submit"]');
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('form[aria-busy="true"]') &&
+        document
+          .querySelector('#graduationDate-error')
+          ?.textContent?.includes('Graduation Year must be a four-digit year.'),
+    );
+    expect(new URL(page.url()).pathname).toBe('/education-entry');
+    expect(
+      await page.$eval('[name="graduationDate"]', (input) => ({
+        value: (input as HTMLInputElement).value,
+        invalid: input.getAttribute('aria-invalid'),
+      })),
+    ).toEqual({ value: '98', invalid: 'true' });
+    expect(
+      (await stored(page)).user.education.find(
+        (entry: { schoolName: string }) =>
+          entry.schoolName === 'Earlier School',
+      )?.graduationDate,
+    ).toBe('2020');
+    await type(page, 'graduationDate', '2025');
+    await submit(page, '/education-summary');
+    expect(
+      await page.$$eval('article h2', (nodes) =>
+        nodes.map((node) => node.textContent?.trim()),
+      ),
+    ).toEqual(['Current Institute', 'Earlier School', 'College']);
+    expect((await stored(page)).drafts).toEqual({});
+    expect(
+      (await stored(page)).user.education.find(
+        (entry: { schoolName: string }) =>
+          entry.schoolName === 'Earlier School',
+      )?.graduationDate,
+    ).toBe('2025');
+    await click(page, 'button[aria-label="Delete Earlier School"]');
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll('article h2')].some(
+          (node) => node.textContent?.trim() === 'Earlier School',
+        ),
+    );
+    expect(
+      await page.$$eval('article h2', (nodes) =>
+        nodes.map((node) => node.textContent?.trim()),
+      ),
+    ).toEqual(['Current Institute', 'College']);
+    expect(
+      (await stored(page)).user.education.map(
+        (entry: { schoolName: string }) => entry.schoolName,
+      ),
+    ).toEqual(['College', 'Current Institute']);
     await submit(page, '/skills');
     await page.waitForSelector('aside button');
     await page.click('aside button');
@@ -110,12 +253,23 @@ test('User walks every Step, persists answers and creates both Exports', async (
     await page.waitForFunction(() =>
       document.body.textContent?.includes('Preview'),
     );
-    expect(
-      await page.$eval(
-        'article[aria-label="Resume Preview"]',
-        (article) => article.textContent?.match(/Graduation: 2024/g)?.length,
-      ),
-    ).toBe(1);
+    const previewText = await page.$eval(
+      'article[aria-label="Resume Preview"]',
+      (article) => article.textContent ?? '',
+    );
+    expect(previewText.match(/Graduation: 2024/g)?.length).toBe(1);
+    expect(previewText.match(/Graduation: Currently Enrolled/g)?.length).toBe(
+      1,
+    );
+    expect(previewText).toContain(
+      'Biology | Bachelors | Current Institute | Boston',
+    );
+    expect(previewText.indexOf('Current Institute')).toBeLessThan(
+      previewText.indexOf('Graduation: 2024'),
+    );
+    expect(previewText).not.toContain('Earlier School');
+    expect(previewText).not.toContain('Graduation: 2025');
+    expect(previewText).not.toContain('Graduation: 2020');
     const session = await page.createCDPSession();
     await session.send('Browser.setDownloadBehavior', {
       behavior: 'allow',
