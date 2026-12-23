@@ -44,6 +44,7 @@
       "OPENAI_MODEL": "gpt-6-luna",
       "ALLOWED_COUNTRIES": "US",
       "EMAIL_DAILY_LIMIT": "10",
+      "JOB_SEARCH_DAILY_LIMIT": "10",
       "GITHUB_REPO": "rymanacevedo/SCC",
     },
     "durable_objects": {

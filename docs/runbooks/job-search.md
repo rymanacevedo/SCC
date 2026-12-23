@@ -149,6 +149,7 @@ BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --pre
 Optional vars:
 
 - `JOB_SEARCH_DAILY_LIMIT`: searches per UTC day across all visitors. Defaults to `100`.
+  `previews.vars` in `wrangler.jsonc` sets `10`, counted separately for each Worker Preview.
 - `JOBS_OPENAI_MODEL`: model for Match analysis. Falls back to `OPENAI_MODEL`.
 
 ## Gate 3: Match analysis Eval and human verdict
