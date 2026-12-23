@@ -50,6 +50,12 @@ async function promptFor(value: Parameters<typeof brainstormRoleIdeas>[0]) {
   return promptOf(model.doGenerateCalls[0]);
 }
 
+test('omits reasoning so the model uses the provider default', async () => {
+  const model = createMockJsonModel({ ideas: [] });
+  await brainstormRoleIdeas(input, model);
+  expect(model.doGenerateCalls[0]?.reasoning).toBeUndefined();
+});
+
 test('sends the Resume and the interests as untrusted blocks', async () => {
   const { user } = await promptFor(input);
   expect(blockIn(user, 'untrusted_resume')).toEqual(input.resume);

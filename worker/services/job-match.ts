@@ -18,6 +18,7 @@ import type { CandidateOpening } from './jobs/opening.ts';
 export const JOB_MATCH_DEADLINE_MS = 15_000;
 export const JOB_MATCH_MAX_RETRIES = 0;
 export const JOB_MATCH_MAX_OUTPUT_TOKENS = 6000;
+export const JOB_MATCH_REASONING = 'low';
 
 /** The model sees `openings[n]` as candidateId `String(n)`. */
 export type MatchInput = JobSearchRequest & {
@@ -104,6 +105,7 @@ export async function analyzeMatches(
     abortSignal,
     observeUsage,
     maxOutputTokens: JOB_MATCH_MAX_OUTPUT_TOKENS,
+    reasoning: JOB_MATCH_REASONING,
     deadlineMs: JOB_MATCH_DEADLINE_MS,
     maxRetries: JOB_MATCH_MAX_RETRIES,
     refuseTruncated: true,

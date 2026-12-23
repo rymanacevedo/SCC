@@ -14,7 +14,11 @@ import {
   GeneratedOutputLimitError,
   OutputTokenLimitError,
 } from './generation.ts';
-import { analyzeMatches, type MatchInput } from './job-match.ts';
+import {
+  analyzeMatches,
+  JOB_MATCH_REASONING,
+  type MatchInput,
+} from './job-match.ts';
 
 const input: MatchInput = {
   area: 'pueblo',
@@ -45,12 +49,18 @@ async function promptFor(value: MatchInput) {
   const model = createMockJsonModel({ matches: [] });
   await analyzeMatches(value, model);
   const [call] = model.doGenerateCalls;
-  return { ...promptOf(call), maxOutputTokens: call.maxOutputTokens };
+  return {
+    ...promptOf(call),
+    maxOutputTokens: call.maxOutputTokens,
+    reasoning: call.reasoning,
+  };
 }
 
 test('sends the four blocks, with openings under positional candidate ids', async () => {
-  const { user, maxOutputTokens } = await promptFor(input);
+  const { user, maxOutputTokens, reasoning } = await promptFor(input);
   expect(maxOutputTokens).toBe(6000);
+  expect(JOB_MATCH_REASONING).toBe('low');
+  expect(reasoning).toBe('low');
   expect(blockIn(user, 'search_context')).toEqual({
     area: 'pueblo',
     workMode: 'onsite',

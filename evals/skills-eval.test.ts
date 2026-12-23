@@ -606,6 +606,67 @@ describe('baseline cache, grading, and report', () => {
     expect(graded.costs.generationActualUsd).toBeUndefined();
     expect(graded.costs.totalActualUsd).toBeUndefined();
   });
+
+  test('openSkillsRun parses saved samples both without and with reasoningTokens', async () => {
+    const dir = await tempDir();
+    const identity = {
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.5-flash-lite',
+      fingerprint: 'skills-fp-compat',
+      smoke: false,
+    };
+    const runDir = join(dir, 'compat');
+    const saved = await openSkillsRun(runDir, identity);
+    const samples: SkillsSample[] = [
+      {
+        fixture: 'janitor',
+        repetition: 1,
+        latencyMs: 500,
+        usage: { inputTokens: 1000, outputTokens: 200 },
+        rawJudgeUsage: { inputTokens: 500, outputTokens: 100 },
+        generation: {
+          status: 'completed',
+          raw: cleanSkills,
+          suggestions: cleanSkills,
+          replacements: 0,
+        },
+      },
+      {
+        fixture: 'janitor',
+        repetition: 2,
+        latencyMs: 600,
+        usage: { inputTokens: 1000, outputTokens: 1558, reasoningTokens: 1014 },
+        rawJudgeUsage: {
+          inputTokens: 500,
+          outputTokens: 45,
+          reasoningTokens: 0,
+        },
+        generation: {
+          status: 'completed',
+          raw: cleanSkills,
+          suggestions: cleanSkills,
+          replacements: 0,
+        },
+      },
+    ];
+    await saved.save(samples);
+
+    const reopened = await openSkillsRun(runDir, identity);
+    expect(reopened.samples[0]?.usage).toEqual({
+      inputTokens: 1000,
+      outputTokens: 200,
+    });
+    expect(reopened.samples[1]?.usage).toEqual({
+      inputTokens: 1000,
+      outputTokens: 1558,
+      reasoningTokens: 1014,
+    });
+    expect(reopened.samples[1]?.rawJudgeUsage).toEqual({
+      inputTokens: 500,
+      outputTokens: 45,
+      reasoningTokens: 0,
+    });
+  });
 });
 
 describe('parseSkillsRunOptions', () => {

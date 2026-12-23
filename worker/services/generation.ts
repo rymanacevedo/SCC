@@ -71,6 +71,7 @@ export async function generateStructured<OUTPUT>({
   maxOutputTokens,
   deadlineMs,
   maxRetries,
+  reasoning,
   refuseTruncated = false,
 }: {
   prompt: string;
@@ -82,6 +83,7 @@ export async function generateStructured<OUTPUT>({
   maxOutputTokens: number;
   deadlineMs: number;
   maxRetries: number;
+  reasoning?: Parameters<typeof generateText>[0]['reasoning'];
   /** Fails an answer that stopped at the token limit even when it still parses. */
   refuseTruncated?: boolean;
 }): Promise<OUTPUT> {
@@ -104,6 +106,7 @@ export async function generateStructured<OUTPUT>({
           abortSignal: signal,
           maxRetries,
           maxOutputTokens,
+          ...(reasoning !== undefined ? { reasoning } : {}),
           output,
           prompt,
           instructions,
@@ -125,6 +128,7 @@ export async function generateStructured<OUTPUT>({
         category: 'generation_usage',
         inputTokens: result.totalUsage.inputTokens,
         outputTokens: result.totalUsage.outputTokens,
+        reasoningTokens: result.totalUsage.outputTokenDetails?.reasoningTokens,
       });
       if (result.finishReason === 'length') {
         if (refuseTruncated) throw tokenLimit(result.usage, undefined);

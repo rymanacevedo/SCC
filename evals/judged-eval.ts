@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { actualCostUsd, type TokenUsage, worstCaseCostUsd } from './cost.ts';
+import {
+  actualCostUsd,
+  type TokenUsage,
+  tokenUsageSchema,
+  worstCaseCostUsd,
+} from './cost.ts';
 import { FAILURE_REASONS, type FailureReason } from './execution.ts';
 import type { ModelPricing } from './roster.ts';
 
@@ -29,12 +34,6 @@ export const dimensionSchema = z
     { message: 'A score below 5 needs a deduction.' },
   );
 export type DimensionScore = z.infer<typeof dimensionSchema>;
-
-const tokenUsageSchema = z.object({
-  inputTokens: z.number(),
-  outputTokens: z.number(),
-  cachedInputTokens: z.number().optional(),
-});
 
 const errorSchema = z.object({
   status: z.literal('error'),

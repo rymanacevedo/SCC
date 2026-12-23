@@ -1,11 +1,15 @@
 import type { LanguageModelUsage } from 'ai';
+import { z } from 'zod';
 import type { ModelPricing } from './roster.ts';
 
-export type TokenUsage = {
-  inputTokens: number;
-  outputTokens: number;
-  cachedInputTokens?: number;
-};
+export const tokenUsageSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cachedInputTokens: z.number().optional(),
+  reasoningTokens: z.number().optional(),
+});
+
+export type TokenUsage = z.infer<typeof tokenUsageSchema>;
 
 export function extractUsage(
   usage: LanguageModelUsage,
@@ -14,12 +18,14 @@ export function extractUsage(
     return undefined;
   }
   const cacheReadTokens = usage.inputTokenDetails?.cacheReadTokens;
+  const reasoningTokens = usage.outputTokenDetails?.reasoningTokens;
   return {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     ...(cacheReadTokens !== undefined
       ? { cachedInputTokens: cacheReadTokens }
       : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
   };
 }
 

@@ -42,6 +42,14 @@ describe.each(sectionGenerators)(
       expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(maxOutputTokens);
     });
 
+    test('omits reasoning so the model uses the provider default', async () => {
+      const model = createMockJsonModel(output);
+
+      await generate(prompt, model);
+
+      expect(model.doGenerateCalls[0]?.reasoning).toBeUndefined();
+    });
+
     test('retries a retryable provider failure once, then gives up', async () => {
       const model = createMockJsonModel(output);
       let attempts = 0;
