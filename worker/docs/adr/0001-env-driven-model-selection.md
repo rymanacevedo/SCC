@@ -25,7 +25,7 @@ This hardcodes `gpt-5-nano` in three places and welds model construction inside 
 **2. Production selects the model from the environment via a single model adapter.** A new `resolveModel(env)` in `src/services/model.ts` is the only place that names a concrete provider or model id. It reads:
    - `OPENAI_API_KEY` (required),
    - `OPENAI_BASE_URL` (optional — omit for OpenAI cloud, set for a self-hosted/local OpenAI-compatible endpoint),
-   - `OPENAI_MODEL` (optional — omit to fall back to `DEFAULT_MODEL = 'gpt-5-nano'`, kept in `model.ts`).
+   - `OPENAI_MODEL` (optional — omit to fall back to `DEFAULT_MODEL`, kept in `model.ts`; originally `gpt-5-nano`, `gpt-6-luna` since [ADR-0008](0008-hybrid-colorado-job-sourcing.md)).
 
    Environment validation stays in the Hono routes (`validateOpenAiEnvironment`); `resolveModel` is a pure `config → LanguageModel` function with no error-handling surface. The default model id lives in `model.ts`, not in the zod schema, so the schema keeps mirroring raw environment truth.
 

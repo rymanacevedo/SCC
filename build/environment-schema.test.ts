@@ -67,6 +67,7 @@ const OPTIONAL_WORKER_KEYS = [
   'ADMIN_ORIGIN',
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
+  'JOBS_OPENAI_MODEL',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
@@ -407,6 +408,11 @@ const SCHEMA_CASES: SchemaCase[] = [
   changed('an empty model id', { OPENAI_MODEL: '' }, false, {
     key: 'OPENAI_MODEL',
     reason: /^Empty env vars: OPENAI_MODEL\./m,
+    reportedBy: 'check',
+  }),
+  changed('an empty job-match model id', { JOBS_OPENAI_MODEL: '' }, false, {
+    key: 'JOBS_OPENAI_MODEL',
+    reason: /^Empty env vars: JOBS_OPENAI_MODEL\./m,
     reportedBy: 'check',
   }),
 ];

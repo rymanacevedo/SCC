@@ -160,6 +160,10 @@ test('Profanity filter rejects XML terms and multi-word roles without resolving 
         400,
       );
       expect(String(body.error).toLowerCase()).toContain(term.toLowerCase());
+      expect(body).toEqual({
+        error: expect.any(String),
+        issues: { formErrors: [], fieldErrors: {} },
+      });
     }
   }
   expect(resolveModel).not.toHaveBeenCalled();

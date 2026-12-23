@@ -1,8 +1,10 @@
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
+const COOLDOWN_PREFIX = 'provider-cooldown:';
 
 export type BudgetPolicy = {
   pool: string;
+  bucket?: string;
   dailyUnits: number;
   unitsPerRequest: number;
   visitorRequests: number;
@@ -20,9 +22,17 @@ export type Visitor = {
 type Counters = {
   get(key: string): unknown;
   put(key: string, value: number): void;
-  list(): Iterable<[string, unknown]>;
+  list(options?: { prefix?: string }): Iterable<[string, unknown]>;
   delete(key: string): boolean;
 };
+
+function activeCooldowns(counters: Counters, now: number) {
+  const cooldowns: Record<string, number> = {};
+  for (const [key, until] of counters.list({ prefix: COOLDOWN_PREFIX }))
+    if (key.startsWith(COOLDOWN_PREFIX) && Number(until) > now)
+      cooldowns[key.slice(COOLDOWN_PREFIX.length)] = Number(until);
+  return cooldowns;
+}
 
 // One synchronous transaction per pool. Only admitted requests create entries.
 export function reserveBudget(
@@ -34,11 +44,15 @@ export function reserveBudget(
 ) {
   const day = Math.floor(now / DAY_MS);
   if (counters.get('day') !== day) {
-    for (const [key] of Array.from(counters.list())) counters.delete(key);
+    for (const [key] of Array.from(counters.list()))
+      if (!key.startsWith(COOLDOWN_PREFIX)) counters.delete(key);
     counters.put('day', day);
   }
   const retryAfter = Math.ceil(((day + 1) * DAY_MS - now) / 1000);
-  const used = Number(counters.get('used') ?? 0);
+  const { bucket } = policy;
+  const usedKey = bucket ? `used:${bucket}` : 'used';
+  const networkPrefix = bucket ? `network:${bucket}` : 'network';
+  const used = Number(counters.get(usedKey) ?? 0);
   if (used + policy.unitsPerRequest > policy.dailyUnits)
     return { allowed: false, scope: 'global', retryAfter } as const;
 
@@ -46,7 +60,7 @@ export function reserveBudget(
   let networkRequests = 0;
   if (policy.networkRequestsPerMinute !== undefined) {
     const minute = Math.floor(now / MINUTE_MS);
-    networkKey = `network:${minute}:${visitor.network}`;
+    networkKey = `${networkPrefix}:${minute}:${visitor.network}`;
     networkRequests = Number(counters.get(networkKey) ?? 0);
     if (networkRequests >= policy.networkRequestsPerMinute)
       return {
@@ -63,8 +77,12 @@ export function reserveBudget(
       return { allowed: false, scope: 'visitor', retryAfter } as const;
     if (networkKey) counters.put(networkKey, networkRequests + 1);
     counters.put(key, requests + 1);
-    counters.put('used', used + policy.unitsPerRequest);
-    return { allowed: true, newSession: undefined } as const;
+    counters.put(usedKey, used + policy.unitsPerRequest);
+    return {
+      allowed: true,
+      newSession: undefined,
+      cooldowns: activeCooldowns(counters, now),
+    } as const;
   }
 
   // A new resume on a shared workstation needs its own verification. Neither
@@ -87,6 +105,18 @@ export function reserveBudget(
   if (visitor.verified) counters.put(`resume:${id}:${visitor.resume}`, 1);
   if (networkKey) counters.put(networkKey, networkRequests + 1);
   counters.put(key, requests + 1);
-  counters.put('used', used + policy.unitsPerRequest);
-  return { allowed: true, newSession: session ? undefined : id } as const;
+  counters.put(usedKey, used + policy.unitsPerRequest);
+  return {
+    allowed: true,
+    newSession: session ? undefined : id,
+    cooldowns: activeCooldowns(counters, now),
+  } as const;
+}
+
+export function recordProviderCooldown(
+  counters: Counters,
+  provider: string,
+  until: number,
+) {
+  counters.put(`${COOLDOWN_PREFIX}${provider}`, until);
 }

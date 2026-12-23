@@ -1,7 +1,6 @@
 import { Filter } from 'bad-words';
 import { createContextKey, type Middleware } from 'remix/router';
 import { z } from 'zod';
-import type { SummaryRequest } from '../../shared/schemas/generation.ts';
 import { type BoundedJson, readBoundedJson } from '../lib/body.ts';
 import { pathForLog } from '../lib/log.ts';
 import { apiError } from '../lib/response.ts';
@@ -125,23 +124,18 @@ const anyTerm = new RegExp(
   `\\b(?:${terms.map(({ term }) => escapeTerm(term)).join('|')})\\b`,
   'i',
 );
-export function createProfanityFilter(
-  key: ReturnType<typeof bodyValidation<SummaryRequest>>['key'],
+export function createProfanityFilter<T>(
+  key: ReturnType<typeof bodyValidation<T>>['key'],
+  extractTexts: (input: T) => string[],
+  { code }: { code?: string } = {},
 ): Middleware {
   return (context, next) => {
     const input = context.get(key);
     if (!input)
-      throw new Error(
-        'Profanity filter requires a validated Generation request',
-      );
-    const prompt = input.previous
-      ? [
-          input.prompt,
-          ...input.previous.flatMap(({ title, text }) => [title, text]),
-        ].join('\n')
-      : input.prompt;
-    const match = anyTerm.test(prompt)
-      ? terms.find(({ pattern }) => pattern.test(prompt))
+      throw new Error('Profanity filter requires a validated request body');
+    const text = extractTexts(input).join('\n');
+    const match = anyTerm.test(text)
+      ? terms.find(({ pattern }) => pattern.test(text))
       : undefined;
     if (match) {
       // oxlint-disable-next-line no-console
@@ -150,7 +144,13 @@ export function createProfanityFilter(
         term: match.term,
         path: pathForLog(context.request.url),
       });
-      return apiError(400, `Inappropriate term: ${match.term}`);
+      return apiError(
+        400,
+        `Inappropriate term: ${match.term}`,
+        undefined,
+        undefined,
+        code,
+      );
     }
     return next();
   };

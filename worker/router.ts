@@ -66,12 +66,12 @@ import {
 import { createPersonalHistory } from './personal-history.ts';
 import { createResendWebhook } from './resend-webhook.ts';
 import {
-  type ObserveUsage,
   createExperience,
   createSkills,
   createSummaries,
   SECTION_GENERATION_MAX_RETRIES,
 } from './services/ai.ts';
+import type { ObserveUsage } from './services/generation.ts';
 import {
   createAutoReportedIssue,
   createUserReportedIssue,
@@ -112,6 +112,11 @@ const USER_ISSUE_REPORT_BUDGET: BudgetPolicy = {
   visitorRequests: 3,
   requireVerification: false,
 };
+
+const generationTexts = ({ prompt, previous = [] }: SummaryRequest) => [
+  prompt,
+  ...previous.flatMap(({ title, text }) => [title, text]),
+];
 
 export function createApiRouter(
   env: object,
@@ -269,7 +274,7 @@ export function createApiRouter(
       },
       serverErrors('Failed to generate content'),
       (key) => [
-        createProfanityFilter(key),
+        createProfanityFilter(key, generationTexts),
         createBudgetGuard(env, path, {
           pool: 'openai',
           dailyUnits: 500,

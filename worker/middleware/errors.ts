@@ -13,7 +13,7 @@ import { apiError } from '../lib/response.ts';
 import {
   GeneratedOutputLimitError,
   SectionTokenLimitError,
-} from '../services/ai.ts';
+} from '../services/generation.ts';
 import {
   GitHubIssueCreationError,
   type GitHubIssueCreationErrorKind,

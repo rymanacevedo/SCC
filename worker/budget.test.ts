@@ -9,6 +9,7 @@ import { requestUrl } from '../test/request-text.ts';
 import {
   type BudgetPolicy,
   type Visitor,
+  recordProviderCooldown,
   reserveBudget,
 } from './lib/budget.ts';
 import { createApiRouter } from './router.ts';
@@ -382,4 +383,127 @@ test('missing budget binding and storage outages fail closed on both reporting r
   }
   expect(github).not.toHaveBeenCalled();
   expect(fixtureGithub).not.toHaveBeenCalled();
+});
+
+const DAY_START = Date.UTC(2026, 0, 1);
+const NEXT_DAY = Date.UTC(2026, 0, 2);
+const sectionPolicy: BudgetPolicy = {
+  pool: 'openai',
+  dailyUnits: 4,
+  unitsPerRequest: 2,
+  visitorRequests: 10,
+  networkRequestsPerMinute: 2,
+};
+const jobsPolicy: BudgetPolicy = {
+  ...sectionPolicy,
+  bucket: 'jobs',
+  dailyUnits: 3,
+  unitsPerRequest: 1,
+};
+
+function poolFixture() {
+  const entries = new Map<string, number>();
+  const counters = {
+    get: (key: string) => entries.get(key),
+    put: (key: string, value: number) => entries.set(key, value),
+    list: ({ prefix = '' }: { prefix?: string } = {}) =>
+      [...entries].filter(([key]) => key.startsWith(prefix)),
+    delete: (key: string) => entries.delete(key),
+  };
+  return {
+    entries,
+    cooldown: (provider: string, until: number) =>
+      recordProviderCooldown(counters, provider, until),
+    reserve: (
+      policy: BudgetPolicy,
+      {
+        now = DAY_START,
+        session,
+        network = 'a',
+        verified = false,
+      }: Partial<Visitor> & { now?: number } = {},
+    ) =>
+      reserveBudget(
+        counters,
+        policy,
+        policy.bucket === 'jobs' ? '/api/jobs/search' : '/api/skills',
+        { session, resume: 'one', network, verified },
+        now,
+      ),
+  };
+}
+
+function newSession(decision: ReturnType<typeof reserveBudget>) {
+  if (!decision.allowed || !decision.newSession)
+    throw new Error('expected a new session');
+  return decision.newSession;
+}
+
+test('a bucket keeps its own daily units and shares the verified session with its pool', () => {
+  const { reserve, entries } = poolFixture();
+  const session = newSession(reserve(sectionPolicy, { verified: true }));
+  for (const network of ['a', 'b', 'c'])
+    expect(reserve(jobsPolicy, { session, network })).toMatchObject({
+      allowed: true,
+      newSession: undefined,
+    });
+  expect(reserve(jobsPolicy, { session, network: 'd' })).toMatchObject({
+    allowed: false,
+    scope: 'global',
+  });
+  expect(entries.get('used')).toBe(2);
+  expect(entries.get('used:jobs')).toBe(3);
+  expect(reserve(sectionPolicy, { session }).allowed).toBe(true);
+  expect(reserve(sectionPolicy, { session, network: 'b' })).toMatchObject({
+    allowed: false,
+    scope: 'global',
+  });
+});
+
+test('a bucket keeps its own per-minute network count', () => {
+  const { reserve, entries } = poolFixture();
+  const session = newSession(reserve(jobsPolicy, { verified: true }));
+  expect(reserve(jobsPolicy, { session }).allowed).toBe(true);
+  expect(reserve(jobsPolicy, { session })).toMatchObject({
+    allowed: false,
+    scope: 'network',
+    retryAfter: 60,
+  });
+  expect(entries.get(`network:jobs:${DAY_START / 60_000}:a`)).toBe(2);
+  expect(reserve(sectionPolicy, { session }).allowed).toBe(true);
+  expect(entries.get(`network:${DAY_START / 60_000}:a`)).toBe(1);
+});
+
+test('a provider cooldown outlives the UTC daily rollover and is reported until it expires', () => {
+  const { reserve, cooldown, entries } = poolFixture();
+  const session = newSession(reserve(jobsPolicy, { verified: true }));
+  const until = NEXT_DAY + 3_600_000;
+  cooldown('jsearch', until);
+  cooldown('jooble', DAY_START);
+  expect(reserve(jobsPolicy, { session })).toMatchObject({
+    allowed: true,
+    cooldowns: { jsearch: until },
+  });
+
+  const rolledOver = reserve(jobsPolicy, { now: NEXT_DAY, verified: true });
+  expect(rolledOver).toMatchObject({ cooldowns: { jsearch: until } });
+  expect(newSession(rolledOver)).not.toBe(session);
+  expect(entries.get('used:jobs')).toBe(1);
+  expect(entries.has(`session:${session}`)).toBe(false);
+
+  const expired = reserve(jobsPolicy, {
+    now: until,
+    session: newSession(rolledOver),
+  });
+  expect(expired).toMatchObject({ allowed: true });
+  expect(expired).toHaveProperty('cooldowns', {});
+});
+
+test('a pool without verification reports provider cooldowns too', () => {
+  const { reserve, cooldown } = poolFixture();
+  cooldown('jsearch', NEXT_DAY);
+  expect(reserve({ ...jobsPolicy, requireVerification: false })).toMatchObject({
+    allowed: true,
+    cooldowns: { jsearch: NEXT_DAY },
+  });
 });
