@@ -208,9 +208,11 @@ describe('Opening invariants', () => {
         { title: 'Username', url: 'https://usajobs.gov@phishing.example/1' },
         { title: 'Password', url: 'https://:secret@phishing.example/1' },
         { title: 'Expired', closes: '2026-01-10T11:59:59' },
+        { title: 'ExpiredOffset', closes: '2026-01-10T11:59:59+0000' },
         { title: 'Closing', closes: '2026-01-10T12:00:01' },
+        { title: 'ClosingOffset', closes: '2026-01-10T05:00:01-0700' },
       ]),
-    ).toEqual(['Closing']);
+    ).toEqual(['Closing', 'ClosingOffset']);
   });
 
   test('omits dates that do not parse', async () => {

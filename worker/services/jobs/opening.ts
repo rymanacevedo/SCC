@@ -97,7 +97,8 @@ export function parseSourceDate(value: string | null | undefined) {
     .match(/^(\d{4}-\d{2}-\d{2})(?:T(.+?)(Z|[+-]\d{2}:?\d{2})?)?$/);
   if (!match) return undefined;
   const [, date, time = '00:00:00', zone = 'Z'] = match;
-  const parsed = new Date(`${date}T${time}${zone}`);
+  const offset = zone.replace(/(\d{2})(\d{2})$/, '$1:$2');
+  const parsed = new Date(`${date}T${time}${offset}`);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
