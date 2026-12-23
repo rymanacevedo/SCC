@@ -22,11 +22,7 @@ import { type JobSearchFailure, jobSearchFailure } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
 import { countJobFunnel } from './funnel.ts';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
-import {
-  EarlierSavedOpenings,
-  MatchedOpenings,
-  type Shortlist,
-} from './matched-openings.tsx';
+import { EarlierSavedOpenings, MatchedOpenings } from './matched-openings.tsx';
 import {
   type BuiltJobSearch,
   buildJobSearch,
@@ -36,6 +32,7 @@ import {
   matchableSections,
 } from './request.ts';
 import { BrainstormRoleIdeas, type RoleBrainstorm } from './role-ideas.tsx';
+import { openJobSearchTab } from './tab-state.ts';
 
 type Search =
   | { state: 'idle' }
@@ -56,27 +53,25 @@ function searchGuidance(built: BuiltJobSearch) {
 }
 
 export function JobRail(handle: Handle<{ user: User }>) {
-  let preferences: JobSearchPreferences = {
-    area: 'all-colorado',
-    workMode: 'any',
-    targetRole: '',
-  };
-  let excluded: readonly MatchSection[] = [];
+  const tab = openJobSearchTab();
+  let { preferences, excluded, shortlist, brainstorm } = tab.restored;
   let search: Search = { state: 'idle' };
   let sending: AbortController | undefined;
-  let shortlist: Shortlist = new Map();
-  let brainstorm: RoleBrainstorm = { interests: '', ideas: undefined };
-  let brainstormOpen = false;
+  let brainstormOpen = Boolean(brainstorm.ideas?.length);
   const roleId = `${handle.id}-role`;
   const interestsId = `${handle.id}-interests`;
 
+  function keep() {
+    tab.save({ preferences, excluded, shortlist, brainstorm });
+    void handle.update();
+  }
   function prefer(change: Partial<JobSearchPreferences>) {
     preferences = { ...preferences, ...change };
-    void handle.update();
+    keep();
   }
   function changeBrainstorm(change: Partial<RoleBrainstorm>) {
     brainstorm = { ...brainstorm, ...change };
-    void handle.update();
+    keep();
   }
   function toggleBrainstorm() {
     brainstormOpen = !brainstormOpen;
@@ -95,7 +90,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
     excluded = excluded.includes(section)
       ? excluded.filter((other) => other !== section)
       : [...excluded, section];
-    void handle.update();
+    keep();
   }
   function toggleSaved(opening: MatchedOpening) {
     const next = new Map(shortlist);
@@ -114,7 +109,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
       });
     }
     shortlist = next;
-    void handle.update();
+    keep();
   }
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
   const includedSections = () =>

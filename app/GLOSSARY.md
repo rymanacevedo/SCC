@@ -130,7 +130,7 @@ _Avoid_: fetcher, proxy, resource route, service
 ## Job matching
 
 **Split Workbench**:
-The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
+The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume. A Revisit brings back the Shortlist, search preferences, Role focus and Role ideas, but never earlier results or a Job search failure; clearing or replacing the User wipes them all.
 _Avoid_: job board, job research page, variant A
 
 **Role focus**:
@@ -142,7 +142,7 @@ A transferable career direction generated on request from the user's chosen Resu
 _Avoid_: role suggestion, recommended role, career path
 
 **Shortlist**:
-The Matched openings the user has saved on the Split Workbench, kept for the current browser tab across searches and Revisits. Ones missing from the latest results stay readable in their own list; the Shortlist clears with the session or tab and is never sent to the server.
+The Matched openings the user has saved on the Split Workbench, kept for the current browser tab across searches and Revisits. Ones missing from the latest results stay readable in their own list; the Shortlist clears with the User or tab and is never sent to the server.
 _Avoid_: favorites, bookmarks, saved jobs
 
 **Job search failure**:

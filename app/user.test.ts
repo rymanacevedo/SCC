@@ -6,6 +6,7 @@ import {
   SENSITIVE_URL,
 } from '../test/sensitive-reports.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
+import { JOB_SEARCH_KEY } from './jobs/tab-storage.ts';
 import {
   BACKUP_KEY,
   createUserStorage,
@@ -361,4 +362,24 @@ test('a User stored before the caps keeps its over-cap Sections on read, and its
       },
     },
   });
+});
+
+test('clearing or replacing the User also wipes the job search, and a refused replacement or an edit keeps it', () => {
+  const { mock, storage } = setup();
+  const saved = { summary: { summary: 'x'.repeat(60) } };
+
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  storage.write('info', info);
+  expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } }).ok).toBe(
+    false,
+  );
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
+
+  expect(storage.replace(saved).ok).toBe(true);
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  storage.clear();
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+  expect(mock.getItem(STORAGE_KEY)).toBeNull();
 });
