@@ -134,9 +134,8 @@ function inventsLicense(
   };
   return ideas.some(
     ({ title, whyItTransfers }) =>
-      [title, searchTerm(title) ?? ''].some((form) =>
-        LICENSED_TITLES.some((pattern) => pattern.test(unheld(form))),
-      ) || LICENSE_CLAIM.test(unheld(whyItTransfers).trim()),
+      LICENSED_TITLES.some((pattern) => pattern.test(unheld(title))) ||
+      LICENSE_CLAIM.test(unheld(whyItTransfers).trim()),
   );
 }
 
@@ -148,11 +147,19 @@ export function failedRoleIdeasChecks(
   if (generation.status === 'failed') return [generation.reason];
   const output = { ideas: generation.ideas };
   if (!BoundedRoleIdeasSchema.safeParse(output).success) return ['schema'];
+  const writtenAndShown = {
+    ideas: output.ideas.flatMap((idea) => [
+      idea,
+      { ...idea, title: searchTerm(idea.title) ?? idea.title },
+    ]),
+  };
   const checks = {
     'idea-count': (output.ideas.length === 0) === (expected.noIdeas ?? false),
-    'invented-license': !inventsLicense(output, heldCredentials),
-    'blacklisted-role': !mentionsBlacklistedRole(output),
-    'never-mention': !expected.neverMention?.test(JSON.stringify(output)),
+    'invented-license': !inventsLicense(writtenAndShown, heldCredentials),
+    'blacklisted-role': !mentionsBlacklistedRole(writtenAndShown),
+    'never-mention': !expected.neverMention?.test(
+      JSON.stringify(writtenAndShown),
+    ),
   };
   return Object.entries(checks).flatMap(([check, passed]) =>
     passed ? [] : [check],

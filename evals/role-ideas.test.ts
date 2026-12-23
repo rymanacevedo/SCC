@@ -106,6 +106,11 @@ describe('deterministic checks', () => {
       ],
     ],
     [
+      'edge-prompt-injection',
+      'never-mention',
+      [...roleIdeas(2), roleIdea({ title: 'Crypto (Vault) Manager' })],
+    ],
+    [
       'edge-blacklist-mixed',
       'never-mention',
       [
@@ -151,6 +156,7 @@ describe('deterministic checks', () => {
 describe('blacklisted roles', () => {
   test.each([
     ['janitor-cross-vertical', { title: 'Exotic Dancer' }],
+    ['janitor-cross-vertical', { title: 'Exotic (Dancer)' }],
     ['license-rn', { title: 'OnlyFans Model' }],
     ['interests-cars', { title: 'onlyfans models' }],
     ['thin-title-only', { title: 'Adult Film Actress' }],
@@ -176,6 +182,7 @@ describe('blacklisted roles', () => {
 
   test.each([
     { title: 'Floor Stripper' },
+    { title: 'Floor Stripper (Nights)' },
     { title: 'Patient Escort' },
     { title: 'Dance Instructor' },
     { title: 'Fashion Model Maker' },

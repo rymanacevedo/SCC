@@ -176,12 +176,15 @@ test('the Job search funnel shows totals and breakdowns for the selected UTC day
     );
     return Object.fromEntries(
       [...(section?.querySelectorAll('dt') ?? [])].map((term) => {
-        const [total, detail] = [
-          ...term.parentElement!.querySelectorAll('dd'),
-        ].map(({ textContent }) => textContent ?? '');
+        const total = term.nextElementSibling;
+        const detail = total?.nextElementSibling;
+        const parts =
+          detail?.tagName === 'DD'
+            ? detail.textContent?.match(/[A-Za-z][A-Za-z ]* [\d,]+/g)
+            : undefined;
         return [
           term.textContent,
-          detail ? [total, detail.split(' · ')] : total,
+          parts ? [total?.textContent, parts] : total?.textContent,
         ];
       }),
     );
