@@ -12,7 +12,12 @@ afterEach(() => {
 
 function mockDashboard(data: Dashboard) {
   globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = typeof input === 'string' ? input : input.toString();
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
     if (url.endsWith(ADMIN_PATHS.dashboard)) {
       return Response.json(data);
     }
