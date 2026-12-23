@@ -1,5 +1,7 @@
 import {
   ADMIN_SESSION_SECONDS,
+  monthId,
+  monthStart,
   type GenerationEvent,
   type Dashboard,
   type DashboardQuery,
@@ -18,8 +20,8 @@ import {
 } from '../../shared/job-funnel.ts';
 import { diffResume, SECTION_LABELS } from '../../shared/resumeDiff.ts';
 import { FIT_LEVELS } from '../../shared/schemas/jobs.ts';
+import { HOUR, Monthly, RETENTION } from './monthly.ts';
 
-const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const PAGE = 25;
 
@@ -47,6 +49,7 @@ type Storage = Pick<
 > & { sql: Pick<SqlStorage, 'exec'> };
 
 export class AdminStore {
+  private monthly: Monthly;
   private sql: Storage['sql'];
 
   constructor(
@@ -55,6 +58,10 @@ export class AdminStore {
   ) {
     this.sql = storage.sql;
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS monthly_tracking (tracked INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS monthly_open (start INTEGER PRIMARY KEY, aggregate TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS monthly_sketch (id INTEGER PRIMARY KEY, secret TEXT NOT NULL, registers BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS monthly_closed (start INTEGER PRIMARY KEY, result TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS access (
         digest TEXT PRIMARY KEY, kind TEXT NOT NULL, expires INTEGER NOT NULL
       );
@@ -83,24 +90,42 @@ export class AdminStore {
       this.sql.exec(
         'ALTER TABLE export_receipts ADD COLUMN duration_minutes INTEGER',
       );
+    this.monthly = new Monthly(this.sql);
+    storage.transactionSync(() => this.monthly.initialize(this.clock()));
+  }
+
+  private write(record: (now: number) => void) {
+    const now = this.clock();
+    try {
+      this.storage.transactionSync(() => record(now));
+    } catch (error) {
+      // Record the gap separately after rollback. Storage itself may be down.
+      try {
+        this.storage.transactionSync(() => this.monthly.record(now, null));
+      } catch {
+        // oxlint-disable-next-line no-console
+        console.error({ category: 'admin_gap_unavailable' });
+      }
+      throw error;
+    }
+  }
+
+  private nextAlarm(now: number) {
+    return Math.min(now + DAY, monthStart(now, 1));
   }
 
   private async scheduleCleanup() {
     if ((await this.storage.getAlarm()) === null)
-      await this.storage.setAlarm(this.clock() + DAY);
+      await this.storage.setAlarm(this.nextAlarm(this.clock()));
   }
 
   async alarm() {
     const now = this.clock();
     this.sql.exec('DELETE FROM access WHERE expires <= ?', now);
-    this.sql.exec('DELETE FROM events WHERE hour < ?', now - 30 * DAY);
-    this.sql.exec('DELETE FROM job_funnel WHERE hour < ?', now - 30 * DAY);
-    if (
-      this.sql.exec('SELECT 1 FROM events LIMIT 1').toArray().length ||
-      this.sql.exec('SELECT 1 FROM job_funnel LIMIT 1').toArray().length ||
-      this.sql.exec('SELECT 1 FROM access LIMIT 1').toArray().length
-    )
-      await this.storage.setAlarm(now + DAY);
+    this.sql.exec('DELETE FROM events WHERE hour < ?', now - RETENTION);
+    this.sql.exec('DELETE FROM job_funnel WHERE hour < ?', now - RETENTION);
+    this.storage.transactionSync(() => this.monthly.roll(now));
+    await this.storage.setAlarm(this.nextAlarm(now));
   }
 
   async issue(digest: string) {
@@ -148,7 +173,7 @@ export class AdminStore {
     const validDuration = isValidDurationMinutes(durationMinutes)
       ? durationMinutes
       : null;
-    this.storage.transactionSync(() => {
+    this.write((now) => {
       if (
         this.sql
           .exec(
@@ -179,7 +204,7 @@ export class AdminStore {
       const [event] = this.sql
         .exec<{ id: number }>(
           "INSERT INTO events(hour,activity,status,sections) VALUES (?, 'Export', 200, ?) RETURNING id",
-          Math.floor(this.clock() / HOUR) * HOUR,
+          Math.floor(now / HOUR) * HOUR,
           description,
         )
         .toArray();
@@ -192,20 +217,31 @@ export class AdminStore {
         event.id,
         previous ? null : validDuration,
       );
+      this.monthly.record(now, {
+        activity: 'Export',
+        status: 200,
+        input: null,
+        output: null,
+        visitor,
+        duration: previous ? null : validDuration,
+      });
     });
     await this.scheduleCleanup();
   }
 
   async record(event: GenerationEvent) {
     const { activity, status, input, output } = event;
-    this.sql.exec(
-      'INSERT INTO events(hour,activity,status,input,output) VALUES (?,?,?,?,?)',
-      Math.floor(this.clock() / HOUR) * HOUR,
-      activity,
-      status,
-      input,
-      output,
-    );
+    this.write((now) => {
+      this.sql.exec(
+        'INSERT INTO events(hour,activity,status,input,output) VALUES (?,?,?,?,?)',
+        Math.floor(now / HOUR) * HOUR,
+        activity,
+        status,
+        input,
+        output,
+      );
+      this.monthly.record(now, { ...event, visitor: null, duration: null });
+    });
     await this.scheduleCleanup();
   }
 
@@ -248,7 +284,7 @@ export class AdminStore {
 
   read(
     session: string,
-    { days, filter, before, visitor }: DashboardQuery,
+    { days, filter, before, visitor, monthly }: DashboardQuery,
   ): Dashboard | null {
     const now = this.clock();
     const [access] = this.sql
@@ -259,63 +295,79 @@ export class AdminStore {
       )
       .toArray();
     if (!access) return null;
-    const since = Math.floor(now / DAY) * DAY - (days - 1) * DAY;
+    const history = monthly
+      ? this.storage.transactionSync(() => this.monthly.history(now))
+      : undefined;
+    const selected = history?.months.find(
+      (item) => monthId(item.start) === monthly?.month,
+    );
+    const since =
+      selected?.logFrom ?? Math.floor(now / DAY) * DAY - (days - 1) * DAY;
     // Prior releases recorded timeline saves as Submission. Exclude them until retention clears them.
     const visible = "hour>=? AND activity<>'Submission'";
-    const totals = this.sql
-      .exec<Dashboard['totals'][number]>(
-        `
+    const totals = history
+      ? (selected?.totals ?? [])
+      : this.sql
+          .exec<Dashboard['totals'][number]>(
+            `
       SELECT activity, COUNT(*) AS events, COUNT(DISTINCT visitor) AS visitors, SUM(status>=400) AS failures,
         COALESCE(SUM(input),0) AS input, COALESCE(SUM(output),0) AS output,
         SUM(activity<>'Export' AND (input IS NULL OR output IS NULL)) AS missing
       FROM events LEFT JOIN export_receipts ON event_id=id WHERE ${visible} GROUP BY activity ORDER BY activity
     `,
-        since,
-      )
-      .toArray();
-    const durations = this.sql
-      .exec<{ duration_minutes: number }>(
-        `
+            since,
+          )
+          .toArray();
+    const durations = history
+      ? []
+      : this.sql
+          .exec<{ duration_minutes: number }>(
+            `
       SELECT duration_minutes
       FROM events JOIN export_receipts ON event_id=id
       WHERE ${visible} AND activity='Export' AND duration_minutes BETWEEN ? AND ?
       ORDER BY duration_minutes ASC
     `,
-        since,
-        MIN_COMPLETION_MINUTES,
-        MAX_COMPLETION_MINUTES,
-      )
-      .toArray()
-      .map((row) => row.duration_minutes);
+            since,
+            MIN_COMPLETION_MINUTES,
+            MAX_COMPLETION_MINUTES,
+          )
+          .toArray()
+          .map((row) => row.duration_minutes);
     const condition =
       filter === 'Submissions'
         ? "AND activity='Export'"
         : filter === 'Failures'
           ? 'AND status>=400'
           : '';
-    const events = this.sql
-      .exec<Dashboard['events'][number]>(
-        `
+    const events =
+      history && !selected?.logFrom
+        ? []
+        : this.sql
+            .exec<Dashboard['events'][number]>(
+              `
       SELECT id, hour, activity, status, input, output, format, visitor, revision,
         sections AS changes, duration_minutes AS durationMinutes
       FROM events LEFT JOIN export_receipts ON event_id=id
-      WHERE ${visible} AND id<? ${condition} ${visitor ? 'AND visitor=?' : ''} ORDER BY id DESC LIMIT ?
+      WHERE ${visible} ${selected ? 'AND hour<?' : ''} AND id<? ${condition} ${visitor ? 'AND visitor=?' : ''} ORDER BY id DESC LIMIT ?
     `,
-        since,
-        before ?? Number.MAX_SAFE_INTEGER,
-        ...(visitor ? [visitor] : []),
-        PAGE + 1,
-      )
-      .toArray();
+              since,
+              ...(selected ? [selected.end] : []),
+              before ?? Number.MAX_SAFE_INTEGER,
+              ...(visitor ? [visitor] : []),
+              PAGE + 1,
+            )
+            .toArray();
     const more = events.length > PAGE;
     if (more) events.pop();
     return {
+      history,
       totals,
-      completion: {
+      completion: selected?.completion ?? {
         medianMinutes: median(durations),
         count: durations.length,
       },
-      jobFunnel: this.readJobFunnel(since),
+      jobFunnel: history ? undefined : this.readJobFunnel(since),
       events,
       next: more ? events.at(-1)?.id : undefined,
       expires: access.expires,

@@ -1,38 +1,40 @@
 import { type Handle, on, ref } from 'remix/component';
-import {
-  ADMIN_DAYS,
-  type Dashboard,
-  type DashboardQuery,
-} from '../../shared/admin.ts';
+import { ADMIN_DAYS, type Dashboard, monthId } from '../../shared/admin.ts';
 import { FAIR_CHANCE_BOARDS } from '../../shared/job-funnel.ts';
 import { ADMIN_PATHS } from '../../shared/routes.ts';
 import { FIT_LEVELS } from '../../shared/schemas/jobs.ts';
 import { FAIR_CHANCE_BOARD_LABELS, FIT_LABELS } from '../jobs/labels.ts';
 import { Button } from '../ui/button.tsx';
 import { emailCodeFetch } from '../visitor.ts';
+import {
+  count,
+  logNotice,
+  measures,
+  monthHeading,
+  parseView,
+  trends,
+  viewPath,
+  type View,
+} from './admin-months.tsx';
 import { NotFoundPage } from './error.tsx';
 
-const count = (value: number | null) =>
-  value === null ? '—' : value.toLocaleString('en-US');
 const minutes = (value: number | null) =>
   value === null ? '—' : `${value.toLocaleString('en-US')} min`;
 const hour = (value: number) =>
   new Date(value).toISOString().slice(0, 13).replace('T', ' ') + ':00';
 
-function overview({ totals, completion }: Dashboard) {
-  const exports = totals.find((row) => row.activity === 'Export');
-  const submissions = exports?.events ?? 0;
-  const sections = totals.filter((row) => row.activity !== 'Export');
-  const sum = (key: 'input' | 'output' | 'events' | 'failures' | 'missing') =>
-    sections.reduce((n, row) => n + row[key], 0);
-  const tokens = sum('input') + sum('output');
+function overview({ totals, completion, history }: Dashboard) {
+  const { sections, submissions, tokens, sum, users, ratio } = measures({
+    totals,
+    completion,
+  });
   const cards = [
     [
       'Submissions',
       count(submissions),
-      exports?.visitors === 1
-        ? '1 distinct user'
-        : count(exports?.visitors ?? 0) + ' distinct users',
+      (history ? '≈' : '') +
+        count(users) +
+        (users === 1 ? ' distinct user' : ' distinct users'),
     ],
     [
       'Completion time',
@@ -51,7 +53,7 @@ function overview({ totals, completion }: Dashboard) {
     ],
     [
       'Tokens per submission',
-      submissions ? count(Math.round(tokens / submissions)) : '—',
+      ratio === null ? '—' : count(Math.round(ratio)),
       'Across all AI requests',
     ],
   ];
@@ -124,6 +126,7 @@ function breakdown<K extends string>(
 }
 
 function jobFunnel({ jobFunnel: funnel }: Dashboard) {
+  if (!funnel) return null;
   const rows: { label: string; total: number; detail?: string }[] = [
     { label: 'Visits to /jobs', total: funnel.visits },
     { label: 'Searches with a match', total: funnel.searchesWithResults },
@@ -166,9 +169,10 @@ function jobFunnel({ jobFunnel: funnel }: Dashboard) {
 
 export function AdminPage(handle: Handle) {
   let data: Dashboard | undefined;
-  let query: DashboardQuery = { days: 7, filter: 'All' };
+  let query: View = { days: 7, filter: 'All' };
   let unavailable = false;
   let pending = false;
+  let restore = false;
   let message = '';
   let slot: HTMLElement | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -205,11 +209,16 @@ export function AdminPage(handle: Handle) {
       message = 'Unable to complete the request. Please try again.';
     } finally {
       pending = false;
+      if (restore) {
+        restore = false;
+        if (data) void run(() => load(parseView(location.search)));
+      }
       update();
     }
   }
-  async function load(next: DashboardQuery) {
-    const response = await post(ADMIN_PATHS.dashboard, next);
+  async function load(next: View) {
+    const { range: _range, metric: _metric, ...request } = next;
+    const response = await post(ADMIN_PATHS.dashboard, request);
     if (response.status === 401) {
       if (data) message = 'Session expired. Sign in again.';
       clear();
@@ -220,6 +229,16 @@ export function AdminPage(handle: Handle) {
     if (handle.signal.aborted) return;
     clearTimeout(expiry);
     data = result;
+    if (
+      next.monthly?.month &&
+      !result.history?.months.some(
+        (m) => monthId(m.start) === next.monthly?.month,
+      )
+    ) {
+      next = { ...next, monthly: {} };
+      message = 'That month is outside retained history.';
+      if (!restore) history.replaceState(history.state, '', viewPath(next));
+    }
     query = next;
     expiry = setTimeout(() => {
       clear();
@@ -229,7 +248,17 @@ export function AdminPage(handle: Handle) {
   }
   handle.queueTask(() => {
     const token = location.hash.slice(1);
-    if (token) history.replaceState(history.state, '', '/admin');
+    if (token)
+      history.replaceState(history.state, '', '/admin' + location.search);
+    const pop = () => {
+      if (location.pathname !== '/admin') return;
+      if (pending) restore = true;
+      else if (data) void run(() => load(parseView(location.search)));
+    };
+    window.addEventListener('popstate', pop);
+    handle.signal.addEventListener('abort', () =>
+      window.removeEventListener('popstate', pop),
+    );
     void run(async () => {
       if (token) {
         const response = await post(ADMIN_PATHS.redeem, { token });
@@ -238,7 +267,7 @@ export function AdminPage(handle: Handle) {
           return;
         }
       }
-      await load(query);
+      await load(parseView(location.search));
     });
   });
   function requestLink(event: Event) {
@@ -261,8 +290,24 @@ export function AdminPage(handle: Handle) {
       message = 'Signed out.';
     });
   }
-  function change(next: DashboardQuery) {
-    return on<HTMLButtonElement>('click', () => void run(() => load(next)));
+  function navigate(next: View) {
+    const changed = viewPath(query) !== viewPath(next);
+    void run(async () => {
+      if (
+        changed &&
+        data?.history &&
+        next.monthly &&
+        !next.monthly.month &&
+        !query.monthly?.month
+      ) {
+        query = next;
+      } else await load(next);
+      if (changed && data && !restore && query === next)
+        history.pushState(history.state, '', viewPath(next));
+    });
+  }
+  function change(next: View) {
+    return on<HTMLButtonElement>('click', () => navigate(next));
   }
   return () => {
     if (unavailable) return <NotFoundPage />;
@@ -305,6 +350,12 @@ export function AdminPage(handle: Handle) {
       );
     const { days, filter, visitor } = query;
     const before = data.next;
+    const context = { ...query, before: undefined, visitor: undefined };
+    const month = data.history?.months.find(
+      (item) => monthId(item.start) === query.monthly?.month,
+    );
+    const monthly = !!query.monthly;
+    const showLog = !month || month.logFrom !== null;
     return (
       <div className="space-y-6" aria-busy={pending}>
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -320,7 +371,7 @@ export function AdminPage(handle: Handle) {
             <Button
               variant="outline"
               disabled={pending}
-              mix={change({ days, filter, visitor })}
+              mix={change({ ...context, filter, visitor })}
             >
               {pending ? 'Loading…' : 'Refresh'}
             </Button>
@@ -339,160 +390,200 @@ export function AdminPage(handle: Handle) {
             <Button
               key={d}
               disabled={pending}
-              aria-pressed={days === d}
-              variant={days === d ? 'dark' : 'outline'}
+              aria-pressed={!monthly && days === d}
+              variant={!monthly && days === d ? 'dark' : 'outline'}
               mix={change({ days: d, filter, visitor })}
             >
               {d === 1 ? 'Today' : d + ' days'}
             </Button>
           ))}
-          <span className="text-sm text-slate-600">UTC · Includes today</span>
+          <Button
+            disabled={pending}
+            aria-pressed={monthly}
+            variant={monthly ? 'dark' : 'outline'}
+            mix={change({
+              days: 7,
+              filter: 'All',
+              monthly: {},
+              metric: query.metric,
+              range: query.range,
+            })}
+          >
+            Monthly
+          </Button>
+          {!monthly ? (
+            <span className="text-sm text-slate-600">UTC · Includes today</span>
+          ) : null}
         </div>
-        {overview(data)}
-        {jobFunnel(data)}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Activity log</h2>
-            <div className="flex flex-wrap gap-2">
-              {(['All', 'Submissions', 'Failures'] as const).map((f) => (
-                <Button
-                  key={f}
-                  disabled={pending}
-                  aria-pressed={filter === f}
-                  variant={filter === f ? 'dark' : 'outline'}
-                  mix={change({ days, filter: f })}
-                >
-                  {f}
-                </Button>
-              ))}
-            </div>
-          </div>
-          {visitor ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 p-3 text-sm">
-              <strong>Export history · {visitor}</strong>
-              <Button
-                variant="outline"
-                disabled={pending}
-                mix={change({ days, filter })}
-              >
-                Show all users
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-slate-600">
-              Select a user to see their exported versions and section changes.
-              Guests are grouped by browser tab.
-            </p>
-          )}
-          <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full text-left text-sm tabular-nums">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  {[
-                    'Hour (UTC)',
-                    'Activity',
-                    'HTTP',
-                    'Input',
-                    'Output',
-                    'Completion time',
-                    'User',
-                    'Version and changes',
-                  ].map((label) => (
-                    <th className="p-3" key={label}>
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.events.map((row) => (
-                  <tr className="border-t" key={row.id}>
-                    <td className="p-3 whitespace-nowrap">{hour(row.hour)}</td>
-                    <td className="p-3 font-medium">
-                      {row.format
-                        ? row.format.toUpperCase() + ' export'
-                        : row.activity}
-                    </td>
-                    <td
-                      className={
-                        row.status >= 400
-                          ? 'p-3 font-semibold text-red-700'
-                          : 'p-3 text-emerald-800'
-                      }
-                    >
-                      {row.status}
-                    </td>
-                    <td className="p-3">{count(row.input)}</td>
-                    <td className="p-3">{count(row.output)}</td>
-                    <td className="p-3 whitespace-nowrap">
-                      {minutes(row.durationMinutes)}
-                    </td>
-                    <td className="p-3">
-                      {row.visitor ? (
-                        <button
-                          type="button"
-                          className="cursor-pointer font-mono text-blue-700 underline underline-offset-2"
-                          disabled={pending}
-                          mix={change({
-                            days,
-                            filter: 'Submissions',
-                            visitor: row.visitor,
-                          })}
-                        >
-                          {row.visitor}
-                        </button>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="p-3">
-                      {row.revision ? (
-                        <>
-                          <strong>v{row.revision}</strong> · {row.changes}
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!data.events.length ? (
-              <p className="p-5 text-center text-sm text-slate-600">
-                No matching activity.
-              </p>
-            ) : null}
-          </div>
-          <div className="flex justify-end gap-2">
-            {query.before ? (
-              <Button
-                variant="outline"
-                disabled={pending}
-                mix={change({ days, filter, visitor })}
-              >
-                Newest
-              </Button>
-            ) : null}
-            {before ? (
-              <Button
-                variant="outline"
-                disabled={pending}
-                mix={change({ days, filter, visitor, before })}
-              >
-                Older entries
-              </Button>
-            ) : null}
-          </div>
-          <p className="text-xs text-slate-600">
-            Each user’s first click on Export PDF or Export DOCX for a distinct
-            version counts once during retention. The first format is shown.
-            Completion time measures active minutes from the first answer to the
-            first Export click for a new Resume, excluding idle breaks, hidden
-            tabs, reopened saved Resumes, and builds over 8 active hours. Hours
-            are rounded down. Log filters leave overall totals unchanged.
-          </p>
-        </section>
+        {data.history && !month ? (
+          trends(data.history, query, pending, navigate)
+        ) : (
+          <>
+            {month && data.history
+              ? monthHeading(data.history, month, query, pending, navigate)
+              : null}
+            {month?.trackedFrom === null ? null : overview(data)}
+            {monthly ? null : jobFunnel(data)}
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold">Activity log</h2>
+                {showLog ? (
+                  <div className="flex flex-wrap gap-2">
+                    {(['All', 'Submissions', 'Failures'] as const).map((f) => (
+                      <Button
+                        key={f}
+                        disabled={pending}
+                        aria-pressed={filter === f}
+                        variant={filter === f ? 'dark' : 'outline'}
+                        mix={change({ ...context, filter: f })}
+                      >
+                        {f}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {month && data.history ? (
+                <p className="text-sm text-slate-600">
+                  {logNotice(month, data.history.now)}
+                </p>
+              ) : null}
+              {showLog ? (
+                <>
+                  {visitor ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 p-3 text-sm">
+                      <strong>Export history · {visitor}</strong>
+                      <Button
+                        variant="outline"
+                        disabled={pending}
+                        mix={change({ ...context, filter })}
+                      >
+                        Show all users
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-600">
+                      Select a user to see their exported versions and section
+                      changes. Guests are grouped by browser tab.
+                    </p>
+                  )}
+                  <div className="overflow-x-auto rounded-xl border">
+                    <table className="w-full text-left text-sm tabular-nums">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          {[
+                            'Hour (UTC)',
+                            'Activity',
+                            'HTTP',
+                            'Input',
+                            'Output',
+                            'Completion time',
+                            'User',
+                            'Version and changes',
+                          ].map((label) => (
+                            <th className="p-3" key={label}>
+                              {label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.events.map((row) => (
+                          <tr className="border-t" key={row.id}>
+                            <td className="p-3 whitespace-nowrap">
+                              {hour(row.hour)}
+                            </td>
+                            <td className="p-3 font-medium">
+                              {row.format
+                                ? row.format.toUpperCase() + ' export'
+                                : row.activity}
+                            </td>
+                            <td
+                              className={
+                                row.status >= 400
+                                  ? 'p-3 font-semibold text-red-700'
+                                  : 'p-3 text-emerald-800'
+                              }
+                            >
+                              {row.status}
+                            </td>
+                            <td className="p-3">{count(row.input)}</td>
+                            <td className="p-3">{count(row.output)}</td>
+                            <td className="p-3 whitespace-nowrap">
+                              {minutes(row.durationMinutes)}
+                            </td>
+                            <td className="p-3">
+                              {row.visitor ? (
+                                <button
+                                  type="button"
+                                  className="cursor-pointer font-mono text-blue-700 underline underline-offset-2"
+                                  disabled={pending}
+                                  mix={change({
+                                    ...context,
+                                    filter: 'Submissions',
+                                    visitor: row.visitor,
+                                  })}
+                                >
+                                  {row.visitor}
+                                </button>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {row.revision ? (
+                                <>
+                                  <strong>v{row.revision}</strong> ·{' '}
+                                  {row.changes}
+                                </>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.events.length ? (
+                      <p className="p-5 text-center text-sm text-slate-600">
+                        No matching activity.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    {query.before ? (
+                      <Button
+                        variant="outline"
+                        disabled={pending}
+                        mix={change({ ...context, filter, visitor })}
+                      >
+                        Newest
+                      </Button>
+                    ) : null}
+                    {before ? (
+                      <Button
+                        variant="outline"
+                        disabled={pending}
+                        mix={change({ ...context, filter, visitor, before })}
+                      >
+                        Older entries
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Each user’s first click on Export PDF or Export DOCX for a
+                    distinct version counts once during retention. The first
+                    format is shown. Completion time measures active minutes
+                    from the first answer to the first Export click for a new
+                    Resume, excluding idle breaks, hidden tabs, reopened saved
+                    Resumes, and builds over 8 active hours. Hours are rounded
+                    down. Log filters leave overall totals unchanged.
+                  </p>
+                </>
+              ) : null}
+            </section>
+          </>
+        )}
       </div>
     );
   };

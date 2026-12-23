@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ADMIN_DAYS,
+  MONTH_PATTERN,
   ADMIN_SESSION_SECONDS,
   type DashboardQuery,
 } from '../shared/admin.ts';
@@ -42,6 +43,9 @@ export const redeemSchema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
 export const dashboardSchema = z.object({
+  monthly: z
+    .strictObject({ month: z.string().regex(MONTH_PATTERN).optional() })
+    .optional(),
   days: z.literal(ADMIN_DAYS),
   filter: z.enum(['All', 'Submissions', 'Failures']),
   before: z.int().positive().optional(),

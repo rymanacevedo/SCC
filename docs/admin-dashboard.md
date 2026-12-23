@@ -22,3 +22,22 @@ The seeded administrator is the SHA-256 digest of the trimmed lowercase address 
 - Funnel reports are sent once, with no retry, and have their own request budget (pool `job-funnel`). A lost report leaves an action uncounted and never blocks job search or a link. While `jobSearchDemo` is off, `POST /api/jobs/funnel` returns `404`, records nothing and spends no budget, and no search can run to be counted. While it is on, reports are unverified: a caller could inflate the counts within the request budget, so read them as signals, not proof of visits.
 
 Deploy with the v5 SQLite Durable Object migration and the `ADMIN` binding in `wrangler.jsonc`. If reverting the UI, retain the migration and class until the data can be retired deliberately.
+
+## Monthly trends
+
+The dashboard opens on 7 days. Choose Monthly to see 12 or 24 completed UTC calendar months plus the current month. Refresh reads committed activity on demand. Select a bar or comparison row to open a month. Previous month and Next month span all retained months. All months restores the chart selection. A bookmark such as `/admin?view=monthly&range=24&metric=users&month=2026-01` requires an active admin session. Activity filters and user codes stay out of the URL.
+
+- Solid bars represent completed months. Stripes mark month to date. Sparse activity means one to four events. Zero means tracked with no activity. A dash indicates unavailable data, an undefined median or ratio, or no valid comparison.
+- Changes use underlying values, including the ratio before display rounding. Both months must be consecutive, completed and fully tracked, with a nonzero baseline. Green marks more submissions or users, or lower time, failure counts or tokens per submission. Red marks the reverse. Request and token volume are neutral.
+- The same deduplication receipts span month boundaries. Completion time uses the exact middle one or two observations from whole-minute frequencies across the month. AI totals include the same activities as the day views. The separate job search funnel remains available only on day views.
+- The Activity log intersects the selected month with retained hours. Daily deletion still removes individual events and associated receipts older than 30 days. Expiry, filters and pagination leave monthly totals intact.
+
+### Coverage and privacy
+
+On first use the admin Durable Object atomically seeds summaries from eligible events in the last 30 days. Coverage begins conservatively at the first retained event hour or initialization if there are no events. Earlier months have no coverage. A partial launch month and a known reporting gap suppress comparisons. A failed write rolls back the event, receipt and aggregate together. The store tries to mark a gap separately. Offline reports, requests that never reach the store and complete storage outages can leave gaps it cannot detect. A successful retry does not erase a warning.
+
+Monthly distinct users (≈) estimate exporters across the entire month. HyperLogLog uses 16,384 registers with linear counting at small sizes. Expected relative standard error at scale is about 0.81% (1.04 divided by the square root of the register count). This is not a bound. Small counts can collide. The rolling day views still count exact distinct pseudonyms.
+
+The store applies HMAC-SHA-256 with an independent random key each month to the existing account or guest-tab pseudonym. Only a bucket and rank update the sketch. The store keeps no additional list of visitors or hashes. Treat the live key and registers as sensitive temporary state. Neither goes to the dashboard. Individual activity can still show user codes within retention.
+
+Writes assign time inside the serialized store operation. The first rollover alarm, write or monthly read after midnight UTC closes the previous month in a synchronous transaction, retaining anonymous totals, the numeric estimate, median and sample count, and coverage status. It removes the key, registers and duration frequencies. Empty months are inferred within tracked coverage. Summaries expire after 24 completed months plus the current month. Reverting to a writer that does not maintain these tables would require reconciling any missed activity before re-enabling monthly reports.

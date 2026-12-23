@@ -20,7 +20,7 @@ const topics = [
   },
   {
     title: 'Monitoring the service',
-    text: 'We count distinct exported versions and record AI token usage. Export clicks send the format, a pseudonymous user code and section fingerprints that let us detect edits. We group exports by signed-in account or guest tab. These reports exclude resume text, prompts, emails and files. We clear records older than 30 days daily.',
+    text: 'We count distinct exported versions and record AI token usage. Export clicks send the format, a pseudonymous user code and section fingerprints that let us detect edits. We group exports by signed-in account or guest tab. These reports exclude resume text, prompts, emails and files. We clear individual monitoring records older than 30 days daily. We retain anonymous monthly usage statistics for up to 24 completed months plus the current month to understand and improve the service.',
   },
   {
     title: 'Counting job search activity',
