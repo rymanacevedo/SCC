@@ -611,6 +611,40 @@ test('the first save after signing in becomes First version, and a repeat of its
   expect(returning.body.latest).toEqual(latest);
 });
 
+test('a first save with zero submitted Sections is rejected, while removing the last Section from an existing version still succeeds', async () => {
+  const { cookie } = await signIn();
+  const emptyPayloads = [
+    { saveId: 'empty-1', resume: {} },
+    {
+      saveId: 'empty-2',
+      resume: {
+        experience: [],
+        education: [],
+        skills: { expertRecommended: [], other: [] },
+        summary: { summary: '' },
+      },
+    },
+    { saveId: 'empty-3', previousSaveId: 'lost-first', resume: {} },
+  ];
+  for (const payload of emptyPayloads) {
+    const response = await save(cookie, payload);
+    expect(response.status).toBe(400);
+  }
+  expect(await listed(cookie)).toEqual([]);
+
+  const first = await saved(cookie, { saveId: 'k1', resume: RESUME });
+  const cleared = await save(cookie, {
+    saveId: 'k2',
+    previousSaveId: 'k1',
+    baseVersionId: first.id,
+    resume: {},
+  });
+  expect(cleared.status).toBe(201);
+  expect((await latestOf(cleared)).description).toBe(
+    'Removed Info and Summary',
+  );
+});
+
 test('a save needs the session cookie the Worker issued', async () => {
   const { cookie } = await signIn();
   const body = { saveId: 'save-1', resume: RESUME };
@@ -1330,17 +1364,13 @@ test('a save id confirms its version for 24 hours and is pruned on the alarm', a
 
   now += 81 * MINUTE_MS;
   await timelines.runAlarm(name);
-  expect(
-    Object.keys(timelines.stored(name)).filter((key) =>
-      key.startsWith('save:'),
-    ),
-  ).toEqual([]);
   const returning = await signIn();
   const expired = await save(returning.cookie, {
     saveId: 'k1',
     resume: RESUME,
   });
   expect(expired.status).toBe(412);
+  expect(await latestOf(expired)).toEqual(first);
   expect(await listed(returning.cookie)).toHaveLength(1);
 });
 
@@ -1358,7 +1388,7 @@ test('only the 500 most recent save ids are kept', async () => {
   const first = await latestOf(
     await save(cookie, { saveId: 'k1', resume: RESUME }),
   );
-  for (let index = 0; index < 500; index += 1) {
+  for (let index = 0; index < 499; index += 1) {
     now += 1;
     const noop = await save(cookie, {
       saveId: `noop-${index}`,
@@ -1368,14 +1398,31 @@ test('only the 500 most recent save ids are kept', async () => {
     });
     expect(noop.status).toBe(200);
   }
-  const [name] = timelines.names();
-  expect(
-    Object.keys(timelines.stored(name)).filter((key) =>
-      key.startsWith('save:'),
-    ),
-  ).toHaveLength(500);
+  const atCap = await save(cookie, { saveId: 'k1', resume: RESUME });
+  expect(atCap.status).toBe(200);
+  expect(await latestOf(atCap)).toEqual(first);
+
+  now += 1;
+  const overflow = await save(cookie, {
+    saveId: 'noop-499',
+    previousSaveId: 'lost-499',
+    baseVersionId: first.id,
+    resume: RESUME,
+  });
+  expect(overflow.status).toBe(200);
+
   const forgotten = await save(cookie, { saveId: 'k1', resume: RESUME });
   expect(forgotten.status).toBe(412);
+  expect(await latestOf(forgotten)).toEqual(first);
+
+  const retained = await save(cookie, {
+    saveId: 'lost-0',
+    baseVersionId: first.id,
+    resume: SKILLED,
+  });
+  expect(retained.status).toBe(412);
+  expect(await latestOf(retained)).toEqual(first);
+  expect(await listed(cookie)).toHaveLength(1);
 });
 
 test('at 200 Resume versions a save is refused with 409 and nothing is pruned', async () => {
@@ -1659,6 +1706,7 @@ test('a background save retry commits its version without keeping the session ac
     resume: RESUME,
   });
   expect(retried.status).toBe(201);
+  const savedVersion = await latestOf(retried);
   expect(timelines.alarmAt(name)).toBe(START + 80 * MINUTE_MS);
   now = START + 80 * MINUTE_MS;
   expect((await read(cookie, TIMELINE_PATH)).status).toBe(401);
@@ -1667,7 +1715,7 @@ test('a background save retry commits its version without keeping the session ac
   ).toBe(401);
 
   now = START + 70 * MINUTE_MS + 180 * DAY_MS - 1;
-  expect((await signIn()).body).not.toEqual({ latest: null });
+  expect((await signIn()).body.latest).toEqual(savedVersion);
 });
 
 test('the alarm follows the earliest of the challenge, session and timeline expiries', async () => {

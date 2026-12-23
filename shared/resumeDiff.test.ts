@@ -42,6 +42,18 @@ describe('Resume version diff', () => {
     });
   });
 
+  test('a first Resume version with no submitted Sections is an empty diff', () => {
+    expect(described(undefined, {})).toEqual({ empty: true });
+    expect(
+      described(undefined, {
+        experience: [],
+        education: [],
+        skills: { expertRecommended: [], other: [] },
+        summary: { summary: '' },
+      }),
+    ).toEqual({ empty: true });
+  });
+
   test('an unchanged Resume is an empty diff', () => {
     expect(described(resume, structuredClone(resume))).toEqual({ empty: true });
   });

@@ -81,6 +81,7 @@ export type SaveOutcome =
   | { status: 'created' | 'confirmed' | 'unchanged'; latest: ResumeVersion }
   | { status: 'unauthorized' }
   | { status: 'conflict'; latest: ResumeVersion | null }
+  | { status: 'empty' }
   | { status: 'full' };
 
 export type ReadOptions = { foreground: boolean };
@@ -384,9 +385,7 @@ export function createTimelineOwner(
         const current = owner();
         if (!current || !authenticate(session, secretHash, now, foreground))
           return { wiped: false, value: { status: 'unauthorized' } };
-        const kept = keepAlive(current, now);
-        kv.put(OWNER_KEY, kept);
-        const latest = kept.latest;
+        const latest = current.latest;
         const conflict = {
           wiped: false,
           value: {
@@ -397,11 +396,13 @@ export function createTimelineOwner(
         const saved = kv.get(`${SAVE_PREFIX}${saveId}`) as
           | SaveRecord
           | undefined;
-        if (saved?.version)
+        if (saved?.version) {
+          kv.put(OWNER_KEY, keepAlive(current, now));
           return {
             wiped: false,
             value: { status: 'confirmed', latest: saved.version },
           };
+        }
         if (saved) return conflict;
         const superseded = [
           ...new Set(
@@ -418,10 +419,6 @@ export function createTimelineOwner(
                 kv.get(`${SAVE_PREFIX}${id}`) as SaveRecord | undefined,
               ] as const,
           );
-        const neverArrived = superseded.filter(([, record]) => !record);
-        for (const [id] of neverArrived)
-          kv.put(`${SAVE_PREFIX}${id}`, { savedAt: now } satisfies SaveRecord);
-        if (neverArrived.length) pruneSaveRecords(now);
         const continuesTimedOut =
           latest !== undefined &&
           superseded.some(([, record]) => record?.version?.id === latest.id);
@@ -430,20 +427,32 @@ export function createTimelineOwner(
           ? (kv.get(`${VERSION_PREFIX}${latest.sequence}`) as StoredVersion)
           : undefined;
         const diff = diffResume(previous?.resume, resume);
-        if (diff.empty && latest)
+        const writeNeverArrived = () => {
+          const neverArrived = superseded.filter(([, record]) => !record);
+          for (const [id] of neverArrived)
+            kv.put(`${SAVE_PREFIX}${id}`, {
+              savedAt: now,
+            } satisfies SaveRecord);
+          return neverArrived.length > 0;
+        };
+        if (diff.empty) {
+          if (!latest) return { wiped: false, value: { status: 'empty' } };
+          if (writeNeverArrived()) pruneSaveRecords(now);
+          kv.put(OWNER_KEY, keepAlive(current, now));
           return {
             wiped: false,
             value: { status: 'unchanged', latest: versionOf(latest) },
           };
-        if (diff.empty) throw new Error('A first version is never empty');
-        if (kept.versionCount >= VERSION_LIMIT)
+        }
+        if (current.versionCount >= VERSION_LIMIT)
           return { wiped: false, value: { status: 'full' } };
+        writeNeverArrived();
         const version: ResumeVersion = {
           id: crypto.randomUUID(),
           createdAt: new Date(now).toISOString(),
           description: diff.description,
         };
-        const sequence = kept.nextSequence;
+        const sequence = current.nextSequence;
         kv.put(`${VERSION_PREFIX}${sequence}`, {
           ...version,
           resume,
@@ -458,8 +467,8 @@ export function createTimelineOwner(
           OWNER_KEY,
           keepAlive(
             {
-              ...kept,
-              versionCount: kept.versionCount + 1,
+              ...current,
+              versionCount: current.versionCount + 1,
               nextSequence: sequence + 1,
               latest: { ...version, sequence },
             },
