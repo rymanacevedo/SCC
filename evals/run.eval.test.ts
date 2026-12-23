@@ -41,6 +41,7 @@ describe('runCli', () => {
     expect(code).toBe(2);
     expect(io.err).toContain('Usage:');
     expect(io.err).toContain('job-match');
+    expect(io.err).toContain('role-ideas');
     expect(io.err).toContain('summaries');
     expect(io.err).toContain('skills');
   });
@@ -48,6 +49,7 @@ describe('runCli', () => {
   test('prints pre-flight estimate and aborts on --max-cost before loading credentials', async () => {
     for (const args of [
       ['job-match', '--judge', 'gemini-3.5-flash-lite', '--max-cost', '0.01'],
+      ['role-ideas', '--judge', 'gemini-3.5-flash-lite', '--max-cost', '0.01'],
       ['summaries', '--max-cost', '0.01'],
       ['skills', '--judge', 'gemini-3.5-flash-lite', '--max-cost', '0.01'],
     ]) {
@@ -69,6 +71,7 @@ describe('runCli', () => {
   test('aborts on paid judge without --allow-paid-judge before loading credentials', async () => {
     for (const args of [
       ['job-match', '--judge', 'gemini-2.5-flash-lite', '--max-cost', '5'],
+      ['role-ideas', '--judge', 'gemini-2.5-flash-lite', '--max-cost', '5'],
       ['skills', '--judge', 'gemini-2.5-flash-lite', '--max-cost', '5'],
     ]) {
       const io = captureIo();
@@ -163,6 +166,14 @@ describe('runCli', () => {
       {
         args: ['job-match', '--smoke'],
         expected: { openai: true, gemini: false },
+      },
+      {
+        args: ['role-ideas', '--smoke'],
+        expected: { openai: true, gemini: false },
+      },
+      {
+        args: ['role-ideas', '--judge', 'gemini-3.5-flash-lite'],
+        expected: { openai: true, gemini: true },
       },
       {
         args: ['skills', '--judge', 'gemini-3.5-flash-lite'],

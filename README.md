@@ -38,6 +38,8 @@ secret. Clear stray keys out of `.env.local` before running `bun run env:check`.
   [e2e/README.md](e2e/README.md).
 - `bun run evals job-match --judge <model>`: measures Match analysis on paid models; see
   [evals/job-match.md](evals/job-match.md). Never part of Tests.
+- `bun run evals role-ideas --judge <model>`: measures Role ideas the same way; see
+  [evals/role-ideas.md](evals/role-ideas.md).
 
 `app/` contains the browser application, `worker/` the API and generation seam,
 `shared/` their schemas, `evals/` the model roster and corpus, and `test/` shared

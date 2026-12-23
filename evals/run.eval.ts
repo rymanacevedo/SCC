@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LanguageModel } from 'ai';
 import { JOB_MATCH_MAX_OUTPUT_TOKENS } from '../worker/services/job-match.ts';
+import { ROLE_IDEAS_MAX_OUTPUT_TOKENS } from '../worker/services/role-ideas.ts';
 import { resolveEvalCacheRoot } from './cache.ts';
 import { assertCostGuardrails, estimateMaxRunCost } from './cost.ts';
 import {
@@ -10,6 +11,7 @@ import {
   loadEvalCredentials,
 } from './env.ts';
 import { jobMatchFixtures } from './fixtures/job-match.ts';
+import { roleIdeaFixtures } from './fixtures/role-ideas.ts';
 import { skillFixtures } from './fixtures/skills.ts';
 import { summaryFixtures } from './fixtures/summaries.ts';
 import { renderReport } from './job-match-report.ts';
@@ -32,6 +34,14 @@ import {
   parseJudgedRunOptions,
   type RunIdentity,
 } from './judged-run.ts';
+import {
+  openRoleIdeasRun,
+  readRoleIdeasJudgeInstructions,
+  renderRoleIdeasReport,
+  roleIdeasFingerprint,
+  runRoleIdeasEval,
+} from './role-ideas-run.ts';
+import { gradeRoleIdeasRun } from './role-ideas.ts';
 import {
   createJudgeModel,
   findModelEntry,
@@ -213,6 +223,21 @@ const judgedCommands = [
     run: runJobMatchEval,
     render: renderReport,
     grade: gradeRun,
+  }),
+  judgedCommand({
+    name: 'role-ideas',
+    fixtures: roleIdeaFixtures,
+    maxTokens: {
+      generationInput: 2_500,
+      generationOutput: ROLE_IDEAS_MAX_OUTPUT_TOKENS,
+      judgeInput: 3_000,
+    },
+    readInstructions: readRoleIdeasJudgeInstructions,
+    fingerprint: roleIdeasFingerprint,
+    open: openRoleIdeasRun,
+    run: runRoleIdeasEval,
+    render: renderRoleIdeasReport,
+    grade: gradeRoleIdeasRun,
   }),
 ];
 
