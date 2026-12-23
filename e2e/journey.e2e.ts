@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { info } from '../test/builder-fixtures.ts';
 import {
+  exportResume,
   levelButton,
   openBrowser,
   previous,
@@ -116,43 +115,8 @@ test('User walks every Step, persists answers and creates both Exports', async (
         (article) => article.textContent?.match(/Graduation: 2024/g)?.length,
       ),
     ).toBe(1);
-    const session = await page.createCDPSession();
-    await session.send('Browser.setDownloadBehavior', {
-      behavior: 'allow',
-      downloadPath: process.env.SCC_E2E_DOWNLOADS!,
-    });
-    for (const format of ['PDF', 'DOCX']) {
-      await page.waitForFunction(
-        (format) =>
-          [...document.querySelectorAll('button')].some(
-            (b) => b.textContent === `Export ${format}` && !b.disabled,
-          ),
-        {},
-        format,
-      );
-      await page.evaluate(
-        (format) =>
-          [...document.querySelectorAll('button')]
-            .find((b) => b.textContent === `Export ${format}`)!
-            .click(),
-        format,
-      );
-      const extension = `.${format.toLowerCase()}`;
-      let found = false;
-      for (let attempt = 0; attempt < 150; attempt++) {
-        const files = await readdir(process.env.SCC_E2E_DOWNLOADS!);
-        const file = files.find((file) => file.endsWith(extension));
-        if (
-          file &&
-          (await stat(join(process.env.SCC_E2E_DOWNLOADS!, file))).size > 0
-        ) {
-          found = true;
-          break;
-        }
-        await Bun.sleep(100);
-      }
-      expect(found).toBe(true);
-    }
+    await exportResume(page, 'PDF');
+    await exportResume(page, 'DOCX');
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

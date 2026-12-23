@@ -1,5 +1,9 @@
 import { summaries, summaryResponse } from './fixtures.ts';
-import { analyzeOpenings, createJobProvidersStub } from './job-search-stub.ts';
+import {
+  analyzeOpenings,
+  createJobProvidersStub,
+  suggestRoleIdeas,
+} from './job-search-stub.ts';
 import { createResendStub } from './resend-stub.ts';
 
 export { summaryResponse };
@@ -29,11 +33,11 @@ function completionResponse(value: unknown) {
     usage: { input_tokens: 1, output_tokens: 1 },
   };
 }
-if (import.meta.main) {
-  const port = Number(process.env.PORT ?? 8788);
+
+export function serveStub(port: number) {
   const resend = createResendStub();
   const jobProviders = createJobProvidersStub();
-  Bun.serve({
+  return Bun.serve({
     port,
     hostname: '127.0.0.1',
     async fetch(req) {
@@ -53,6 +57,7 @@ if (import.meta.main) {
         const properties = request.text?.format?.schema?.properties ?? {};
         const reply = () => {
           if ('summaries' in properties) return { summaries };
+          if ('ideas' in properties) return suggestRoleIdeas(request.input);
           if ('matches' in properties) return analyzeOpenings(request.input);
           return { expertRecommended: ['Teamwork'], other: [] };
         };
@@ -61,5 +66,8 @@ if (import.meta.main) {
       return new Response('not found', { status: 404 });
     },
   });
+}
+if (import.meta.main) {
+  const { port } = serveStub(Number(process.env.PORT ?? 8788));
   console.log(`loopback stub listening on http://127.0.0.1:${port}`);
 }

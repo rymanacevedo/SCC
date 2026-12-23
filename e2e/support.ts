@@ -1,3 +1,6 @@
+import { expect } from 'bun:test';
+import { mkdtemp, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import puppeteer, {
   type Browser,
   type ElementHandle,
@@ -36,10 +39,10 @@ export async function openBrowser() {
   await page.goto(process.env.SCC_E2E_ORIGIN);
   return { browser, page };
 }
-export async function seed(page: Page) {
+export async function seed(page: Page, envelope: object = seededEnvelope()) {
   await page.evaluate(
     (envelope) => sessionStorage.setItem('scc:user', JSON.stringify(envelope)),
-    seededEnvelope(),
+    envelope,
   );
 }
 export async function waitPath(page: Page, path: string, timeout = 15000) {
@@ -132,6 +135,45 @@ export async function emailsTo(address: string, count: number) {
       throw new Error(`Timed out waiting for email ${count}`);
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+}
+export async function enterCode(page: Page, address: string, nth: number) {
+  await page.waitForSelector('dialog[open] [name="code"]');
+  const emails = await emailsTo(address, nth);
+  expect(emails).toHaveLength(nth);
+  const email = emails[nth - 1];
+  const shown = email.text.match(/\b\d{3} \d{3}\b/)?.[0];
+  if (!shown) throw new Error('No Verification code in the email');
+  await type(page, 'code', shown);
+  await clickLabel(page, 'Verify');
+  return email;
+}
+export const saveStatus = (page: Page, status: string) =>
+  page.waitForFunction(
+    (status) =>
+      document.querySelector('[data-save-status]')?.textContent === status,
+    { timeout: 60_000 },
+    status,
+  );
+/** Clicks an Export button and waits for its file. */
+export async function exportResume(page: Page, format: 'PDF' | 'DOCX') {
+  const downloads = await mkdtemp(
+    join(process.env.SCC_E2E_DOWNLOADS!, 'export-'),
+  );
+  const session = await page.createCDPSession();
+  await session.send('Browser.setDownloadBehavior', {
+    behavior: 'allow',
+    downloadPath: downloads,
+  });
+  await clickLabel(page, `Export ${format}`);
+  const extension = `.${format.toLowerCase()}`;
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const file = (await readdir(downloads)).find((name) =>
+      name.endsWith(extension),
+    );
+    if (file && (await stat(join(downloads, file))).size > 0) return;
+    await Bun.sleep(100);
+  }
+  throw new Error(`The ${format} Export was not downloaded`);
 }
 export async function sessionCookie(browser: Browser) {
   return (await browser.cookies()).find(

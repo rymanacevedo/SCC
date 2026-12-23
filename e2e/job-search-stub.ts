@@ -1,4 +1,5 @@
 import type { JobMatchAnalysis, JobProvider } from '../shared/schemas/jobs.ts';
+import type { RoleIdea, RoleIdeas } from '../shared/schemas/role-ideas.ts';
 import { textsIn } from '../shared/text.ts';
 import {
   joobleBody,
@@ -11,6 +12,24 @@ import {
 
 export const OUTAGE_ROLE = 'Night Shift Lead';
 export const EMPTY_ROLE = 'Lighthouse Keeper';
+
+export const ROLE_IDEAS: RoleIdea[] = [
+  {
+    title: 'Inventory Clerk',
+    whyItTransfers:
+      'Your order picking carries over to counting and tracking stock.',
+  },
+  {
+    title: 'Maintenance Helper',
+    whyItTransfers:
+      'Your work with a pallet jack shows you handle equipment safely.',
+  },
+  {
+    title: 'Safety Assistant',
+    whyItTransfers:
+      'Your experience training new hires on safety carries over well.',
+  },
+];
 
 const OUTAGE_FAILURES: Record<JobProvider, number> = {
   usajobs: 1,
@@ -89,13 +108,23 @@ const MATCHES: Record<string, Omit<Match, 'candidateId'>> = {
   },
 };
 
-/** Match analysis of the Openings in a prompt, in the order MATCHES lists them. */
-export function analyzeOpenings(input: unknown): JobMatchAnalysis {
+function readPromptBlock(input: unknown, name: string): unknown {
   const block = textsIn(input)
     .join('\n')
-    .match(/<untrusted_openings>\n(.*)\n<\/untrusted_openings>/)?.[1];
-  if (!block) throw new Error('The prompt has no Openings');
-  const openings = JSON.parse(block) as {
+    .match(new RegExp(`<${name}>\\n(.*)\\n</${name}>`))?.[1];
+  if (!block) throw new Error(`The prompt has no ${name} block`);
+  return JSON.parse(block);
+}
+
+/** The same Role ideas for every prompt that carries a Resume. */
+export function suggestRoleIdeas(input: unknown): RoleIdeas {
+  readPromptBlock(input, 'untrusted_resume');
+  return { ideas: ROLE_IDEAS };
+}
+
+/** Match analysis of the Openings in a prompt, in the order MATCHES lists them. */
+export function analyzeOpenings(input: unknown): JobMatchAnalysis {
+  const openings = readPromptBlock(input, 'untrusted_openings') as {
     candidateId: string;
     title: string;
   }[];

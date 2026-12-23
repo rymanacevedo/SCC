@@ -5,8 +5,10 @@ import {
   click,
   clickLabel,
   emailsTo,
+  enterCode,
   openBrowser,
   previous,
+  saveStatus,
   sessionCookie,
   stored,
   submit,
@@ -49,14 +51,6 @@ const baseVersion = (page: Page) =>
         | undefined,
   );
 
-const saveStatus = (page: Page, status: string) =>
-  page.waitForFunction(
-    (status) =>
-      document.querySelector('[data-save-status]')?.textContent === status,
-    { timeout: WAIT },
-    status,
-  );
-
 const versions = (page: Page) =>
   page.$$eval('[data-version]', (buttons) =>
     buttons.map((button) => ({
@@ -80,18 +74,6 @@ const previewText = (page: Page) =>
     'article[aria-label="Resume Preview"]',
     (article) => article.textContent ?? '',
   );
-
-async function enterCode(page: Page, address: string, nth: number) {
-  await page.waitForSelector('dialog[open] [name="code"]');
-  const emails = await emailsTo(address, nth);
-  expect(emails).toHaveLength(nth);
-  const email = emails[nth - 1];
-  const shown = email.text.match(/\b\d{3} \d{3}\b/)?.[0];
-  if (!shown) throw new Error('No Verification code in the email');
-  await type(page, 'code', shown);
-  await clickLabel(page, 'Verify');
-  return email;
-}
 
 async function expectSignedOutHome(browser: Browser, page: Page) {
   await waitPath(page, '/', WAIT);

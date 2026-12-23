@@ -16,15 +16,16 @@ The loopback stub (`openai-stub.ts`, `127.0.0.1:8788`) answers the model's
 it through `OPENAI_BASE_URL` and `RESEND_BASE_URL`; no email is sent. A Flow test
 reads a Verification code from `GET /emails?to=<address>`.
 
-It also answers USAJOBS, JSearch, Jooble and Match analysis (`job-search-stub.ts`),
-reached through `USAJOBS_BASE_URL`, `JSEARCH_BASE_URL` and `JOOBLE_BASE_URL`. The
+It also answers USAJOBS, JSearch, Jooble, Match analysis and Role ideas
+(`job-search-stub.ts`). Role ideas are always the same three. The providers are reached
+through `USAJOBS_BASE_URL`, `JSEARCH_BASE_URL` and `JOOBLE_BASE_URL`. The
 role focus picks the reply: `OUTAGE_ROLE` fails the first search and then answers
 without JSearch, `EMPTY_ROLE` finds nothing, and any other role finds Openings.
 `GET /job-provider-calls` lists the calls received. With the model and all three
 providers on the stub, the Worker turns `jobSearchDemo` on for the run.
 
 With the model pointed at the stub the Worker skips Turnstile, for Suggestions, job
-searches and Verification codes alike.
+searches, Role ideas and Verification codes alike.
 
 Each run keeps its SQLite Durable Objects in a temporary directory of its own
 (`SCC_E2E_STATE`), never in `.wrangler/state`, so it starts with no Resume
@@ -32,6 +33,8 @@ timelines, Email suppressions or spent email limits. The email pepper and webhoo
 secret are made up per run. The runner shortens the resend cooldown to 2 seconds
 with `RESEND_COOLDOWN_SECONDS`, so `timeline.e2e.ts` waits seconds, not minutes.
 
-`bun run test` does not discover these filenames. Flow tests are never in hooks.
+`bun run test` does not discover the `.e2e.ts` filenames. It does run
+`openai-stub.test.ts`, which checks the stub's job search and Role ideas replies through
+the Worker API router. Flow tests are never in hooks.
 Fixtures moved byte-for-byte from the baseline perf tooling. `fixtures.ts` adds
 the new prerequisites only while seeding the versioned storage envelope.
