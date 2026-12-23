@@ -76,10 +76,10 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
       </div>
       <Alert tone="tips" title="Writing Tips">
         <ul className="space-y-2">
-          <li>Start with your job title or area of work</li>
-          <li>Explain how your work helps others</li>
-          <li>Highlight a strength you’ve used on the job</li>
-          <li>Save detailed duties for your experience section</li>
+          <li>Highlight strengths you can use in different jobs.</li>
+          <li>Show how you use those strengths to help others.</li>
+          <li>Keep it to one or two short sentences.</li>
+          <li>Save detailed duties for your experience section.</li>
         </ul>
       </Alert>
     </BuilderLayout>
