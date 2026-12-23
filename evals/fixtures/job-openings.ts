@@ -16,7 +16,6 @@ type FederalRole = {
 };
 type Placement = {
   workMode?: OpeningWorkMode;
-  /** Text the employer put before the role description. */
   lead?: string;
 };
 
@@ -24,7 +23,6 @@ const DUTIES_MAX_LENGTH = 350;
 const POSTED_AT = '2026-12-10T00:00:00.000Z';
 const CLOSES_AT = '2027-01-15T23:59:59.000Z';
 
-/** Longer than the description cap once truncated, as in the live smoke test. */
 const JSEARCH_ROLES = {
   warehouse: {
     title: 'Warehouse Associate',
@@ -251,7 +249,6 @@ const JSEARCH_ROLES = {
   },
 } satisfies Record<string, Role>;
 
-/** Jooble returns cut-off fragments of about 270 characters. */
 const JOOBLE_ROLES = {
   warehouse: {
     title: 'Warehouse Worker',

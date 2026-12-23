@@ -75,7 +75,6 @@ function failureReason(error: unknown): FailureReason | undefined {
   return undefined;
 }
 
-/** Leaves out the message, which can quote a key or the request. */
 function errorLabel(error: unknown): string {
   if (RetryError.isInstance(error)) return errorLabel(error.lastError);
   if (APICallError.isInstance(error))

@@ -183,10 +183,6 @@ function deduplicated(openings: CandidateOpening[], area: ColoradoArea) {
   return openings.filter((opening) => kept.has(opening));
 }
 
-/**
- * Caps the pool. Federal and private-sector Openings each have reserved slots,
- * and either tier fills the ones the other leaves.
- */
 function pooled(openings: CandidateOpening[]) {
   const isFederal = ({ provider }: CandidateOpening) => provider === 'usajobs';
   const federal = openings.filter(isFederal);

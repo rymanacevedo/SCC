@@ -147,7 +147,6 @@ function mean(values: number[]) {
     : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-/** Nearest rank: the smallest value that at least `percent`% of values do not exceed. */
 function percentile(values: number[], percent: number) {
   return values.toSorted((left, right) => left - right)[
     Math.ceil((percent * values.length) / 100) - 1
