@@ -14,7 +14,7 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
-import { clearJobSearch } from './jobs/tab-storage.ts';
+import { clearJobSearch, clearOrphanedJobSearch } from './jobs/tab-storage.ts';
 import { clearCompletionTimer } from './resume/completion-timer.ts';
 import { clearResumeIdentifier } from './visitor.ts';
 
@@ -82,7 +82,10 @@ export function createUserStorage(
   function read(): Result<Envelope> {
     try {
       const raw = storage().getItem(STORAGE_KEY);
-      if (raw === null) return { ok: true, value: createEnvelope() };
+      if (raw === null) {
+        clearOrphanedJobSearch(storage);
+        return { ok: true, value: createEnvelope() };
+      }
       let parsed: z.infer<typeof envelopeSchema>;
       try {
         parsed = envelopeSchema.parse(JSON.parse(raw));
@@ -213,9 +216,9 @@ export function createUserStorage(
     return save({ ...current.value, drafts });
   }
   function clearCompanions() {
+    clearJobSearch(storage);
     try {
       clearCompletionTimer(storage());
-      clearJobSearch(storage());
     } catch {}
   }
   function replace(user: User): Result<Envelope> {

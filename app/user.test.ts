@@ -368,6 +368,7 @@ test('clearing or replacing the User also wipes the job search, and a refused re
   const { mock, storage } = setup();
   const saved = { summary: { summary: 'x'.repeat(60) } };
 
+  storage.write('info', info);
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
   storage.write('info', info);
   expect(storage.replace({ summary: { summary: 'x'.repeat(2_001) } }).ok).toBe(
@@ -412,13 +413,37 @@ test.each([
   },
 );
 
-test('reading a valid User, or a tab without one, keeps the job search', () => {
+test('reading a valid User keeps the job search', () => {
   const { mock, storage } = setup();
+  storage.write('info', info);
   mock.setItem(JOB_SEARCH_KEY, 'shortlist');
   const opened = jobSearchGeneration();
   storage.read();
   storage.write('info', info);
-  storage.read();
   expect(mock.getItem(JOB_SEARCH_KEY)).toBe('shortlist');
   expect(jobSearchGeneration()).toBe(opened);
+});
+
+test('a job search left without its User is wiped by the next read, and an empty tab is left alone', () => {
+  const { mock, storage } = setup();
+  const empty = jobSearchGeneration();
+  storage.read();
+  expect(jobSearchGeneration()).toBe(empty);
+
+  mock.setItem(JOB_SEARCH_KEY, 'shortlist');
+  expect(storage.read()).toMatchObject({ ok: true, value: { user: {} } });
+  expect(mock.getItem(JOB_SEARCH_KEY)).toBeNull();
+  const wiped = jobSearchGeneration();
+  expect(wiped).not.toBe(empty);
+  storage.read();
+  expect(jobSearchGeneration()).toBe(wiped);
+});
+
+test('clearing the User closes an open job search even when tab storage is blocked', () => {
+  const storage = createUserStorage(() => {
+    throw new DOMException('blocked', 'SecurityError');
+  });
+  const opened = jobSearchGeneration();
+  storage.clear();
+  expect(jobSearchGeneration()).not.toBe(opened);
 });
