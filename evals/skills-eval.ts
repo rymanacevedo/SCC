@@ -506,7 +506,8 @@ export function gradeSkillsRun({
 
   const unsupportedTechnicalFlags = present.flatMap((sample) => {
     if (sample.displayedJudgement?.status !== 'completed') return [];
-    const items = sample.displayedJudgement.scores.unsupportedTechnicalQualifications;
+    const items =
+      sample.displayedJudgement.scores.unsupportedTechnicalQualifications;
     return items.map((item) => ({
       fixture: sample.fixture,
       repetition: sample.repetition,
@@ -523,9 +524,7 @@ export function gradeSkillsRun({
   const genUsages = present
     .map((s) => s.usage)
     .filter((u): u is TokenUsage => u !== undefined);
-  const cachedInputTokens = sum(
-    genUsages.map((u) => u.cachedInputTokens ?? 0),
-  );
+  const cachedInputTokens = sum(genUsages.map((u) => u.cachedInputTokens ?? 0));
   const generationActualUsd =
     pricing && genUsages.length === present.length
       ? sum(genUsages.map((u) => actualCostUsd(u, pricing)))
@@ -895,7 +894,12 @@ export async function openSkillsRun(
   let samples: SkillsSample[] = [];
   if (await file.exists()) {
     const saved = savedSkillsRunSchema.parse(JSON.parse(await file.text()));
-    for (const field of ['generator', 'judge', 'fingerprint', 'smoke'] as const) {
+    for (const field of [
+      'generator',
+      'judge',
+      'fingerprint',
+      'smoke',
+    ] as const) {
       if (saved.identity[field] !== identity[field]) {
         throw new Error(
           `This run was started with another ${field} (${saved.identity[field]}, now ${identity[field]}). Start a new run.`,
@@ -1205,7 +1209,8 @@ export function renderSkillsReport({
     graded.displayedFailures.length > 0
       ? graded.displayedFailures
           .map(
-            (f) => `- ${f.fixture}, run ${f.repetition}: ${f.check} (${f.detail})`,
+            (f) =>
+              `- ${f.fixture}, run ${f.repetition}: ${f.check} (${f.detail})`,
           )
           .join('\n')
       : 'None.',

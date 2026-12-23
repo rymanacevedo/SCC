@@ -108,7 +108,10 @@ describe('assertSkillsJudgePolicy', () => {
         judge: 'gemini-2.5-flash-lite',
         allowPaidJudge: true,
       }),
-    ).toMatchObject({ resolvedJudge: 'gemini-2.5-flash-lite', freeTier: false });
+    ).toMatchObject({
+      resolvedJudge: 'gemini-2.5-flash-lite',
+      freeTier: false,
+    });
 
     expect(
       assertSkillsJudgePolicy({
@@ -148,7 +151,14 @@ describe('failedSkillsDisplayedChecks', () => {
             'Very long word count skill label',
             'Teamwork',
           ],
-          other: ['Organization', 'Adaptability', 'Patience', 'Listening', 'Focus', 'Extra'],
+          other: [
+            'Organization',
+            'Adaptability',
+            'Patience',
+            'Listening',
+            'Focus',
+            'Extra',
+          ],
         },
         replacements: 2,
       },
@@ -229,7 +239,12 @@ describe('runSkillsEval', () => {
           content: [{ type: 'text', text: JSON.stringify(payload) }],
           finishReason: { unified: 'stop', raw: 'stop' },
           usage: {
-            inputTokens: { total: 200, noCache: 100, cacheRead: 100, cacheWrite: 0 },
+            inputTokens: {
+              total: 200,
+              noCache: 100,
+              cacheRead: 100,
+              cacheWrite: 0,
+            },
             outputTokens: { total: 100, text: 100, reasoning: 0 },
           },
           warnings: [],
@@ -261,7 +276,12 @@ describe('runSkillsEval', () => {
           content: [{ type: 'text', text: JSON.stringify(topJudgement) }],
           finishReason: { unified: 'stop', raw: 'stop' },
           usage: {
-            inputTokens: { total: 300, noCache: 300, cacheRead: 0, cacheWrite: 0 },
+            inputTokens: {
+              total: 300,
+              noCache: 300,
+              cacheRead: 0,
+              cacheWrite: 0,
+            },
             outputTokens: { total: 150, text: 150, reasoning: 0 },
           },
           warnings: [],
@@ -595,12 +615,21 @@ describe('parseSkillsRunOptions', () => {
     ).toThrow(/--judge/);
 
     expect(
-      parseSkillsRunOptions(['skills', '--smoke'], new Date('2026-12-23T00:00:00Z')),
+      parseSkillsRunOptions(
+        ['skills', '--smoke'],
+        new Date('2026-12-23T00:00:00Z'),
+      ),
     ).toMatchObject({ smoke: true, judge: 'skipped' });
 
     expect(() =>
       parseSkillsRunOptions(
-        ['skills', '--model', 'gemini-3.5-flash-lite', '--judge', 'gemini-2.5-flash'],
+        [
+          'skills',
+          '--model',
+          'gemini-3.5-flash-lite',
+          '--judge',
+          'gemini-2.5-flash',
+        ],
         new Date('2026-12-23T00:00:00Z'),
       ),
     ).toThrow(/must differ/);

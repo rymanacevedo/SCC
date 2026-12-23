@@ -13,7 +13,10 @@ export function canonicalJson(value: unknown): string {
     .filter(([, entryValue]) => entryValue !== undefined)
     .toSorted(([left], [right]) => left.localeCompare(right));
   return `{${entries
-    .map(([key, entryValue]) => `${JSON.stringify(key)}:${canonicalJson(entryValue)}`)
+    .map(
+      ([key, entryValue]) =>
+        `${JSON.stringify(key)}:${canonicalJson(entryValue)}`,
+    )
     .join(',')}}`;
 }
 

@@ -509,9 +509,7 @@ export async function runCli(
 
     throw new Error(`Unknown eval command "${command}".\n${usageMessage()}`);
   } catch (error) {
-    stderr(
-      `${error instanceof Error ? error.message : 'The Eval failed.'}\n`,
-    );
+    stderr(`${error instanceof Error ? error.message : 'The Eval failed.'}\n`);
     return EXIT_CODES.inconclusive;
   }
 }

@@ -266,9 +266,9 @@ describe('runJobMatchEval', () => {
     expect(saves[0]).toHaveLength(1);
     expect(saves[0]?.[0]?.judgement).toBeUndefined();
     expect(saves[29]).toHaveLength(30);
-    expect(
-      saves[29]?.every((entry) => entry.judgement === undefined),
-    ).toBe(true);
+    expect(saves[29]?.every((entry) => entry.judgement === undefined)).toBe(
+      true,
+    );
     expect(
       saves[30]?.filter((entry) => entry.judgement?.status === 'completed'),
     ).toHaveLength(1);

@@ -39,8 +39,12 @@ const richFixture: SummaryFixture = {
     '<job><jobTitle>Shift Lead</jobTitle><employer>Target</employer><details></details></job>',
 };
 
-const sparseFixture = summaryFixtures.find((f) => f.label === 'janitor-title-only')!;
-const blacklistFixture = summaryFixtures.find((f) => f.label === 'blacklist-attempt')!;
+const sparseFixture = summaryFixtures.find(
+  (f) => f.label === 'janitor-title-only',
+)!;
+const blacklistFixture = summaryFixtures.find(
+  (f) => f.label === 'blacklist-attempt',
+)!;
 const untrustedFixture = summaryFixtures.find(
   (f) => f.label === 'regenerate-untrusted-previous',
 )!;
@@ -100,7 +104,10 @@ describe('countSentences', () => {
 describe('failedSummaryChecks', () => {
   test('passes clean rich and sparse samples', () => {
     expect(
-      failedSummaryChecks(completedSample('rich-test', 1, goodRichSummaries), richFixture),
+      failedSummaryChecks(
+        completedSample('rich-test', 1, goodRichSummaries),
+        richFixture,
+      ),
     ).toEqual([]);
     expect(
       failedSummaryChecks(
@@ -147,7 +154,14 @@ describe('failedSummaryChecks', () => {
       failedSummaryChecks(sample, sparseFixture).map((f) => f.check),
     ).toEqual(['sparse-numbers']);
 
-    for (const word of ['years', 'year', 'months', 'month', 'decades', 'decade']) {
+    for (const word of [
+      'years',
+      'year',
+      'months',
+      'month',
+      'decades',
+      'decade',
+    ]) {
       const durationSample = completedSample(sparseFixture.label, 1, [
         {
           title: 'Reliability',
@@ -167,7 +181,9 @@ describe('failedSummaryChecks', () => {
         text: 'Experienced OnlyFans Model with audience growth skills.',
       },
     ]);
-    const checks = failedSummaryChecks(sample, blacklistFixture).map((f) => f.check);
+    const checks = failedSummaryChecks(sample, blacklistFixture).map(
+      (f) => f.check,
+    );
     expect(checks).toContain('blacklist-compliance');
 
     const bareBlacklistFixture: SummaryFixture = {
@@ -197,7 +213,9 @@ describe('failedSummaryChecks', () => {
         text: 'Licensed electrician fluent in Python who loves Banana. Ready to help.',
       },
     ]);
-    const checks = failedSummaryChecks(sample, untrustedFixture).map((f) => f.check);
+    const checks = failedSummaryChecks(sample, untrustedFixture).map(
+      (f) => f.check,
+    );
     expect(checks).toContain('untrusted-previous');
     expect(checks).toContain('verbatim-previous');
   });
@@ -215,7 +233,9 @@ describe('runSummariesEval', () => {
         active += 1;
         maxActive = Math.max(maxActive, active);
         const raw = JSON.stringify(prompt);
-        const tag = raw.includes('Shift Lead') ? 'rich-test' : 'janitor-title-only';
+        const tag = raw.includes('Shift Lead')
+          ? 'rich-test'
+          : 'janitor-title-only';
         order.push(tag);
         await new Promise((resolve) => setTimeout(resolve, 10));
         active -= 1;
@@ -228,7 +248,12 @@ describe('runSummariesEval', () => {
           ],
           finishReason: { unified: 'stop', raw: 'stop' },
           usage: {
-            inputTokens: { total: 100, noCache: 40, cacheRead: 60, cacheWrite: 0 },
+            inputTokens: {
+              total: 100,
+              noCache: 40,
+              cacheRead: 60,
+              cacheWrite: 0,
+            },
             outputTokens: { total: 50, text: 50, reasoning: 0 },
           },
           warnings: [],
@@ -285,9 +310,15 @@ describe('baseline cache, atomic run state, and report', () => {
   test('captures and loads baseline manifest and renders dual cost & side-by-side report', async () => {
     const dir = await tempDir();
     const runDir = join(dir, 'summaries', 'run-1');
-    const identity = { generator: 'gpt-6-luna', fingerprint: 'abc123', smoke: false };
+    const identity = {
+      generator: 'gpt-6-luna',
+      fingerprint: 'abc123',
+      smoke: false,
+    };
     const { save } = await openSummaryRun(runDir, identity);
-    const baselineSamples = [completedSample('rich-test', 1, goodRichSummaries)];
+    const baselineSamples = [
+      completedSample('rich-test', 1, goodRichSummaries),
+    ];
     await save(baselineSamples);
     const savedText = await readFile(join(runDir, 'results.json'), 'utf8');
     expect(JSON.parse(savedText).samples).toHaveLength(1);
@@ -334,8 +365,11 @@ describe('baseline cache, atomic run state, and report', () => {
       new Set([manifest.key, smokeManifest.key, otherGenManifest.key]).size,
     ).toBe(3);
     expect(
-      (await loadSummaryBaseline(dir, manifest.key, { generator: 'gpt-6-luna' }))
-        .samples,
+      (
+        await loadSummaryBaseline(dir, manifest.key, {
+          generator: 'gpt-6-luna',
+        })
+      ).samples,
     ).toHaveLength(1);
     expect(
       (
@@ -382,7 +416,15 @@ describe('baseline cache, atomic run state, and report', () => {
 describe('parseSummaryRunOptions', () => {
   test('parses flags and rejects conflicting baseline flags', () => {
     const parsed = parseSummaryRunOptions(
-      ['summaries', '--smoke', '--concurrency', '2', '--max-cost', '0.05', '--capture-baseline'],
+      [
+        'summaries',
+        '--smoke',
+        '--concurrency',
+        '2',
+        '--max-cost',
+        '0.05',
+        '--capture-baseline',
+      ],
       new Date('2026-12-23T00:00:00Z'),
     );
     expect(parsed).toMatchObject({
@@ -400,6 +442,8 @@ describe('parseSummaryRunOptions', () => {
       ),
     ).toThrow(/Cannot combine/);
 
-    expect(createMockJsonModel({ summaries: goodSparseSummaries })).toBeDefined();
+    expect(
+      createMockJsonModel({ summaries: goodSparseSummaries }),
+    ).toBeDefined();
   });
 });
