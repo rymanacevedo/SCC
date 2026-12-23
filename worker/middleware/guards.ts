@@ -68,18 +68,18 @@ export function bodyValidation<T>(
       body = await readBoundedJson(context.request, maxBytes);
     } catch {
       return apiError(400, 'Invalid JSON body', {
-        formErrors: ['Invalid JSON body'],
-        fieldErrors: {},
+        issues: {
+          formErrors: ['Invalid JSON body'],
+          fieldErrors: {},
+        },
       });
     }
     if (!body.ok) return apiError(413, 'Request body too large');
     const parsed = z.safeParse(schema, body.value);
     if (!parsed.success)
-      return apiError(
-        400,
-        'Invalid request body',
-        z.flattenError(parsed.error),
-      );
+      return apiError(400, 'Invalid request body', {
+        issues: z.flattenError(parsed.error),
+      });
     context.set(key, parsed.data);
     return next();
   };
@@ -144,13 +144,7 @@ export function createProfanityFilter<T>(
         term: match.term,
         path: pathForLog(context.request.url),
       });
-      return apiError(
-        400,
-        `Inappropriate term: ${match.term}`,
-        undefined,
-        undefined,
-        code,
-      );
+      return apiError(400, `Inappropriate term: ${match.term}`, { code });
     }
     return next();
   };

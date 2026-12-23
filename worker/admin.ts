@@ -113,7 +113,7 @@ export function createAdmin(
       if (
         !(await store().redeem(await sha256Hex(token), await sha256Hex(secret)))
       )
-        return apiError(401, 'Invalid or expired link', undefined, noStore);
+        return apiError(401, 'Invalid or expired link', { headers: noStore });
       return Response.json(
         { ok: true },
         { headers: cookie(secret, ADMIN_SESSION_SECONDS) },
@@ -125,7 +125,7 @@ export function createAdmin(
         secret && (await store().read(await sha256Hex(secret), query));
       return data
         ? Response.json(data, { headers: noStore })
-        : apiError(401, 'Admin sign-in required', undefined, noStore);
+        : apiError(401, 'Admin sign-in required', { headers: noStore });
     },
     async logout(_: object, request: Request) {
       const secret = session(request);

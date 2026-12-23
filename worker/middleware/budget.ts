@@ -64,13 +64,8 @@ export function createBudgetGuard(
       scope: decision.scope,
       retryAfter: decision.retryAfter,
     });
-    return apiError(
-      429,
-      'Request limit reached. Please try again later.',
-      undefined,
-      {
-        'Retry-After': String(decision.retryAfter),
-      },
-    );
+    return apiError(429, 'Request limit reached. Please try again later.', {
+      headers: { 'Retry-After': String(decision.retryAfter) },
+    });
   };
 }

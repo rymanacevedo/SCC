@@ -170,17 +170,22 @@ export function createApiRouter(
       context: RequestContext,
     ) => Promise<Response>,
     errorPolicy: RouteErrorPolicy,
-    guards: (
-      key: ReturnType<typeof bodyValidation<T>>['key'],
-    ) => Middleware[] = () => [],
-    guardsBeforeBody: Middleware[] = [],
+    {
+      guards = () => [],
+      guardsBeforeBody = [],
+    }: {
+      guards?: (
+        key: ReturnType<typeof bodyValidation<T>>['key'],
+      ) => Middleware[];
+      guardsBeforeBody?: Middleware[];
+    } = {},
   ) {
     const body = bodyValidation(schema, maxBodyBytes);
     const errorGuard = createRouteErrorMiddleware(path, body.key, errorPolicy);
     const methodGuard: Middleware = ({ request }, next) =>
       request.method === 'POST'
         ? next()
-        : apiError(405, 'Method not allowed', undefined, { Allow: 'POST' });
+        : apiError(405, 'Method not allowed', { headers: { Allow: 'POST' } });
     router.route('ANY', path, {
       middleware: [
         methodGuard,
@@ -218,8 +223,8 @@ export function createApiRouter(
     const methodGuard: Middleware = ({ request }, next) =>
       handlerFor(request.method)
         ? next()
-        : apiError(405, 'Method not allowed', undefined, {
-            Allow: Object.keys(handlers).join(', '),
+        : apiError(405, 'Method not allowed', {
+            headers: { Allow: Object.keys(handlers).join(', ') },
           });
     const errorMiddleware = new Map(
       Object.entries(handlers).map(([method, { errorMessage }]) => [
@@ -306,17 +311,19 @@ export function createApiRouter(
           ),
         ),
       serverErrors('Failed to generate content'),
-      (key) => [
-        createProfanityFilter(key, generationTexts),
-        createBudgetGuard(env, path, {
-          pool: GENERATION_POOL,
-          dailyUnits: 500,
-          networkRequestsPerMinute: 100,
-          // Reserve the worst case up front, including automatic SDK retries.
-          unitsPerRequest: 1 + SECTION_GENERATION_MAX_RETRIES,
-          visitorRequests,
-        }),
-      ],
+      {
+        guards: (key) => [
+          createProfanityFilter(key, generationTexts),
+          createBudgetGuard(env, path, {
+            pool: GENERATION_POOL,
+            dailyUnits: 500,
+            networkRequestsPerMinute: 100,
+            // Reserve the worst case up front, including automatic SDK retries.
+            unitsPerRequest: 1 + SECTION_GENERATION_MAX_RETRIES,
+            visitorRequests,
+          }),
+        ],
+      },
     );
   }
   router.route('POST', '/api/csp-report', {
@@ -389,18 +396,20 @@ export function createApiRouter(
       );
     },
     serverErrors('Failed to search jobs'),
-    (key) => [
-      createProfanityFilter(key, jobSearchTexts, { code: 'filtered' }),
-      createBudgetGuard(env, JOB_SEARCH_PATH, () => ({
-        pool: GENERATION_POOL,
-        bucket: 'jobs',
-        dailyUnits: jobs().dailyLimit,
-        networkRequestsPerMinute: 20,
-        unitsPerRequest: 1 + JOB_MATCH_MAX_RETRIES,
-        visitorRequests: 10,
-      })),
-    ],
-    [requireJobSearch],
+    {
+      guards: (key) => [
+        createProfanityFilter(key, jobSearchTexts, { code: 'filtered' }),
+        createBudgetGuard(env, JOB_SEARCH_PATH, () => ({
+          pool: GENERATION_POOL,
+          bucket: 'jobs',
+          dailyUnits: jobs().dailyLimit,
+          networkRequestsPerMinute: 20,
+          unitsPerRequest: 1 + JOB_MATCH_MAX_RETRIES,
+          visitorRequests: 10,
+        })),
+      ],
+      guardsBeforeBody: [requireJobSearch],
+    },
   );
   register(
     '/api/errors',
@@ -424,7 +433,11 @@ export function createApiRouter(
       logReportMetadata: true,
       errorMessage: 'Failed to report application error',
     },
-    () => [createBudgetGuard(env, '/api/errors', ERROR_TELEMETRY_BUDGET)],
+    {
+      guards: () => [
+        createBudgetGuard(env, '/api/errors', ERROR_TELEMETRY_BUDGET),
+      ],
+    },
   );
   register(
     '/api/report-issue',
@@ -444,9 +457,11 @@ export function createApiRouter(
       logReportMetadata: true,
       errorMessage: 'Failed to submit issue report',
     },
-    () => [
-      createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
-    ],
+    {
+      guards: () => [
+        createBudgetGuard(env, '/api/report-issue', USER_ISSUE_REPORT_BUDGET),
+      ],
+    },
   );
   const requirePersonalHistory: Middleware = async (_, next) =>
     (await workerFlags(env)).personalHistory
@@ -462,17 +477,19 @@ export function createApiRouter(
     jsonBodyLimit(6 * 64 + 4),
     (data) => admin.recordExport(data),
     serverErrors('Failed to record export'),
-    () => [
-      requireAdminDashboard,
-      createBudgetGuard(env, EXPORT_PATH, {
-        pool: 'exports',
-        dailyUnits: 10000,
-        unitsPerRequest: 1,
-        visitorRequests: 500,
-        networkRequestsPerMinute: 60,
-        requireVerification: false,
-      }),
-    ],
+    {
+      guards: () => [
+        requireAdminDashboard,
+        createBudgetGuard(env, EXPORT_PATH, {
+          pool: 'exports',
+          dailyUnits: 10000,
+          unitsPerRequest: 1,
+          visitorRequests: 500,
+          networkRequestsPerMinute: 60,
+          requireVerification: false,
+        }),
+      ],
+    },
   );
   register(
     ADMIN_PATHS.link,
@@ -480,7 +497,7 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => admin.link(data, request),
     AUTH_ERROR_POLICY,
-    () => [requireAdminDashboard],
+    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.redeem,
@@ -488,7 +505,7 @@ export function createApiRouter(
     authBodyLimit,
     (data) => admin.redeem(data),
     AUTH_ERROR_POLICY,
-    () => [requireAdminDashboard],
+    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.dashboard,
@@ -496,7 +513,7 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => admin.dashboard(data, request),
     serverErrors('Failed to read dashboard'),
-    () => [requireAdminDashboard],
+    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.logout,
@@ -511,7 +528,7 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => personalHistory.requestCode(data, request),
     AUTH_ERROR_POLICY,
-    () => [requirePersonalHistory],
+    { guards: () => [requirePersonalHistory] },
   );
   register(
     AUTH_PATHS.verifyCode,
@@ -519,7 +536,7 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => personalHistory.verifyCode(data, request),
     AUTH_ERROR_POLICY,
-    () => [requirePersonalHistory],
+    { guards: () => [requirePersonalHistory] },
   );
   register(
     AUTH_PATHS.cancelCode,
@@ -572,7 +589,7 @@ export function createApiRouter(
       ({ request }, next) =>
         request.method === 'POST'
           ? next()
-          : apiError(405, 'Method not allowed', undefined, { Allow: 'POST' }),
+          : apiError(405, 'Method not allowed', { headers: { Allow: 'POST' } }),
       createRouteErrorMiddleware(
         RESEND_WEBHOOK_PATH,
         undefined,

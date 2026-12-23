@@ -6,9 +6,11 @@ export type Issues = {
 export function apiError(
   status: number,
   error: string,
-  issues?: Issues,
-  headers?: HeadersInit,
-  code?: string,
+  {
+    issues,
+    headers,
+    code,
+  }: { issues?: Issues; headers?: HeadersInit; code?: string } = {},
 ) {
   return Response.json(
     {

@@ -13,9 +13,11 @@ export function challenge(env: object) {
     turnstileEnvironmentSchema.parse(env);
   if (!TURNSTILE_SITE_KEY || !TURNSTILE_SECRET_KEY)
     throw new Error('Missing Turnstile configuration');
-  return apiError(401, 'Verification required.', undefined, {
-    [CHALLENGE_HEADER]: TURNSTILE_SITE_KEY,
-    'Cache-Control': 'no-store',
+  return apiError(401, 'Verification required.', {
+    headers: {
+      [CHALLENGE_HEADER]: TURNSTILE_SITE_KEY,
+      'Cache-Control': 'no-store',
+    },
   });
 }
 
