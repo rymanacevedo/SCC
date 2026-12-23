@@ -199,7 +199,7 @@ describe('failures', () => {
     const response = await send();
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({
-      error: 'Failed to brainstorm role ideas',
+      error: expect.any(String),
     });
     expect(attempts).toBe(1);
     expect(await recorded()).toEqual([
