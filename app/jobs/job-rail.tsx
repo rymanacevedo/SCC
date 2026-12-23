@@ -5,6 +5,7 @@ import {
   type ColoradoArea,
   type JobSearchRequest,
   type JobSearchResponse,
+  type MatchedOpening,
   TARGET_ROLE_MAX_LENGTH,
   WORK_MODES,
 } from '../../shared/schemas/jobs.ts';
@@ -24,7 +25,11 @@ import {
 } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
-import { MatchedOpenings } from './matched-openings.tsx';
+import {
+  EarlierSavedOpenings,
+  MatchedOpenings,
+  type Shortlist,
+} from './matched-openings.tsx';
 import {
   type BuiltJobSearch,
   buildJobSearch,
@@ -68,7 +73,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
   let excluded: readonly MatchSection[] = [];
   let search: Search = { state: 'idle' };
   let sending: AbortController | undefined;
-  let shortlist: ReadonlySet<string> = new Set();
+  let shortlist: Shortlist = new Map();
 
   function prefer(change: Partial<JobSearchPreferences>) {
     preferences = { ...preferences, ...change };
@@ -80,10 +85,19 @@ export function JobRail(handle: Handle<{ user: User }>) {
       : [...excluded, section];
     void handle.update();
   }
-  function toggleSaved(id: string) {
-    shortlist = shortlist.has(id)
-      ? new Set([...shortlist].filter((other) => other !== id))
-      : new Set([...shortlist, id]);
+  function toggleSaved(opening: MatchedOpening) {
+    const next = new Map(shortlist);
+    if (!next.delete(opening.id)) {
+      const attributions =
+        search.state === 'done' ? search.response.attributions : [];
+      next.set(opening.id, {
+        opening,
+        attribution: attributions.find(
+          ({ provider }) => provider === opening.provider,
+        ),
+      });
+    }
+    shortlist = next;
     void handle.update();
   }
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
@@ -289,6 +303,11 @@ export function JobRail(handle: Handle<{ user: User }>) {
             }
           />
         ) : null}
+        <EarlierSavedOpenings
+          results={search.state === 'done' ? search.response.results : []}
+          shortlist={shortlist}
+          onSave={toggleSaved}
+        />
         <FairChanceBoards />
       </section>
     );

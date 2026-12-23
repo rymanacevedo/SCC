@@ -2,6 +2,7 @@ import { type Handle, on } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import { SECTION_LABELS } from '../../shared/resumeDiff.ts';
 import type {
+  Attribution,
   FitLevel,
   JobSearchResponse,
   MatchedOpening,
@@ -20,11 +21,20 @@ import {
 } from './labels.ts';
 import { JOBS_PAGE } from './paths.ts';
 
+export type Shortlist = ReadonlyMap<
+  string,
+  { opening: MatchedOpening; attribution?: Attribution }
+>;
+
 const fitClasses: Record<FitLevel, string> = {
   strong: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
   good: 'bg-blue-50 text-blue-800 ring-blue-200',
   stretch: 'bg-amber-50 text-amber-900 ring-amber-200',
 };
+const listPanelClass =
+  'overflow-hidden rounded-xl border border-slate-200 bg-white';
+const listHeadingClass =
+  'border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900';
 const detailHeadingClass = 'text-sm font-semibold text-slate-900';
 
 function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
@@ -160,7 +170,8 @@ function MatchedOpeningCard(handle: Handle<MatchedOpeningCardProps>) {
             mix={on('click', () => onSave())}
           >
             <span aria-hidden="true">{saved ? '★ ' : '☆ '}</span>
-            Save<span className="sr-only"> {opening.title}</span>
+            {saved ? 'Saved' : 'Save'}
+            <span className="sr-only"> {opening.title}</span>
           </button>
         </div>
         <div id={detailId} hidden={!expanded}>
@@ -171,26 +182,77 @@ function MatchedOpeningCard(handle: Handle<MatchedOpeningCardProps>) {
   };
 }
 
+interface OpeningCardsProps {
+  openings: MatchedOpening[];
+  startExpanded?: boolean;
+  shortlist: Shortlist;
+  onSave: (opening: MatchedOpening) => void;
+}
+
+function OpeningCards(handle: Handle<OpeningCardsProps>) {
+  let shown: MatchedOpening[] | undefined;
+  let expandedId: string | undefined;
+  return () => {
+    const { openings, startExpanded, shortlist, onSave } = handle.props;
+    if (startExpanded && shown !== openings) {
+      shown = openings;
+      expandedId = openings[0]?.id;
+    }
+    return openings.map((opening) => (
+      <li key={opening.id}>
+        <MatchedOpeningCard
+          opening={opening}
+          expanded={expandedId === opening.id}
+          saved={shortlist.has(opening.id)}
+          onSave={() => onSave(opening)}
+          onToggle={() => {
+            expandedId = expandedId === opening.id ? undefined : opening.id;
+            void handle.update();
+          }}
+        />
+      </li>
+    ));
+  };
+}
+
+function Attributions(handle: Handle<{ attributions: Attribution[] }>) {
+  return () => {
+    const { attributions } = handle.props;
+    return attributions.length ? (
+      <p
+        data-attributions
+        className="flex flex-wrap gap-x-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-600"
+      >
+        Listings from
+        {attributions.map(({ provider, label, url }) => (
+          <TextLink
+            key={provider}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {label}
+          </TextLink>
+        ))}
+      </p>
+    ) : null;
+  };
+}
+
 interface MatchedOpeningsProps {
   response: JobSearchResponse;
-  shortlist: ReadonlySet<string>;
-  onSave: (id: string) => void;
+  shortlist: Shortlist;
+  onSave: (opening: MatchedOpening) => void;
   emptyState: RemixNode;
 }
 
 export function MatchedOpenings(handle: Handle<MatchedOpeningsProps>) {
-  let shown: JobSearchResponse | undefined;
-  let expandedId: string | undefined;
   return () => {
     const { response, shortlist, onSave, emptyState } = handle.props;
     const { results, attributions, partialSources } = response;
-    if (shown !== response) {
-      shown = response;
-      expandedId = results[0]?.id;
-    }
     return (
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <h2 className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900">
+      <div className={listPanelClass}>
+        <h2 className={listHeadingClass}>
           <span role="status">
             {results.length === 1
               ? '1 matching opening'
@@ -205,44 +267,57 @@ export function MatchedOpenings(handle: Handle<MatchedOpeningsProps>) {
         ) : null}
         {results.length ? (
           <ol className="divide-y divide-slate-200">
-            {results.map((opening) => (
-              <li key={opening.id}>
-                <MatchedOpeningCard
-                  opening={opening}
-                  expanded={expandedId === opening.id}
-                  saved={shortlist.has(opening.id)}
-                  onSave={() => onSave(opening.id)}
-                  onToggle={() => {
-                    expandedId =
-                      expandedId === opening.id ? undefined : opening.id;
-                    void handle.update();
-                  }}
-                />
-              </li>
-            ))}
+            <OpeningCards
+              openings={results}
+              startExpanded
+              shortlist={shortlist}
+              onSave={onSave}
+            />
           </ol>
         ) : (
           emptyState
         )}
-        {attributions.length ? (
-          <p
-            data-attributions
-            className="flex flex-wrap gap-x-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-600"
-          >
-            Listings from
-            {attributions.map(({ provider, label, url }) => (
-              <TextLink
-                key={provider}
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {label}
-              </TextLink>
-            ))}
-          </p>
-        ) : null}
+        <Attributions attributions={attributions} />
       </div>
+    );
+  };
+}
+
+interface EarlierSavedOpeningsProps {
+  results: MatchedOpening[];
+  shortlist: Shortlist;
+  onSave: (opening: MatchedOpening) => void;
+}
+
+export function EarlierSavedOpenings(
+  handle: Handle<EarlierSavedOpeningsProps>,
+) {
+  return () => {
+    const { results, shortlist, onSave } = handle.props;
+    const earlier = [...shortlist.values()].filter(({ opening }) =>
+      results.every(({ id }) => id !== opening.id),
+    );
+    if (!earlier.length) return null;
+    const attributions = new Map(
+      earlier.flatMap(({ attribution }) =>
+        attribution ? [[attribution.provider, attribution] as const] : [],
+      ),
+    );
+    const headingId = `${handle.id}-heading`;
+    return (
+      <section aria-labelledby={headingId} className={listPanelClass}>
+        <h2 id={headingId} className={listHeadingClass}>
+          Saved from earlier searches
+        </h2>
+        <ul className="divide-y divide-slate-200">
+          <OpeningCards
+            openings={earlier.map(({ opening }) => opening)}
+            shortlist={shortlist}
+            onSave={onSave}
+          />
+        </ul>
+        <Attributions attributions={[...attributions.values()]} />
+      </section>
     );
   };
 }

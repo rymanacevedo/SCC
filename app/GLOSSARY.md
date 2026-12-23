@@ -134,7 +134,7 @@ The `/jobs` page, reached from the Preview: the Preview and Export controls besi
 _Avoid_: job board, job research page, variant A
 
 **Shortlist**:
-The Matched openings the user has saved on the Split Workbench, kept by Opening id. It lasts across searches and is cleared when the user leaves the page.
+The Matched openings the user has saved on the Split Workbench, kept in memory by Opening id. It lasts across searches, and the ones missing from the latest results stay readable in their own list. It is cleared when the user leaves the page, and never stored or sent.
 _Avoid_: favorites, bookmarks, saved jobs
 
 **Job search failure**:

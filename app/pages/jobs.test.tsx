@@ -314,6 +314,68 @@ test('saved Matched openings stay saved across searches, and leaving clears them
   expect(reopened.text()).not.toContain('saved');
 });
 
+const savedOpenings = (container: Element) =>
+  [...container.querySelectorAll('h2')]
+    .find(({ textContent }) => textContent === 'Saved from earlier searches')
+    ?.closest('section');
+
+test('a saved Matched opening missing from the latest results can still be read, opened and unsaved', async () => {
+  const page = openWorkbench();
+  await page.search(
+    jsonReply({
+      ...jobSearchReply([matchedOpening(), second]),
+      attributions: [
+        { provider: 'usajobs', label: 'USAJOBS', url: 'https://usajobs.gov' },
+        { provider: 'jooble', label: 'Jooble', url: 'https://jooble.org' },
+      ],
+    }),
+  );
+  for (const card of page.openings()) await page.press(saveButton(card));
+  expect(savedOpenings(page.container)).toBeUndefined();
+
+  await page.search(found(matchedOpening()));
+  expect(page.openings()).toHaveLength(1);
+  expect(page.text()).toContain('2 saved');
+  const saved = savedOpenings(page.container)!;
+  const cards = [...saved.querySelectorAll('li')];
+  expect(cards).toHaveLength(1);
+  expect(cards[0].textContent).toContain('Office Assistant');
+  await page.press(cards[0].querySelector('button')!);
+  expect(cards[0].textContent).toContain('Your office work carries over.');
+  expect(link(saved, 'View on Jooble ↗')?.getAttribute('href')).toBe(
+    'https://jooble.org/desc/2',
+  );
+  expect(link(saved, 'Jooble')?.getAttribute('href')).toBe(
+    'https://jooble.org',
+  );
+
+  await page.press(saveButton(cards[0]));
+  expect(savedOpenings(page.container)).toBeUndefined();
+  expect(page.text()).toContain('1 saved');
+  expect(JSON.stringify(api.calls)).not.toContain('Office Assistant');
+  expect(JSON.stringify({ ...window.sessionStorage })).not.toContain('jooble');
+});
+
+test('saved Matched openings stay readable when the next search fails', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening()));
+  await page.press(saveButton(page.openings()[0]));
+  await page.search(refused(502));
+  expect(page.alerts()).toHaveLength(1);
+  expect(savedOpenings(page.container)?.textContent).toContain('Records Clerk');
+});
+
+test('a save button says in words whether its Matched opening is saved', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening()));
+  const button = saveButton(page.openings()[0]);
+  expect(button.textContent).toBe('☆ Save Records Clerk');
+  expect(button.getAttribute('aria-pressed')).toBe('false');
+  await page.press(button);
+  expect(button.textContent).toBe('★ Saved Records Clerk');
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+});
+
 for (const [gapActionSection, label, path] of [
   ['experience', 'Experience', '/experience-summary'],
   ['education', 'Education', '/education-summary'],
