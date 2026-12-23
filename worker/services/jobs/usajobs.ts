@@ -10,13 +10,15 @@ import {
   type CandidateOpening,
   DESCRIPTION_MAX_LENGTH,
   formatPay,
-  type LocationFields,
-  locationText,
   parseSourceDate,
   type PayPeriod,
+} from './opening.ts';
+import {
+  type LocationFields,
+  locationText,
   readPlaces,
   UNREADABLE,
-} from './opening.ts';
+} from './places.ts';
 import {
   type JobProviderAdapter,
   type JobQuery,

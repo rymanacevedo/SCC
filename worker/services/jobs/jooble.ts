@@ -10,7 +10,8 @@ import {
 } from '../../../shared/text.ts';
 import { plainText } from '../../lib/html.ts';
 import { searchPlace } from './areas.ts';
-import { type CandidateOpening, locationText, readPlaces } from './opening.ts';
+import { type CandidateOpening } from './opening.ts';
+import { locationText, readPlaces } from './places.ts';
 import {
   type JobProviderAdapter,
   type JobQuery,

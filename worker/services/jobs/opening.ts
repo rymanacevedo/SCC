@@ -12,35 +12,17 @@ import {
   trimTrailingSlashes,
   truncateText,
 } from '../../../shared/text.ts';
-import { AREA_TABLE } from './areas.ts';
+import {
+  inArea,
+  inColorado,
+  isPlaceless,
+  normalized,
+  type OpeningPlace,
+} from './places.ts';
 
 export const DESCRIPTION_MAX_LENGTH = 600;
 export const CANDIDATE_POOL_LIMIT = 20;
 const FEDERAL_RESERVED_SLOTS = 5;
-
-export type OpeningPlace = {
-  city?: string;
-  /**
-   * Two-letter code or full name; the country outside the US. A place whose
-   * state the source does not give holds its own name here. Absent when the
-   * source names no place.
-   */
-  state?: string;
-  /** Outside the US, where the country code CO is not Colorado. */
-  abroad?: boolean;
-  /** The source gives a location that cannot be read, so it may be anywhere. */
-  unreadable?: boolean;
-};
-
-/** A location field a source gives in a form that cannot be read. */
-export const UNREADABLE = { unreadable: true } as const;
-export type LocationField = string | null | undefined | typeof UNREADABLE;
-export type LocationFields = {
-  city?: LocationField;
-  state?: LocationField;
-  country?: LocationField;
-  location?: LocationField;
-};
 
 /** An Opening a Job provider returned, before it has a public id. */
 export type CandidateOpening = Omit<Opening, 'id'> & {
@@ -54,80 +36,6 @@ export type CandidateOpening = Omit<Opening, 'id'> & {
 export type SearchScope = Pick<JobSearchRequest, 'area' | 'workMode'> & {
   searchedAt: Date;
 };
-
-const isUnitedStates = (country: string) =>
-  /^(?:US|USA|United States)$/i.test(country.trim());
-
-const NO_PLACE =
-  /^(?:anywhere(?: in the (?:US|U\.S\.|United States))?(?: \(remote job\))?|remote|nationwide|multiple locations|location negotiable after selection)$/i;
-
-export const locationText = (field: LocationField) =>
-  typeof field === 'string' ? field.trim() : '';
-
-const isUnreadable = (field: LocationField) =>
-  field === UNREADABLE || /^[^\p{L}]+$/u.test(locationText(field));
-
-/** Reads "City, State"; the country and words like "Remote" or "Nationwide" name no place. */
-function parsePlace(field: LocationField): OpeningPlace {
-  if (isUnreadable(field)) return { unreadable: true };
-  const parts = locationText(field)
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part && !isUnitedStates(part) && !NO_PLACE.test(part));
-  return {
-    city: parts.length > 1 ? parts[0] : undefined,
-    state: parts.at(-1)?.replace(/\s+\d{5}(?:-\d{4})?$/, ''),
-  };
-}
-
-const isSameName = (left = '', right = '') =>
-  normalized(left) === normalized(right);
-
-function readPlace(fields: LocationFields, shown: OpeningPlace): OpeningPlace {
-  const unreadable = Object.values(fields).some(isUnreadable);
-  const country = isUnreadable(fields.country)
-    ? ''
-    : locationText(fields.country);
-  if (country && !isUnitedStates(country))
-    return { state: country, abroad: true, unreadable };
-  const [inCity, inState, inLocation] = [
-    fields.city,
-    fields.state,
-    fields.location,
-  ].map(parsePlace);
-  const city = inCity.city ?? inCity.state ?? inLocation.city;
-  const name = city ?? inLocation.state;
-  const besideCity = (place: OpeningPlace) => place.city && place.state;
-  const besideNamed =
-    city && !isSameName(inLocation.state, city) ? inLocation.state : undefined;
-  const isShown =
-    name && (shown.city ? isSameName(shown.city, name) : city !== undefined);
-  return {
-    city: city ?? (isShown ? name : undefined),
-    state:
-      inState.state ||
-      besideCity(inLocation) ||
-      besideCity(inCity) ||
-      besideNamed ||
-      (isShown && shown.state) ||
-      name,
-    unreadable,
-  };
-}
-
-/**
- * Reads the location evidence of one Opening from its location entries. The
- * display location counts when no entry names a place, and gives the state of a
- * city listed without one.
- */
-export function readPlaces(
-  entries: readonly LocationFields[],
-  display?: LocationField,
-): OpeningPlace[] {
-  const shown = parsePlace(display);
-  const places = entries.map((entry) => readPlace(entry, shown));
-  return places.some(({ state }) => state) ? places : [...places, shown];
-}
 
 /** Reads a source date as UTC when it names no timezone. */
 export function parseSourceDate(value: string | null | undefined) {
@@ -179,42 +87,15 @@ export function canonicalUrl(value: string) {
   return url.href;
 }
 
-const normalized = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .replace(/\bft\b/g, 'fort');
-
-const areaCities = new Map(
-  Object.entries(AREA_TABLE).map(([area, { cities }]) => [
-    area,
-    new Set(cities.map(normalized)),
-  ]),
-);
-
-const inColorado = ({ state = '', abroad = false }: OpeningPlace) =>
-  !abroad && ['co', 'colorado'].includes(normalized(state));
-
-function inArea(place: OpeningPlace, area: ColoradoArea) {
-  return (
-    inColorado(place) &&
-    (area === 'all-colorado' ||
-      areaCities.get(area)?.has(normalized(place.city ?? '')) === true)
-  );
-}
-
 function inScope(
   { places, workMode, locationNegotiable = false }: CandidateOpening,
   scope: SearchScope,
 ) {
   if (places.some((place) => inArea(place, scope.area))) return true;
-  const namesNoPlace = places.every(
-    ({ state, unreadable }) => !state && !unreadable,
-  );
+  const placeless = isPlaceless(places);
   return workMode === 'remote'
-    ? namesNoPlace || places.some(inColorado)
-    : namesNoPlace && locationNegotiable && scope.area === 'all-colorado';
+    ? placeless || places.some(inColorado)
+    : placeless && locationNegotiable && scope.area === 'all-colorado';
 }
 
 /** The work modes an Opening can have to appear in a search for each arrangement. */

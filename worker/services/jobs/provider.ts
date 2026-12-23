@@ -8,11 +8,8 @@ import type {
 import { searchTerm } from '../../../shared/search-term.ts';
 import { readBoundedJson } from '../../lib/body.ts';
 import { withDeadline } from '../../lib/deadline.ts';
-import {
-  type CandidateOpening,
-  type LocationField,
-  UNREADABLE,
-} from './opening.ts';
+import { type CandidateOpening } from './opening.ts';
+import { type LocationField, UNREADABLE } from './places.ts';
 
 export const PROVIDER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 

@@ -9,10 +9,9 @@ import {
   type CandidateOpening,
   canonicalUrl,
   formatPay,
-  locationText,
   parseSourceDate,
-  readPlaces,
 } from './opening.ts';
+import { locationText, readPlaces } from './places.ts';
 import {
   type JobProviderAdapter,
   type JobProviderError,

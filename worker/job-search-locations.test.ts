@@ -121,6 +121,31 @@ describe('USAJOBS locations', () => {
         },
       ],
     ],
+    [
+      'a Space Force base',
+      'in the area',
+      [
+        {
+          LocationName: 'Buckley Space Force Base, Colorado',
+          CityName: 'Buckley Space Force Base, Colorado',
+        },
+      ],
+    ],
+    [
+      'Denver and Cheyenne in one text',
+      'in the area',
+      [{ LocationName: 'Cheyenne, WY; Denver, CO' }],
+    ],
+    [
+      'a placeholder state beside Denver, Colorado',
+      'in the area',
+      [{ ...denver, CountrySubDivisionCode: 'N/A' }],
+    ],
+    [
+      'a placeholder state alone',
+      'unreadable',
+      [{ CountrySubDivisionCode: 'N/A' }],
+    ],
     ['no list', 'no evidence', undefined],
     ['a null list', 'no evidence', null],
     ['an empty list', 'no evidence', []],
@@ -221,6 +246,38 @@ describe('USAJOBS locations', () => {
       [cheyenne, {}],
     ],
     [
+      'Colorado',
+      'a city alone',
+      'outside Colorado',
+      [{ CityName: 'Cheyenne' }],
+    ],
+    [
+      'Colorado',
+      'a city alone and Wyoming',
+      'outside Colorado',
+      [{ CityName: 'Cheyenne' }, cheyenne],
+    ],
+    [
+      'Colorado',
+      'Wyoming and a null entry',
+      'outside Colorado',
+      [cheyenne, null],
+    ],
+    [
+      'Colorado',
+      'Wyoming and a negotiable entry',
+      'outside Colorado',
+      [cheyenne, { LocationName: NEGOTIABLE }],
+    ],
+    ['Colorado', 'no entries', 'elsewhere in Colorado', []],
+    ['Nationwide - Remote', 'no entries', 'no evidence', []],
+    [
+      'Cheyenne, WY; Denver, CO',
+      'its city alone',
+      'in the area',
+      [{ CityName: 'Denver' }],
+    ],
+    [
       'Cheyenne, Wyoming',
       'a negotiable entry',
       'outside Colorado',
@@ -274,6 +331,72 @@ describe('JSearch locations', () => {
       { job_city: 'Bogotá', job_state: 'CO', job_country: 'CO' },
     ],
     [
+      'a city beside a location of Colorado alone',
+      'outside Colorado',
+      { ...blank, job_city: 'Cheyenne', job_location: 'Colorado' },
+    ],
+    [
+      'a listed Colorado city beside a location of Colorado alone',
+      'in the area',
+      { ...blank, job_city: 'Denver', job_location: 'Colorado' },
+    ],
+    ...['U.S.', 'U.S.A.', 'USA', 'United States of America'].map(
+      (country): [string, Evidence, object] => [
+        `the country ${country}`,
+        'in the area',
+        { job_country: country },
+      ],
+    ),
+    [
+      'a placeholder state and a Denver location',
+      'in the area',
+      { job_state: 'N/A' },
+    ],
+    [
+      'a placeholder state and a Wyoming location',
+      'outside Colorado',
+      { job_city: 'Cheyenne', job_state: 'N/A', job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'a placeholder state and no other field',
+      'unreadable',
+      { ...blank, job_state: 'N/A' },
+    ],
+    [
+      'a placeholder state and a nationwide location',
+      'unreadable',
+      { ...blank, job_state: 'N/A', job_location: 'Anywhere' },
+    ],
+    [
+      'a placeholder state and a city',
+      'outside Colorado',
+      { ...blank, job_city: 'Denver', job_state: 'N/A' },
+    ],
+    [
+      'a foreign region in a foreign country',
+      'outside Colorado',
+      {
+        job_city: 'Bogotá',
+        job_state: 'Cundinamarca',
+        job_country: 'CO',
+        job_location: 'Bogotá, CO',
+      },
+    ],
+    [
+      'Puerto Rico',
+      'outside Colorado',
+      { ...blank, job_state: 'PR', job_location: 'Colorado' },
+    ],
+    [
+      'Wyoming beside a location of two places',
+      'in the area',
+      {
+        job_city: 'Cheyenne',
+        job_state: 'WY',
+        job_location: 'Cheyenne, WY; Denver, CO',
+      },
+    ],
+    [
       'missing fields',
       'no evidence',
       {
@@ -323,6 +446,99 @@ describe('JSearch locations', () => {
         jsearchBody([jsearchJob({ ...job, job_is_remote: remote })]),
       ),
     ).toEqual(KEPT[evidence]);
+  });
+});
+
+describe('location wording', () => {
+  test.each<[Evidence, string[]]>([
+    [
+      'no evidence',
+      [
+        'Remote',
+        'Remote - US',
+        'Remote (US)',
+        'Remote US',
+        'US Remote',
+        'Remote in USA',
+        'United States (Remote)',
+        'Anywhere in the USA',
+        'ANYWHERE IN THE US',
+        'Anywhere in the U.S. (remote job)',
+        'United States of America',
+        'U.S.A.',
+        'Fully Remote',
+        'Work from home',
+        'Nationwide - Remote',
+        'Remote; Nationwide',
+      ],
+    ],
+    [
+      'in the area',
+      [
+        'Denver, CO (Remote)',
+        'Remote - Denver, CO',
+        'Denver, CO; Cheyenne, WY',
+        'Cheyenne, WY; Denver, CO',
+        'Cheyenne, WY | Denver, CO',
+        'Cheyenne, WY or Denver, CO',
+        'Denver, CO, 80202',
+        'Denver, Colorado, 80202-1234',
+        'Denver CO',
+        'Denver CO 80202',
+        'Denver Colorado',
+        'Denver, CO, U.S.',
+        'Denver, CO, United States of America',
+      ],
+    ],
+    [
+      'elsewhere in Colorado',
+      [
+        'Colorado (Remote)',
+        'Colorado - Remote',
+        'Remote - Colorado',
+        'Remote in Colorado',
+        'Pueblo, CO; Cheyenne, WY',
+        'Portland, OR; Pueblo, CO',
+      ],
+    ],
+    [
+      'outside Colorado',
+      [
+        'Remote - Texas',
+        'Remote IN',
+        'Remote IN 46001',
+        'Anywhere in Texas',
+        'Remote - Canada',
+        'Remote or Canada',
+        'Cheyenne, WY; Aurora, IL',
+        'Portland, OR',
+        'Portland OR 97201',
+        'Truth or Consequences, NM',
+        'Colorado City TX',
+        'Colorado City, TX',
+        'Colorado City',
+        'Acme co',
+        'Cheyenne, WY, 82001',
+        'U.S. Virgin Islands',
+        'Washington, D.C.',
+      ],
+    ],
+    ['unreadable', ['80202', 'Remote, 80202', 'Remote; -', ' ; ']],
+  ])('%s: %j', async (evidence, locations) => {
+    for (const job_location of locations)
+      expect({
+        job_location,
+        kept: await keptFrom('jsearch', (remote) =>
+          jsearchBody([
+            jsearchJob({
+              job_city: null,
+              job_state: null,
+              job_location,
+              job_is_remote: remote,
+            }),
+          ]),
+        ),
+      }).toEqual({ job_location, kept: KEPT[evidence] });
   });
 });
 
