@@ -5,8 +5,14 @@ fi
 . .husky/classifier.sh
 if load_classifier HEAD &&
   bash -c "$classifier" doc-only.sh --staged; then
-  echo "Doc-only commit: skipping lint and format"
+  echo "Doc-only commit: skipping lint, format, and typecheck"
   exit 0
 fi
 bun lint --no-script --staged --type-aware --fix
 bun fmt --no-script --staged
+if [ ! -f worker-configuration.d.ts ] ||
+  git diff --cached --name-only | grep -qx 'wrangler\.jsonc'; then
+  bun run types
+fi
+bun check --no-script -p tsconfig.json
+bun check --no-script -p tsconfig.worker.json

@@ -24,11 +24,14 @@ const classifier = join(repoRoot, 'build/doc-only.sh');
 
 afterEach(removeTempDirs);
 
-const repo = () =>
-  createRepo('hooks-', {
+const repo = () => {
+  const dir = createRepo('hooks-', {
     copied: ['.husky/classifier.sh', '.husky/pre-commit', 'build/doc-only.sh'],
     files: ['app/index.ts'],
   });
+  write(dir, 'worker-configuration.d.ts', '// generated Worker types\n');
+  return dir;
+};
 
 const unsafeClassifiers: [string, (dir: string) => void][] = [
   ['an empty', (dir) => write(dir, 'build/doc-only.sh', '')],
@@ -69,6 +72,15 @@ function runPreCommit(dir: string) {
 const fullPreCommit = [
   'bun lint --no-script --staged --type-aware --fix',
   'bun fmt --no-script --staged',
+  'bun check --no-script -p tsconfig.json',
+  'bun check --no-script -p tsconfig.worker.json',
+];
+const fullPreCommitWithTypes = [
+  'bun lint --no-script --staged --type-aware --fix',
+  'bun fmt --no-script --staged',
+  'bun run types',
+  'bun check --no-script -p tsconfig.json',
+  'bun check --no-script -p tsconfig.worker.json',
 ];
 
 function preCommit(
@@ -93,10 +105,36 @@ describe('pre-commit', () => {
     expect(run.calls).toEqual([]);
   });
 
-  test('a code commit runs staged lint and formatting', () => {
+  test('a code commit runs staged lint, formatting, and typecheck', () => {
     const run = preCommit(['app/other.ts']);
     expect(run.exitCode).toBe(0);
     expect(run.calls).toEqual(fullPreCommit);
+  });
+
+  test('regenerates Worker types when worker-configuration.d.ts is missing', () => {
+    const dir = repo();
+    rmSync(join(dir, 'worker-configuration.d.ts'));
+    write(dir, 'app/other.ts');
+    git(dir, 'add', 'app/other.ts');
+    const run = runPreCommit(dir);
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toEqual(fullPreCommitWithTypes);
+  });
+
+  test('regenerates Worker types when wrangler.jsonc is staged', () => {
+    const run = preCommit(['wrangler.jsonc']);
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toEqual(fullPreCommitWithTypes);
+  });
+
+  test('a doc-only commit skips typecheck and Worker type generation even when worker-configuration.d.ts is missing', () => {
+    const dir = repo();
+    rmSync(join(dir, 'worker-configuration.d.ts'));
+    write(dir, 'docs/adr/0003-x.md');
+    git(dir, 'add', 'docs/adr/0003-x.md');
+    const run = runPreCommit(dir);
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toEqual([]);
   });
 
   test('a doc-only commit on a dirty tree still skips code checks', () => {
@@ -154,7 +192,7 @@ describe('pre-commit', () => {
     write(dir, 'build/doc-only.sh', readFileSync(classifier, 'utf8'));
     write(dir, 'NOTES.md');
     git(dir, 'add', 'NOTES.md');
-    expect(runPreCommit(dir).calls).toEqual(fullPreCommit);
+    expect(runPreCommit(dir).calls).toEqual(fullPreCommitWithTypes);
   });
 });
 
