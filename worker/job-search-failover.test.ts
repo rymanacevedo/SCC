@@ -327,7 +327,7 @@ describe('failover from JSearch to Jooble', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test.each([429, 402, 403])(
+  test.each([429, 402])(
     'a %p falls back within the request and cools JSearch down for a day',
     async (code) => {
       const { send, callsTo, tasks } = searcher({
@@ -413,6 +413,7 @@ describe('failover from JSearch to Jooble', () => {
 
   test.each<[string, () => Response]>([
     ['an upstream error', status(503)],
+    ['a rejected key', status(403, { 'Retry-After': '7200' })],
     ['a malformed body', () => new Response('<html>')],
     [
       'a network failure',

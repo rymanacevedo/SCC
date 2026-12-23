@@ -24,7 +24,7 @@ import {
 export const JSEARCH_BASE_URL = 'https://api.openwebninja.com';
 export const JSEARCH_DEADLINE_MS = 3_500;
 const RESULT_LIMIT = 10;
-const QUOTA_STATUSES = [402, 403, 429];
+const QUOTA_STATUSES = [402, 429];
 const DAY_MS = 86_400_000;
 const COOLDOWN_MAX_MS = 31 * DAY_MS;
 

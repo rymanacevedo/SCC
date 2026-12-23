@@ -72,13 +72,15 @@ The pass bars have not been measured. See gate 3.
   two days. After that Jooble carries private-sector results. Lower
   `JOB_SEARCH_DAILY_LIMIT` or accept this.
 
-### JSearch bad-key cooldown
+### JSearch bad key
 
-SCC reads a JSearch `402`, `403` or `429` as a used-up quota and skips JSearch for
-`Retry-After`, or 24 hours without it. A wrong key also returns `403`, so it looks
-the same. Correcting the key does not clear the cooldown; it runs to its end.
-Confirm the key with the call above **before** uploading it, and check `httpStatus`
-on the first live search.
+SCC reads a JSearch `402` or `429` as a used-up quota and skips JSearch for
+`Retry-After`, or 24 hours without it. A `403` means a wrong key. It sets no
+cooldown: each search asks JSearch, fails over to Jooble and logs `httpStatus: 403`
+until the key is corrected, and the next search then uses JSearch again. Confirm the
+key with the call above before uploading it, and check `httpStatus` on the first live
+search. If an exhausted quota turns out to return `403`, tell the maintainer: SCC
+would then ask JSearch on every search.
 
 ## Gate 1: deploy with the flag off
 
@@ -214,7 +216,8 @@ focus, IP address or link. AdminDashboard counts only the searches the limits le
 | `budget_rejected` with route `/api/jobs/search` | A search limit was reached |
 | `provider_cooldown_unavailable` | A cooldown was not stored; the search still answered |
 
-A Jooble `403` means a bad key. It sets no cooldown, so it repeats on each failover.
+A `403` from JSearch or Jooble means a bad key. It sets no cooldown, so it repeats each
+time that provider is asked.
 
 Limits: 10 searches per Resume per UTC day, 20 per network per minute, and
 `JOB_SEARCH_DAILY_LIMIT` across all visitors. A failed search still counts.
