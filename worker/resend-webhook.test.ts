@@ -243,7 +243,10 @@ test('one matching signature among several is enough', async () => {
 test('a valid signature among 8 entries or at length 1024 is accepted', async () => {
   const body = JSON.stringify(complained([EMAIL]));
   const valid = sign(body, {});
-  const eightEntries = [...Array.from({ length: 7 }, () => `v1,${'A'.repeat(43)}=`), valid].join(' ');
+  const eightEntries = [
+    ...Array.from({ length: 7 }, () => `v1,${'A'.repeat(43)}=`),
+    valid,
+  ].join(' ');
   expect(eightEntries.split(' ')).toHaveLength(8);
   expect((await deliver(body, { signature: eightEntries })).status).toBe(200);
   expect(suppressions.names()).toHaveLength(1);
@@ -275,14 +278,17 @@ test.each([
         ' ',
       ),
   ],
-])('%s is rejected with 401 without suppressing anyone', async (_case, build) => {
-  const body = JSON.stringify(complained([EMAIL]));
-  const response = await deliver(body, { signature: build(sign(body, {})) });
+])(
+  '%s is rejected with 401 without suppressing anyone',
+  async (_case, build) => {
+    const body = JSON.stringify(complained([EMAIL]));
+    const response = await deliver(body, { signature: build(sign(body, {})) });
 
-  expect(response.status).toBe(401);
-  expect(suppressions.names()).toEqual([]);
-  expect(everythingKept()).not.toContain('example.com');
-});
+    expect(response.status).toBe(401);
+    expect(suppressions.names()).toEqual([]);
+    expect(everythingKept()).not.toContain('example.com');
+  },
+);
 
 test.each([
   [

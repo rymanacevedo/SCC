@@ -8,10 +8,10 @@ import {
   summaryUser,
 } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
+import { flags } from '../flags.ts';
 import { ResumePage } from '../pages/resume.tsx';
 import { builderPageIds, createAppRouter } from '../router.tsx';
 import { guardInitialUrl } from '../steps.ts';
-import { flags } from '../flags.ts';
 import { createUserStorage } from '../user.ts';
 import { COMPLETION_TIMER_KEY } from './completion-timer.ts';
 import { renderDocx } from './docx.ts';
@@ -281,11 +281,16 @@ test('reportExport retries once with the exact same payload including durationMi
     input: string | URL | Request,
     init?: RequestInit,
   ) => {
-    const url = typeof input === 'string' ? input : input.toString();
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
     if (url.endsWith('/api/flags')) {
       return Response.json({ flags: { adminDashboard: true } });
     }
-    bodies.push(String(init?.body ?? ''));
+    bodies.push(typeof init?.body === 'string' ? init.body : '');
     return new Response(null, { status: 503 });
   }) as typeof fetch;
   try {
@@ -313,11 +318,16 @@ test('ExportControls stops the completion timer on first click even if rendering
     input: string | URL | Request,
     init?: RequestInit,
   ) => {
-    const url = typeof input === 'string' ? input : input.toString();
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
     if (url.endsWith('/api/flags')) {
       return Response.json({ flags: { adminDashboard: true } });
     }
-    bodies.push(String(init?.body ?? ''));
+    bodies.push(typeof init?.body === 'string' ? init.body : '');
     return Response.json({ ok: true });
   }) as typeof fetch;
   URL.createObjectURL = () => {

@@ -477,7 +477,10 @@ test('signOut sets keepalive: true while preserving X-SCC-Owner, JSON body, sign
     return Response.json({ ok: true });
   });
 
-  expect(await signOut(owner, signal)).toEqual({ ok: true, value: { ok: true } });
+  expect(await signOut(owner, signal)).toEqual({
+    ok: true,
+    value: { ok: true },
+  });
 
   ownerTag.hold('d'.repeat(64));
   try {

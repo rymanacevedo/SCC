@@ -53,7 +53,10 @@ test('accepts a valid signature header of exactly 1024 characters', async () => 
 
 test('accepts up to 8 space-separated entries with the valid v1 signature last', async () => {
   const verify = spyOn(crypto.subtle, 'verify');
-  const signature = [...Array.from({ length: 7 }, () => DUMMY_V1), validSignature()].join(' ');
+  const signature = [
+    ...Array.from({ length: 7 }, () => DUMMY_V1),
+    validSignature(),
+  ].join(' ');
   expect(signature.split(' ')).toHaveLength(8);
   expect(signature.length).toBeLessThanOrEqual(1024);
 
@@ -72,7 +75,9 @@ test.each([
     const verify = spyOn(crypto.subtle, 'verify');
     const dummies = Array.from({ length: 8 }, () => DUMMY_V1);
     const signature = (
-      validFirst ? [validSignature(), ...dummies] : [...dummies, validSignature()]
+      validFirst
+        ? [validSignature(), ...dummies]
+        : [...dummies, validSignature()]
     ).join(' ');
     expect(signature.split(' ')).toHaveLength(9);
     expect(signature.length).toBeLessThanOrEqual(1024);
