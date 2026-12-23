@@ -6,6 +6,7 @@ import { z } from '../../shared/zod.ts';
 import { findEducationEntry, normalizeEducationEntry } from '../education.ts';
 import { EducationSummaryPage } from '../pages/education-summary.tsx';
 import {
+  EDUCATION_NONE_OPTION,
   EducationEntryPage,
   EducationLevelPage,
   EducationPage,
@@ -68,13 +69,35 @@ export function educationControllers(storage: UserStorage) {
     route: 'education-level',
     schema: (envelope, url) => {
       const entry = findEducation(envelope, url);
+      const canSkip = (envelope.user.education?.length ?? 0) === 0;
       return z.pipe(
-        z.object({ educationLevel: EducationLevelSchema }),
-        z.transform((typed) => ({
-          ...entry,
-          ...typed,
-          educationId: entry?.educationId ?? crypto.randomUUID(),
-        })),
+        z
+          .object({
+            educationLevel: z.union([
+              z.literal(EDUCATION_NONE_OPTION),
+              EducationLevelSchema,
+            ]),
+          })
+          .check(
+            z.superRefine((typed, ctx) => {
+              if (typed.educationLevel === EDUCATION_NONE_OPTION && !canSkip)
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['educationLevel'],
+                  message:
+                    'Remove your saved education entries before choosing None / N/A.',
+                });
+            }),
+          ),
+        z.transform((typed) =>
+          typed.educationLevel === EDUCATION_NONE_OPTION
+            ? { skip: true as const }
+            : {
+                ...entry,
+                educationLevel: typed.educationLevel,
+                educationId: entry?.educationId ?? crypto.randomUUID(),
+              },
+        ),
       );
     },
     page: EducationLevelPage,
@@ -83,8 +106,18 @@ export function educationControllers(storage: UserStorage) {
     guard,
     select: (envelope, url) =>
       entryFormValues(findEducation(envelope, url) ?? {}),
-    write: (typed) => storage.writeDraft('education', typed),
-    next: (url, typed) => next('/education', url, typed.educationId),
+    write: (typed) => {
+      if ('skip' in typed) {
+        const cleared = storage.clearDrafts('education');
+        if (!cleared.ok) return cleared;
+        return storage.write('education', []);
+      }
+      return storage.writeDraft('education', typed);
+    },
+    next: (url, typed) =>
+      'skip' in typed
+        ? (validatedReturnUrl(url) ?? '/skills')
+        : next('/education', url, typed.educationId),
   });
   const draftGuard = (envelope: Envelope, url: URL) => {
     const target = guard(envelope, url);
