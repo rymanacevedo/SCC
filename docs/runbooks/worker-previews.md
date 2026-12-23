@@ -65,7 +65,13 @@ Only when testing a Personal history rollout on a Worker Preview:
 
 - Set a separate `EMAIL_HASH_PEPPER` (`openssl rand -base64 48`) and a sending
   `RESEND_API_KEY` on Previews Base with `wrangler preview base-config secret put`.
-- Set `EMAIL_DAILY_LIMIT` to `10` as a plain-text variable on Previews Base.
+- Keep `EMAIL_DAILY_LIMIT` at `10` in `previews.vars`. Each preview has its
+  own request budget, so the limit applies per preview per UTC day.
+- For existing previews, check `bunx wrangler preview secret list --name <branch>`
+  and add missing secrets with `bunx wrangler preview secret put <key> --name <branch>`.
+  Preserve any existing pepper so saved timelines remain accessible.
+- Enable `personalHistory` on `scc-preview` only after checking every active
+  preview. They share the [feature flag](./feature-flags.md).
 - Leave `RESEND_WEBHOOK_SECRET` unset. Any bounce or complaint sent from
   `auth.avocadotechgroup.com` still hits production's Resend webhook, so only
   send test codes to known-good mailboxes you control.
