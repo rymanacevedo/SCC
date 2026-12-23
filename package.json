@@ -29,12 +29,13 @@
     "prepare": "husky && bun run types"
   },
   "dependencies": {
-    "remix": "3.0.0",
     "@ai-sdk/openai": "^4",
+    "@noble/hashes": "^2.5.1",
     "ai": "^7",
     "bad-words": "^4.1.5",
     "docx": "^9.17",
-    "jspdf": "^4.2.1"
+    "jspdf": "^4.2.1",
+    "remix": "3.0.0"
   },
   "devDependencies": {
     "@ai-hero/sandcastle": "^0.20",

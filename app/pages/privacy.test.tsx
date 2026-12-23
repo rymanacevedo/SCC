@@ -56,6 +56,12 @@ test('the Privacy page says what job search sends, where its links lead and what
     '30 days',
   ])
     expect(counts).toContain(text);
+  expect(topic('Monitoring the service')).toContain(
+    'individual monitoring records older than 30 days daily',
+  );
+  expect(topic('Monitoring the service')).toContain(
+    'anonymous monthly usage statistics for up to 24 completed months plus the current month',
+  );
   for (const text of [topic('Monitoring the service'), counts])
     expect(text).not.toContain('When monitoring is enabled');
   view.cleanup();

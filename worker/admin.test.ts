@@ -719,6 +719,237 @@ test('AdminStore migrates legacy SQLite export_receipts tables without duration_
     const dashboard = store.read('session', { days: 7, filter: 'All' });
     expect(dashboard?.completion).toEqual({ medianMinutes: null, count: 0 });
     expect(dashboard?.events[0]?.durationMinutes).toBeNull();
+    for (let i = 0; i < 2; i++) {
+      const restarted = createMemoryAdminStore(() => now, db).store;
+      const month = restarted.read('session', monthQuery('2026-01'));
+      expect(month?.totals[0]).toMatchObject({ events: 1, visitors: 1 });
+      expect(month?.history?.months.at(-1)?.trackedFrom).toBe(now);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+const monthQuery = (month?: string) => ({ ...query, monthly: { month } });
+const usage = {
+  activity: 'Skills',
+  input: 12,
+  output: 18,
+  status: 200,
+} as const;
+const exported = (id: number, durationMinutes?: number) => ({
+  visitor: id.toString(16).padStart(16, '0'),
+  format: 'pdf' as const,
+  sections: { info: '1'.repeat(64) },
+  durationMinutes,
+});
+
+test('monthly reads require an active session, validate months and omit the overview log', async () => {
+  const { post, advance, store, db } = setup();
+  try {
+    const { dashboard } = ADMIN_PATHS;
+    expect((await post(dashboard, monthQuery())).status).toBe(401);
+    await store.issue('link');
+    store.redeem('link', await sha256Hex(token));
+    const cookie = '__Host-scc-admin=' + token;
+    expect((await post(dashboard, monthQuery('2026-13'), cookie)).status).toBe(
+      400,
+    );
+    await store.recordExport(exported(1));
+    const res = await post(dashboard, monthQuery(), cookie);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(exported(1).visitor);
+    expect(text).not.toContain('registers');
+    expect(JSON.parse(text).history.months).toHaveLength(25);
+    advance(3600000);
+    expect((await post(dashboard, monthQuery(), cookie)).status).toBe(401);
+  } finally {
+    db.close();
+  }
+});
+
+test('leap day, repeated exporters, partial logs and exact completion medians survive rollover', async () => {
+  let now = Date.UTC(2024, 1, 1);
+  const clock = () => now;
+  const { store, db } = createMemoryAdminStore(clock);
+  try {
+    await Promise.all([
+      store.recordExport(exported(1, 1)),
+      store.recordExport(exported(1, 10)),
+    ]);
+    now = Date.UTC(2024, 1, 29, 23);
+    await store.recordExport({
+      ...exported(1, 9),
+      sections: { info: '2'.repeat(64) },
+    });
+    await store.recordExport(exported(2, 480));
+    await store.recordExport(exported(3));
+    await store.record(usage);
+    await store.record({ ...usage, status: 502, output: null });
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const feb = monthQuery('2024-02');
+    const live = store.read('session', feb)!;
+    expect(live.completion).toEqual({ medianMinutes: 240.5, count: 2 });
+    expect(live.history?.months.at(-1)?.logFrom).toBe(Date.UTC(2024, 1, 1));
+    expect(live.totals[0]).toMatchObject({ events: 4, visitors: 3 });
+    expect(live.totals[1]).toMatchObject({
+      events: 2,
+      failures: 1,
+      missing: 1,
+      input: 24,
+      output: 18,
+    });
+    now = Date.UTC(2024, 2, 3);
+    const restarted = createMemoryAdminStore(clock, db).store;
+    await restarted.alarm();
+    await restarted.alarm();
+    expect(db.query('SELECT * FROM monthly_sketch').all()).toEqual([]);
+    const closed = JSON.stringify(
+      db.query('SELECT * FROM monthly_closed').all(),
+    );
+    expect(closed).not.toContain(exported(1).visitor);
+    expect(closed).not.toContain(exported(1).sections.info);
+    await restarted.recordExport(exported(2, 480));
+    await restarted.record(usage);
+    await restarted.issue('next');
+    restarted.redeem('next', 'session2');
+    const detail = restarted.read('session2', { ...feb, filter: 'Failures' })!;
+    expect(detail.events).toHaveLength(1);
+    expect(detail.history?.months.at(-2)?.logFrom).toBe(Date.UTC(2024, 1, 2));
+    expect(detail.totals).toEqual(live.totals);
+    expect(detail.completion).toEqual(live.completion);
+    expect(restarted.read('session2', feb)?.events).toHaveLength(5);
+    expect(
+      restarted.read('session2', monthQuery('2024-03'))?.totals,
+    ).toHaveLength(1);
+  } finally {
+    db.close();
+  }
+});
+
+test('December day one expires independently, January closes December and history ages out', async () => {
+  let now = Date.UTC(2024, 11, 1);
+  const { store, db } = createMemoryAdminStore(() => now);
+  const read = async () => {
+    await store.issue('link');
+    store.redeem('link', String(now));
+    return store.read(String(now), monthQuery('2024-12'))!;
+  };
+  try {
+    await store.recordExport(exported(1, 4));
+    now = Date.UTC(2024, 11, 31, 1);
+    await store.alarm();
+    expect((await read()).events).toEqual([]);
+    expect(db.query('SELECT * FROM export_receipts').all()).toEqual([]);
+    await store.recordExport(exported(1, 20));
+    await store.recordExport(exported(2, 11));
+    now = Date.UTC(2025, 0, 1);
+    const jan = await read();
+    expect(jan.completion).toEqual({ count: 3, medianMinutes: 11 });
+    expect(jan.totals[0]).toMatchObject({ events: 3, visitors: 2 });
+    now = Date.UTC(2026, 11, 31);
+    await store.alarm();
+    const last = await read();
+    expect(last.history?.months[0].logFrom).toBeNull();
+    expect(last.totals).toEqual(jan.totals);
+    now = Date.UTC(2027, 0, 1);
+    await store.alarm();
+    expect((await read()).totals).toEqual([]);
+    expect(
+      db
+        .query('SELECT * FROM monthly_closed WHERE start=?')
+        .all(Date.UTC(2024, 11, 1)),
+    ).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+test('monthly failure rolls back raw activity and flags a gap without blocking retries', async () => {
+  const { db, store } = setup();
+  try {
+    db.exec(
+      "CREATE TRIGGER fail BEFORE UPDATE ON monthly_open WHEN json_extract(NEW.aggregate,'$.gap')=0 BEGIN SELECT RAISE(ABORT,'failure'); END",
+    );
+    await expect(store.recordExport(exported(1))).rejects.toThrow();
+    expect(db.query('SELECT * FROM events').all()).toEqual([]);
+    expect(db.query('SELECT * FROM export_receipts').all()).toEqual([]);
+    db.exec('DROP TRIGGER fail');
+    await store.recordExport(exported(1));
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const month = store.read('session', monthQuery())?.history?.months.at(-1);
+    expect(month?.gap).toBe(true);
+    expect(month?.totals[0].events).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
+test('small monthly populations stay close to the unique exporter count', async () => {
+  const { db, store } = setup();
+  try {
+    await store.issue('link');
+    store.redeem('link', 'session');
+    for (let i = 1; i <= 250; i++) {
+      await store.recordExport(exported(i));
+      if ([1, 10, 50, 100, 250].includes(i)) {
+        const estimate = store.read('session', monthQuery('2026-01'))!.totals[0]
+          .visitors;
+        expect(Math.abs(estimate - i)).toBeLessThanOrEqual(Math.ceil(i * 0.04));
+      }
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('monthly pages and visitor history stay within the month and do not affect totals', async () => {
+  let now = Date.UTC(2026, 4, 30);
+  const { store, db } = createMemoryAdminStore(() => now);
+  try {
+    await store.recordExport(exported(1, 15));
+    await Promise.all(Array.from({ length: 25 }, () => store.record(usage)));
+    now = Date.UTC(2026, 5, 1);
+    await store.recordExport({
+      ...exported(1),
+      sections: { info: '2'.repeat(64) },
+    });
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const may = monthQuery('2026-05');
+    const first = store.read('session', may)!;
+    expect(first.events).toHaveLength(25);
+    const next = store.read('session', { ...may, before: first.next })!;
+    const visitor = store.read('session', {
+      ...may,
+      visitor: exported(1).visitor,
+    })!;
+    expect(visitor.events).toEqual(next.events);
+    expect(visitor.events.map((row) => row.revision)).toEqual([1]);
+    expect(visitor.totals).toEqual(first.totals);
+    expect(next.totals).toEqual(first.totals);
+    expect(first.totals[1]).toMatchObject({
+      events: 25,
+      input: 300,
+      output: 450,
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('generation still succeeds when monthly analytics storage fails', async () => {
+  const { post, db, tasks } = setup();
+  try {
+    db.exec(
+      "CREATE TRIGGER unavailable BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'failure'); END",
+    );
+    expect((await post('/api/skills', { prompt: 'Skills' })).status).toBe(200);
+    await Promise.all(tasks);
+    expect(db.query('SELECT * FROM events').all()).toEqual([]);
   } finally {
     db.close();
   }
