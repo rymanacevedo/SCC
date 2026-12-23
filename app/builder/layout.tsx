@@ -2,9 +2,10 @@ import { type Handle, on, ref } from 'remix/component';
 import type { RemixNode } from 'remix/component/jsx-runtime';
 import type { FieldErrors } from '../../shared/fieldErrors.ts';
 import { builderNav, type StepId, steps } from '../steps.ts';
-import { SaveDock } from '../timeline/save-dock.tsx';
+import { SaveDock, SAVE_DOCK_CLEARANCE_CLASS } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { Button, ButtonLink } from '../ui/button.tsx';
+import { classes } from '../ui/classes.ts';
 import { Field, type FieldConfig } from '../ui/field.tsx';
 import { PageHeading } from '../ui/heading.tsx';
 import type { User } from '../user.ts';
@@ -58,7 +59,9 @@ export function BuilderLayout(handle: Handle<LayoutProps>) {
       submitLabel = 'Resubmit';
     }
     return (
-      <section className="mx-auto max-w-4xl">
+      <section
+        className={classes('mx-auto max-w-4xl', SAVE_DOCK_CLEARANCE_CLASS)}
+      >
         <PageHeading title={title} subtitle={subtitle} />
         {handle.props.beforeForm}
         <div
