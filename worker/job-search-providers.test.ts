@@ -159,6 +159,19 @@ describe('JSearch normalization', () => {
       ['https://c.example/1', 'direct_employer', 'C'],
     ],
     [
+      'a job_apply_link when the direct link hides its host behind a username',
+      {
+        apply_options: [
+          {
+            publisher: 'A',
+            apply_link: 'https://employer.example@phishing.example/1',
+            is_direct: true,
+          },
+        ],
+      },
+      ['https://www.indeed.com/viewjob?jk=1', 'vendor_redirect', 'Indeed'],
+    ],
+    [
       'a direct job_apply_link',
       { job_apply_is_direct: true },
       ['https://www.indeed.com/viewjob?jk=1', 'direct_employer', 'Indeed'],
@@ -241,6 +254,26 @@ describe('JSearch normalization', () => {
       'any',
       'remote',
     ],
+    [
+      {
+        job_is_remote: true,
+        job_city: 'Cheyenne',
+        job_state: null,
+        job_location: null,
+      },
+      'any',
+      undefined,
+    ],
+    [
+      {
+        job_is_remote: true,
+        job_city: null,
+        job_state: null,
+        job_location: 'Nationwide',
+      },
+      'any',
+      'remote',
+    ],
     [{ job_is_remote: true }, 'onsite', undefined],
     [{ job_state: 'Wyoming', job_city: 'Cheyenne' }, 'any', undefined],
     [{ job_is_remote: true, job_state: 'Texas' }, 'any', undefined],
@@ -289,6 +322,27 @@ describe('JSearch normalization', () => {
     expect(prompt).toContain(`Lifts boxes ${'x'.repeat(588)}`);
     expect(prompt).not.toContain('x'.repeat(589));
   });
+
+  test.each([
+    ['2025-01-01T00:00:00Z', []],
+    ['2026-01-10T11:59:59.000Z', []],
+    ['2026-01-10T12:00:01.000Z', ['2026-01-10T12:00:01.000Z']],
+    ['soon', ['none']],
+    [1735689600, ['none']],
+    [null, ['none']],
+    [undefined, ['none']],
+  ])(
+    'an Opening that expires at %p is kept with closing dates %p',
+    async (job_offer_expiration_datetime_utc, closing) => {
+      const { body } = await search({
+        jobs: [jsearchJob({ job_offer_expiration_datetime_utc })],
+        env: jsearchOnly,
+      });
+      expect(body.results.map(({ closesAt = 'none' }) => closesAt)).toEqual(
+        closing,
+      );
+    },
+  );
 
   test('skips malformed jobs and drops http links', async () => {
     const { body } = await search({
@@ -524,6 +578,7 @@ describe('USAJOBS and JSearch together', () => {
     const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
     expect(prompt.match(/Federal \d+#/g)).toHaveLength(10);
     expect(prompt.match(/Private \d+#/g)).toHaveLength(10);
+    expect(usage()).toMatchObject({ dedupedCount: 20 });
   });
 
   test('logs no key, link or source text', async () => {

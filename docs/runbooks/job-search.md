@@ -52,8 +52,9 @@ The pass bars have not been measured. See gate 3.
 - **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) says answers
   go to the AI provider. Job search also sends a search term to the Job providers:
   the role focus or, when that is blank, a job title, skill or degree from the
-  Resume. It sends the chosen area and work arrangement too. The maintainer decides
-  the wording; the page has not been changed.
+  Resume. It sends the chosen area and work arrangement too. The role field
+  on `/jobs` says so. The maintainer decides the privacy page's wording; that page
+  has not been changed.
 - **Area table.** Someone who knows Colorado reviews the cities, hubs and radius
   values in [areas.ts](../../worker/services/jobs/areas.ts). A city missing from its
   area is dropped from that area's results.
@@ -62,7 +63,8 @@ The pass bars have not been measured. See gate 3.
   checked.
 - **Hybrid and telework behavior.** Decide whether these are acceptable:
   - JSearch reports remote work only, so a **Hybrid** search skips it and calls
-    Jooble directly. Without a Jooble key, it shows USAJOBS Openings only.
+    Jooble directly. Without a Jooble key, it shows USAJOBS Openings only and
+    reports `partialSources: true`.
   - A telework-eligible USAJOBS Opening counts as hybrid, so an **On-site** search
     leaves it out.
   - An Opening with no stated work arrangement appears under **Any** and **On-site**.
@@ -201,7 +203,7 @@ holds no Resume text, role focus, IP address or link.
 |---|---|
 | `providers.<name>.status` | `ok`, `error`, `timeout`, `aborted`, or `cooldown` (skipped) |
 | `providers.<name>.httpStatus` | The provider's status when it failed |
-| `partialSources: true` | USAJOBS, or all private-sector providers, failed |
+| `partialSources: true` | USAJOBS, or all private-sector providers, failed, or no configured private-sector provider supports the work arrangement (Hybrid without Jooble) |
 | JSearch not `ok`, Jooble `ok` | Normal failover; `partialSources` stays `false` |
 | `droppedCandidateIds` | Matches the model returned for Openings it was not given |
 | `llmLatencyMs`, `totalLatencyMs` | Compare with the Eval's latency bar |

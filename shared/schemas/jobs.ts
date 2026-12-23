@@ -1,3 +1,4 @@
+import { parseHttpsUrl } from '../https-url.ts';
 import { textsIn } from '../text.ts';
 import { z } from '../zod.ts';
 import { USER_LIMITS } from './limits.ts';
@@ -180,7 +181,9 @@ export const JobMatchAnalysisSchema = jobMatchAnalysisSchema();
 export const BoundedJobMatchAnalysisSchema = jobMatchAnalysisSchema(true);
 export type JobMatchAnalysis = z.infer<typeof JobMatchAnalysisSchema>;
 
-const httpsUrlSchema = z.url({ protocol: /^https$/ });
+const httpsUrlSchema = z
+  .url({ protocol: /^https$/ })
+  .check(z.refine((url) => parseHttpsUrl(url) !== undefined));
 
 export const openingSchema = z.object({
   id: z.string().check(z.minLength(1), z.maxLength(32)),

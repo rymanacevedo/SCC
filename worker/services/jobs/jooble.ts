@@ -144,13 +144,12 @@ export const createJoobleProvider = ({
     requestOpenings(
       'jooble',
       { timeoutMs: JOOBLE_DEADLINE_MS, signal },
-      (deadline) =>
-        fetch(searchUrl(baseUrl, apiKey), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(searchBody(query)),
-          signal: deadline,
-        }),
+      () => ({
+        url: searchUrl(baseUrl, apiKey),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(searchBody(query)),
+      }),
       (body) => {
         const jobs = responseSchema.parse(body).jobs.slice(0, RESULT_LIMIT);
         return { rawCount: jobs.length, openings: jobs.flatMap(toOpenings) };

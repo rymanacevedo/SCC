@@ -57,6 +57,7 @@ const jobSchema = z.object({
   job_is_remote: flag,
   job_description: text,
   job_posted_at_datetime_utc: text,
+  job_offer_expiration_datetime_utc: text,
   job_location: text,
   job_city: text,
   job_state: text,
@@ -97,7 +98,7 @@ function linkOf(
 }
 
 function placeOf({ job_city, job_state, job_location }: Job): OpeningPlace {
-  const { city, state } = parsePlace(job_location ?? '');
+  const { city, state } = parsePlace(job_location || job_city || '');
   return { city: job_city || city, state: job_state || state };
 }
 
@@ -130,6 +131,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
       fairChance: 'unknown',
       compensation: payOf(job),
       postedAt: parseSourceDate(job.job_posted_at_datetime_utc),
+      closesAt: parseSourceDate(job.job_offer_expiration_datetime_utc),
       description: job.job_description ?? '',
       places: [placeOf(job)],
     },
@@ -156,11 +158,10 @@ export const createJSearchProvider = ({
     requestOpenings(
       'jsearch',
       { timeoutMs: JSEARCH_DEADLINE_MS, signal },
-      (deadline) =>
-        fetch(searchUrl(baseUrl, query), {
-          headers: { 'x-api-key': apiKey },
-          signal: deadline,
-        }),
+      () => ({
+        url: searchUrl(baseUrl, query),
+        headers: { 'x-api-key': apiKey },
+      }),
       (body) => {
         const jobs = responseSchema.parse(body).data.slice(0, RESULT_LIMIT);
         return { rawCount: jobs.length, openings: jobs.flatMap(toOpenings) };

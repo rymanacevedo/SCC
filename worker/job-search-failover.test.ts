@@ -264,7 +264,10 @@ test('reserves five federal and fifteen private slots in the pool of twenty', as
   const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
   expect(prompt.match(/Federal \d+#/g)).toHaveLength(5);
   expect(prompt.match(/Private \d+#/g)).toHaveLength(15);
-  expect(usage()).toMatchObject({ providers: { jooble: { rawCount: 20 } } });
+  expect(usage()).toMatchObject({
+    providers: { jooble: { rawCount: 20 } },
+    dedupedCount: 30,
+  });
 });
 
 describe('failover from JSearch to Jooble', () => {
@@ -290,13 +293,29 @@ describe('failover from JSearch to Jooble', () => {
     expect(usage()).not.toHaveProperty('providers.jsearch');
   });
 
-  test('a hybrid search with only JSearch configured is empty, not a failure', async () => {
+  test('a hybrid search without Jooble says its USAJOBS results are partial', async () => {
+    const { send, callsTo } = searcher({
+      env: { JOOBLE_API_KEY: undefined },
+      respond: {
+        usajobs: () =>
+          Response.json(usaJobsBody([usaJobsItem({ telework: true })])),
+      },
+    });
+    const { response, body } = await send({ workMode: 'hybrid' });
+    expect(response.status).toBe(200);
+    expect(body.partialSources).toBe(true);
+    expect(providersOf(body.results)).toEqual(['usajobs']);
+    expect(callsTo(JSEARCH_HOST)).toBe(0);
+    expect(usage()).toMatchObject({ partialSources: true });
+  });
+
+  test('a hybrid search with only JSearch configured is empty and partial, not a failure', async () => {
     const { send, calls } = searcher({
       env: { ...joobleOnly, JSEARCH_API_KEY: 'key', JOOBLE_API_KEY: undefined },
     });
     const { response, body } = await send({ workMode: 'hybrid' });
     expect(response.status).toBe(200);
-    expect(body).toMatchObject({ results: [], partialSources: false });
+    expect(body).toMatchObject({ results: [], partialSources: true });
     expect(calls).toHaveLength(0);
   });
 
@@ -481,7 +500,7 @@ describe('deadlines', () => {
       asked[provider].resolve();
       return respond[provider]?.(url) ?? stalled();
     };
-    const { send } = searcher({
+    const { send, callsTo } = searcher({
       ...options,
       respond: {
         usajobs: announced('usajobs'),
@@ -497,8 +516,18 @@ describe('deadlines', () => {
       jest.advanceTimersByTime(ms);
       for (let turn = 0; turn < 100; turn += 1) await Promise.resolve();
     };
-    return { asked, advance, result, settled: () => settled };
+    return { asked, advance, callsTo, result, settled: () => settled };
   }
+
+  test('Jooble is not asked once JSearch has used up the shared 6 seconds', async () => {
+    const { asked, advance, callsTo, result } = clocked({
+      env: { USAJOBS_API_KEY: undefined },
+    });
+    await asked.jsearch.promise;
+    await advance(6_000);
+    expect((await result).response.status).toBe(504);
+    expect(callsTo(JOOBLE_HOST)).toBe(0);
+  });
 
   test('Jooble gets the 2.5 seconds JSearch leaves of the shared 6', async () => {
     const { asked, advance, result, settled } = clocked({
@@ -561,6 +590,32 @@ describe('deadlines', () => {
     }).send();
     expect(response.status).toBe(502);
   });
+});
+
+test('a redirecting Job provider is a failure, and its key is not sent on', async () => {
+  const follow =
+    (body: unknown) =>
+    (_url: URL, init?: RequestInit): Response =>
+      init?.redirect === 'manual'
+        ? status(302, { Location: 'https://elsewhere.example/' })()
+        : Response.json(body);
+  const { send, calls, budget, tasks } = searcher({
+    respond: {
+      usajobs: follow(usaJobsBody([usaJobsItem()])),
+      jsearch: follow(jsearchBody([jsearchJob()])),
+      jooble: follow(joobleBody([joobleJob()])),
+    },
+  });
+  expect((await send()).response.status).toBe(502);
+  expect(calls).toHaveLength(3);
+  const failure = { status: 'error', httpStatus: 302 };
+  expect(usage()).toMatchObject({
+    providers: { usajobs: failure, jsearch: failure, jooble: failure },
+  });
+  await Promise.all(tasks);
+  expect(
+    [...budget.entries.keys()].filter((key) => key.includes('cooldown')),
+  ).toEqual([]);
 });
 
 test('a client disconnect during JSearch does not start Jooble', async () => {

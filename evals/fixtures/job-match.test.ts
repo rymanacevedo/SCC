@@ -56,7 +56,7 @@ describe('Match analysis corpus', () => {
           area: input.area,
           workMode: input.workMode,
           searchedAt: new Date(FIXTURE_SEARCHED_AT),
-        }),
+        }).candidates,
       ).toEqual(openings);
     },
   );

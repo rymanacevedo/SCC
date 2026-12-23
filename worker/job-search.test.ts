@@ -156,12 +156,57 @@ describe('query construction', () => {
   );
 });
 
+describe('search keywords', () => {
+  const keywordFor = async (body: object) => {
+    const { calls } = await search({ body });
+    return calls[0].url.searchParams.get('Keyword');
+  };
+
+  test.each([
+    ['C++ Developer', 'C++ Developer'],
+    ['R&D Lab Tech', 'R&D Lab Tech'],
+    ['A/V Tech', 'A/V Tech'],
+    ['C# / .NET Developer, Sr.', 'C# / .NET Developer, Sr.'],
+    ["Driver's Helper", "Driver's Helper"],
+    ['Driver\u2019s Helper', "Driver's Helper"],
+    ['T\u00e9cnico de ba\u00f1os', 'T\u00e9cnico de ba\u00f1os'],
+    ['Cafe\u0301 Manager', 'Cafe\u0301 Manager'],
+    ['Cook (Line)\n\t2nd  shift', 'Cook Line 2nd shift'],
+    ['<script>alert(1)</script>', 'script alert 1 /script'],
+    ["Clerk'; DROP TABLE jobs", "Clerk' DROP TABLE jobs"],
+    ['Baker\u0000%00', 'Baker 00'],
+  ])('the role %p is searched as %p', async (targetRole, keyword) => {
+    expect(await keywordFor({ targetRole })).toBe(keyword);
+  });
+
+  test('a role with no letters or digits gives way to the next candidate', async () => {
+    const [job] = jobSearchBody.resume.experience;
+    expect(
+      await keywordFor({
+        targetRole: '(***) --',
+        resume: {
+          experience: [{ ...job, jobTitle: '???' }],
+          skills: { expertRecommended: ['Welding'], other: [] },
+        },
+      }),
+    ).toBe('Welding');
+    expect(
+      await keywordFor({
+        targetRole: '$$$',
+        resume: { summary: { summary: 'I work hard.' } },
+      }),
+    ).toBeNull();
+  });
+});
+
 describe('Opening invariants', () => {
   test('drops http links and expired Openings, and keeps one that closes later today', async () => {
     expect(
       await titlesFor([
         { title: 'Insecure', url: 'http://www.usajobs.gov/job/1' },
         { title: 'Malformed', url: 'not a url' },
+        { title: 'Username', url: 'https://usajobs.gov@phishing.example/1' },
+        { title: 'Password', url: 'https://:secret@phishing.example/1' },
         { title: 'Expired', closes: '2026-01-10T11:59:59' },
         { title: 'Closing', closes: '2026-01-10T12:00:01' },
       ]),
@@ -297,6 +342,32 @@ describe('Opening invariants', () => {
         { workMode: 'remote' },
       ),
     ).toEqual(['Remote#']);
+  });
+
+  test.each([
+    ['Cheyenne, Wyoming', []],
+    ['Wyoming', []],
+    ['Berlin, Germany', []],
+    ['Pueblo, Colorado', ['Remote#']],
+    ['Location Negotiable After Selection', ['Remote#']],
+    ['Location Negotiable After Selection, United States', ['Remote#']],
+    ['Anywhere in the U.S. (remote job)', ['Remote#']],
+    ['Nationwide', ['Remote#']],
+    ['Multiple Locations', ['Remote#']],
+    ['United States', ['Remote#']],
+    ['', ['Remote#']],
+  ])(
+    'a remote Opening with no structured location, shown at %p, leaves %p',
+    async (display, expected) => {
+      const item = { title: 'Remote#', remote: true, display, places: [] };
+      expect(await titlesFor([item])).toEqual(expected);
+    },
+  );
+
+  test('a location with no fields falls back to the display location', async () => {
+    const item = usaJobsItem({ remote: true, display: 'Cheyenne, Wyoming' });
+    item.MatchedObjectDescriptor.PositionLocation = [{} as never];
+    expect((await search({ items: [item] })).body.results).toEqual([]);
   });
 
   test('collapses copies by link and by employer, title and city, keeping the richer one', async () => {

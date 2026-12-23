@@ -12,6 +12,7 @@ import {
   formatPay,
   isUnitedStates,
   type OpeningPlace,
+  parsePlace,
   parseSourceDate,
   type PayPeriod,
 } from './opening.ts';
@@ -115,6 +116,14 @@ function toPlace({
   };
 }
 
+/** Falls back to the display location when no structured one names a state. */
+function placesOf({ PositionLocation, PositionLocationDisplay }: Descriptor) {
+  const places = PositionLocation.map(toPlace);
+  return places.some(({ state }) => state)
+    ? places
+    : [parsePlace(PositionLocationDisplay)];
+}
+
 function describe({ UserArea, QualificationSummary }: Descriptor) {
   const duties = collapseWhitespace(
     [UserArea?.Details?.MajorDuties ?? ''].flat().join(' '),
@@ -175,7 +184,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
       postedAt: parseSourceDate(descriptor.PublicationStartDate),
       closesAt: parseSourceDate(descriptor.ApplicationCloseDate),
       description,
-      places: descriptor.PositionLocation.map(toPlace),
+      places: placesOf(descriptor),
       locationNegotiable: [
         descriptor.PositionLocationDisplay,
         ...descriptor.PositionLocation.map(({ LocationName }) => LocationName),
@@ -204,14 +213,13 @@ export function createUsaJobsProvider({
       requestOpenings(
         'usajobs',
         { timeoutMs: USAJOBS_DEADLINE_MS, signal },
-        (deadline) =>
-          fetch(searchUrl(baseUrl, query), {
-            headers: {
-              'Authorization-Key': apiKey,
-              'User-Agent': userAgent,
-            },
-            signal: deadline,
-          }),
+        () => ({
+          url: searchUrl(baseUrl, query),
+          headers: {
+            'Authorization-Key': apiKey,
+            'User-Agent': userAgent,
+          },
+        }),
         (body) => {
           const items = responseSchema
             .parse(body)

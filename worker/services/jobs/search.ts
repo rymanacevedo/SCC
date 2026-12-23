@@ -143,8 +143,9 @@ async function searchTier(
       usage.providers[adapter.provider] = { status: 'cooldown', latencyMs: 0 };
       continue;
     }
+    const timeLeft = deadline - Date.now();
+    if (timeLeft <= 0) break;
     try {
-      const timeLeft = deadline - Date.now();
       return {
         openings: await observedSearch(adapter, query, retrieval, timeLeft),
       };
@@ -166,8 +167,9 @@ async function retrieveOpenings(
   query: JobQuery,
   retrieval: Retrieval,
 ) {
+  const usableTiers = tiersFor(tiers, query);
   const outcomes = await Promise.all(
-    tiersFor(tiers, query).map((tier) => searchTier(tier, query, retrieval)),
+    usableTiers.map((tier) => searchTier(tier, query, retrieval)),
   );
   retrieval.signal.throwIfAborted();
   const failed = outcomes.flatMap((outcome) =>
@@ -179,7 +181,8 @@ async function retrieveOpenings(
       ? failures[0]
       : new JobProvidersFailedError();
   }
-  retrieval.usage.partialSources = failed.length > 0;
+  retrieval.usage.partialSources =
+    failed.length > 0 || usableTiers.length < tiers.length;
   return outcomes.flatMap((outcome) =>
     'openings' in outcome ? outcome.openings : [],
   );
@@ -205,7 +208,7 @@ export async function searchJobs(
   },
 ): Promise<JobSearchResponse> {
   const searchedAt = new Date();
-  const candidates = selectCandidates(
+  const { candidates, dedupedCount } = selectCandidates(
     await retrieveOpenings(tiers, buildJobQuery(request), {
       usage,
       signal,
@@ -213,7 +216,7 @@ export async function searchJobs(
     }),
     { ...request, searchedAt },
   );
-  usage.dedupedCount = candidates.length;
+  usage.dedupedCount = dedupedCount;
   const respond = (
     results: JobSearchResponse['results'],
   ): JobSearchResponse => ({

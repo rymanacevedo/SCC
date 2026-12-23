@@ -26,7 +26,7 @@ const select = (openings: CandidateOpening[]) =>
     area: 'denver-metro',
     workMode: 'any',
     searchedAt,
-  });
+  }).candidates;
 
 test('a direct link outranks pay, pay outranks length and length outranks recency', () => {
   const copies = [

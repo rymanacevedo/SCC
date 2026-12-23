@@ -1,3 +1,4 @@
+import { parseHttpsUrl } from '../../../shared/https-url.ts';
 import type {
   ColoradoArea,
   JobSearchRequest,
@@ -37,9 +38,10 @@ export type SearchScope = Pick<JobSearchRequest, 'area' | 'workMode'> & {
 export const isUnitedStates = (country: string) =>
   /^(?:US|USA|United States)$/i.test(country.trim());
 
-const NO_PLACE = /^(?:anywhere|remote)$/i;
+const NO_PLACE =
+  /^(?:anywhere(?: in the (?:US|U\.S\.|United States))?(?: \(remote job\))?|remote|nationwide|multiple locations|location negotiable after selection)$/i;
 
-/** Reads "City, State"; the country and words like "Remote" name no place. */
+/** Reads "City, State"; the country and words like "Remote" or "Nationwide" name no place. */
 export function parsePlace(location: string): OpeningPlace {
   const parts = location
     .split(',')
@@ -83,12 +85,11 @@ export function formatPay(min: number, max: number, period: PayPeriod) {
 
 /**
  * The identity of an https link: no fragment, tracking parameters or trailing
- * slash. Undefined for anything else.
+ * slash. Undefined for anything else, a link with a username or password included.
  */
 export function canonicalUrl(value: string) {
-  if (!URL.canParse(value)) return undefined;
-  const url = new URL(value);
-  if (url.protocol !== 'https:') return undefined;
+  const url = parseHttpsUrl(value);
+  if (!url) return undefined;
   url.hash = '';
   const tracking = [...url.searchParams.keys()].filter((name) =>
     /^(?:utm_.*|gclid|fbclid)$/i.test(name),
@@ -199,7 +200,10 @@ function pooled(openings: CandidateOpening[]) {
   return openings.filter((opening) => kept.has(opening));
 }
 
-/** Applies every rule an Opening must pass before Match analysis, in source order. */
+/**
+ * Applies every rule an Opening must pass before Match analysis, in source order.
+ * `dedupedCount` counts the Openings left before the pool cap.
+ */
 export function selectCandidates(
   openings: CandidateOpening[],
   scope: SearchScope,
@@ -220,5 +224,6 @@ export function selectCandidates(
         DESCRIPTION_MAX_LENGTH,
       ),
     }));
-  return pooled(deduplicated(eligible, scope.area));
+  const unique = deduplicated(eligible, scope.area);
+  return { candidates: pooled(unique), dedupedCount: unique.length };
 }

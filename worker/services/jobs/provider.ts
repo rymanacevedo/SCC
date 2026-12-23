@@ -5,6 +5,7 @@ import type {
   JobSearchRequest,
   WorkMode,
 } from '../../../shared/schemas/jobs.ts';
+import { collapseWhitespace } from '../../../shared/text.ts';
 import { withDeadline } from '../../lib/deadline.ts';
 import type { CandidateOpening } from './opening.ts';
 
@@ -62,18 +63,27 @@ export const optionalField = <T extends z.ZodType>(schema: T) =>
 
 /**
  * Makes one attempt at a provider call. Any failure but a timeout or a
- * disconnect becomes a `JobProviderError`, so no URL or key reaches a log.
+ * disconnect becomes a `JobProviderError`, so no URL or key reaches a log. A
+ * redirect is a failure: following one would send the key headers to its target.
  */
 export const requestOpenings = (
   provider: JobProvider,
   { timeoutMs, signal }: { timeoutMs: number; signal?: AbortSignal },
-  send: (signal: AbortSignal) => Promise<Response>,
+  buildRequest: () => { url: string | URL } & Omit<
+    RequestInit,
+    'redirect' | 'signal'
+  >,
   read: (body: unknown) => ProviderResult,
 ) =>
   withDeadline({ upstream: provider, timeoutMs, signal }, async (deadline) => {
     let response: Response | undefined;
     try {
-      response = await send(deadline);
+      const { url, ...init } = buildRequest();
+      response = await fetch(url, {
+        ...init,
+        redirect: 'manual',
+        signal: deadline,
+      });
       if (response.ok) return read(await response.json());
     } catch {}
     throw new JobProviderError(
@@ -82,6 +92,16 @@ export const requestOpenings = (
       response?.headers.get('Retry-After') ?? undefined,
     );
   });
+
+/** Keeps only the characters job titles use; undefined when no letter or digit is left. */
+function searchKeywords(text = '') {
+  const keywords = collapseWhitespace(
+    text
+      .replaceAll('\u2019', "'")
+      .replace(/[^\p{L}\p{M}\p{N} \-/+#.&',]/gu, ' '),
+  );
+  return /[\p{L}\p{N}]/u.test(keywords) ? keywords : undefined;
+}
 
 export function buildJobQuery({
   area,
@@ -99,7 +119,7 @@ export function buildJobQuery({
     ...(skills?.other ?? []),
     ...education.map(({ degree }) => degree),
   ]
-    .map((text) => text?.trim())
+    .map(searchKeywords)
     .find(Boolean);
   return { area, workMode, role };
 }
