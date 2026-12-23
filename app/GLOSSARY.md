@@ -133,12 +133,16 @@ _Avoid_: fetcher, proxy, resource route, service
 The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
 _Avoid_: job board, job research page, variant A
 
+**Role focus**:
+The one text a job search sends to Job providers. It starts as the term the chosen Sections suggest (current job title, other job titles, skills, then degree) and follows the Section toggles until the user types or clears it; after that only the user changes it. Blank searches all jobs.
+_Avoid_: keyword, query, target job
+
 **Shortlist**:
 The Matched openings the user has saved on the Split Workbench, kept in memory by Opening id. It lasts across searches, and the ones missing from the latest results stay readable in their own list. It is cleared when the user leaves the page, and never stored or sent.
 _Avoid_: favorites, bookmarks, saved jobs
 
 **Job search failure**:
-Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. The Resume and Exports are never affected.
+Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. Retry sends the failed search again, whatever the form now says. The Resume and Exports are never affected.
 _Avoid_: search error, fallback
 
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).

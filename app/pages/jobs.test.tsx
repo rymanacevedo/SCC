@@ -85,12 +85,12 @@ test('a search sends the chosen preferences and only the submitted Sections, wit
   ]);
   const role = page.field<HTMLInputElement>('Role focus (optional)');
   expect(role.maxLength).toBe(120);
-  expect(role.placeholder).toBe('e.g. Developer');
+  expect(role.value).toBe('Developer');
   const described = page.container.querySelector(
     `#${role.getAttribute('aria-describedby')}`,
   );
   expect(described?.textContent).toBe(
-    'We send this to job boards as your search term. If you leave it blank, we send a job title, skill or degree from your Resume instead.',
+    'We send this to job boards as your search term. Leave it blank to search all jobs.',
   );
 
   await page.fill('Colorado area', 'pueblo');
@@ -128,6 +128,96 @@ test('a search sends the chosen preferences and only the submitted Sections, wit
     },
   ]);
   expect(JSON.stringify(api.calls)).not.toMatch(/Ada|Lovelace|02110|@/);
+});
+
+const [developer] = summaryUser.experience!;
+const past = { ...developer, currentlyEmployed: false };
+const LONG_TITLE = `${'Senior '.repeat(17)}Warehouse Associate`;
+test.each<[string, Partial<User>, string]>([
+  [
+    'the current job title',
+    {
+      experience: [
+        { ...past, jobTitle: 'Cook' },
+        { ...developer, jobTitle: 'Driver' },
+      ],
+      skills: { expertRecommended: ['Welding'], other: [] },
+    },
+    'Driver',
+  ],
+  ['a past job title', { experience: [{ ...past, jobTitle: 'Cook' }] }, 'Cook'],
+  [
+    'a recommended skill',
+    {
+      skills: { expertRecommended: ['Welding'], other: ['Typing'] },
+      education: [{ educationId: 'a', degree: 'Nursing' }],
+    },
+    'Welding',
+  ],
+  [
+    'another skill',
+    { skills: { expertRecommended: [], other: ['Typing'] } },
+    'Typing',
+  ],
+  [
+    'a degree',
+    { education: [{ educationId: 'a', degree: 'Nursing' }] },
+    'Nursing',
+  ],
+  ['nothing', { summary: { summary } }, ''],
+  [
+    'only the characters job boards are sent',
+    { experience: [{ ...developer, jobTitle: 'Cook (Line)\t2nd' }] },
+    'Cook Line 2nd',
+  ],
+  [
+    'the next candidate when a title has no letters or digits',
+    {
+      experience: [{ ...developer, jobTitle: '???' }],
+      skills: { expertRecommended: ['Welding'], other: [] },
+    },
+    'Welding',
+  ],
+  [
+    'a long title cut at a word to the role limit',
+    { experience: [{ ...developer, jobTitle: LONG_TITLE }] },
+    'Senior '.repeat(17).trim(),
+  ],
+])(
+  'the role starts as %s, and that is the term sent',
+  async (_name, sections, role) => {
+    const page = openWorkbench({
+      user: { info: summaryUser.info, ...sections },
+    });
+    const { value } = page.field<HTMLInputElement>('Role focus (optional)');
+    expect(value).toBe(role);
+    await page.search(found());
+    expect(api.calls[0].body?.targetRole).toBe(role || undefined);
+  },
+);
+
+test('the starting role follows the Sections turned on until the user types or clears it', async () => {
+  const page = openWorkbench();
+  const role = () =>
+    page.field<HTMLInputElement>('Role focus (optional)').value;
+  await page.press(page.toggle('Experience'));
+  expect(role()).toBe('TypeScript');
+  await page.press(page.toggle('Skills'));
+  expect(role()).toBe('');
+  await page.press(page.toggle('Experience'));
+  expect(role()).toBe('Developer');
+
+  await page.fill('Role focus (optional)', '');
+  await page.press(page.toggle('Skills'));
+  await page.press(page.toggle('Experience'));
+  expect(role()).toBe('');
+  await page.fill('Role focus (optional)', 'Driver');
+  await page.press(page.toggle('Experience'));
+  expect(role()).toBe('Driver');
+
+  await page.fill('Role focus (optional)', '');
+  await page.search(found());
+  expect(api.calls[0].body).not.toHaveProperty('targetRole');
 });
 
 test('Section toggles choose what is sent, and a search needs at least one', async () => {
@@ -564,6 +654,21 @@ test('a changed search replaces the one in flight, and the late reply is ignored
   expect(page.openings()).toHaveLength(1);
   expect(page.openings()[0].textContent).toContain('Office Assistant');
   expect(page.alerts()).toEqual([]);
+});
+
+test('Retry search names the term it resends once the form no longer shows it', async () => {
+  const page = openWorkbench();
+  await page.search(refused(502), found());
+  expect(page.alerts()[0]).not.toContain('repeats');
+  await page.press(page.toggle('Experience'));
+  expect(page.field<HTMLInputElement>('Role focus (optional)').value).toBe(
+    'TypeScript',
+  );
+  expect(page.alerts()[0]).toContain(
+    'Retry search repeats your last search, for “Developer”.',
+  );
+  await page.click('Retry search');
+  expect(api.calls[1].body).toEqual(api.calls[0].body);
 });
 
 test('leaving the workbench aborts the search in flight', async () => {

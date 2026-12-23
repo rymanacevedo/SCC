@@ -5,12 +5,12 @@ import type {
   JobSearchRequest,
   WorkMode,
 } from '../../../shared/schemas/jobs.ts';
-import { collapseWhitespace } from '../../../shared/text.ts';
+import { searchTerm } from '../../../shared/search-term.ts';
 import { withDeadline } from '../../lib/deadline.ts';
 import type { CandidateOpening } from './opening.ts';
 
 export type JobQuery = Pick<JobSearchRequest, 'area' | 'workMode'> & {
-  /** Search keywords; absent when the request names no role, skill or degree. */
+  /** Search keywords; absent when the request names no role, so the search covers all jobs. */
   role?: string;
 };
 
@@ -93,33 +93,12 @@ export const requestOpenings = (
     );
   });
 
-/** Keeps only the characters job titles use; undefined when no letter or digit is left. */
-function searchKeywords(text = '') {
-  const keywords = collapseWhitespace(
-    text
-      .replaceAll('\u2019', "'")
-      .replace(/[^\p{L}\p{M}\p{N} \-/+#.&',]/gu, ' '),
-  );
-  return /[\p{L}\p{N}]/u.test(keywords) ? keywords : undefined;
-}
-
-export function buildJobQuery({
+export const buildJobQuery = ({
   area,
   workMode,
   targetRole,
-  resume: { experience = [], skills, education = [] },
-}: JobSearchRequest): JobQuery {
-  const role = [
-    targetRole,
-    ...experience
-      .filter(({ currentlyEmployed }) => currentlyEmployed)
-      .map(({ jobTitle }) => jobTitle),
-    ...experience.map(({ jobTitle }) => jobTitle),
-    ...(skills?.expertRecommended ?? []),
-    ...(skills?.other ?? []),
-    ...education.map(({ degree }) => degree),
-  ]
-    .map(searchKeywords)
-    .find(Boolean);
-  return { area, workMode, role };
-}
+}: JobSearchRequest): JobQuery => ({
+  area,
+  workMode,
+  role: searchTerm(targetRole),
+});

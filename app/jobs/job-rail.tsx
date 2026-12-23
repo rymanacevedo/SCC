@@ -37,6 +37,7 @@ import {
   MATCH_SECTIONS,
   type MatchSection,
   matchableSections,
+  suggestedRole,
 } from './request.ts';
 
 type Search =
@@ -50,13 +51,6 @@ const legendClass = 'block text-sm font-medium text-gray-700';
 const controlClass =
   'mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 shadow-xs';
 
-function roleExample({ experience = [] }: User) {
-  const titled = experience.filter(({ jobTitle }) => jobTitle.trim());
-  const job =
-    titled.find(({ currentlyEmployed }) => currentlyEmployed) ?? titled[0];
-  return `e.g. ${job?.jobTitle.trim() ?? 'Office Assistant'}`;
-}
-
 function searchGuidance(built: BuiltJobSearch) {
   if (built.ok) return undefined;
   return built.overLimit
@@ -65,18 +59,19 @@ function searchGuidance(built: BuiltJobSearch) {
 }
 
 export function JobRail(handle: Handle<{ user: User }>) {
-  let preferences: JobSearchPreferences = {
+  let preferences: Omit<JobSearchPreferences, 'targetRole'> = {
     area: 'all-colorado',
     workMode: 'any',
-    targetRole: '',
   };
+  let typedRole: string | undefined;
   let excluded: readonly MatchSection[] = [];
   let search: Search = { state: 'idle' };
   let sending: AbortController | undefined;
   let shortlist: Shortlist = new Map();
 
-  function prefer(change: Partial<JobSearchPreferences>) {
+  function prefer({ targetRole, ...change }: Partial<JobSearchPreferences>) {
     preferences = { ...preferences, ...change };
+    typedRole = targetRole ?? typedRole;
     void handle.update();
   }
   function toggle(section: MatchSection) {
@@ -101,11 +96,15 @@ export function JobRail(handle: Handle<{ user: User }>) {
     void handle.update();
   }
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
+  const includedSections = () =>
+    matchableSections(handle.props.user).filter(isIncluded);
+  const currentRole = () =>
+    typedRole ?? suggestedRole(handle.props.user, includedSections());
   const build = () =>
     buildJobSearch(
       handle.props.user,
-      preferences,
-      matchableSections(handle.props.user).filter(isIncluded),
+      { ...preferences, targetRole: currentRole() },
+      includedSections(),
     );
 
   const isInFlight = (request: JobSearchRequest) =>
@@ -138,11 +137,13 @@ export function JobRail(handle: Handle<{ user: User }>) {
   return () => {
     const { user } = handle.props;
     const available = matchableSections(user);
+    const targetRole = currentRole();
     const built = build();
     const guidance = searchGuidance(built);
     const blocked = guidance !== undefined;
     const inFlight = built.ok && isInFlight(built.request);
     const failed = search.state === 'failed' ? search : undefined;
+    const failedRole = failed?.request.targetRole ?? '';
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
     const roleId = `${handle.id}-role`;
@@ -198,8 +199,8 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 type="text"
                 autoComplete="off"
                 maxLength={TARGET_ROLE_MAX_LENGTH}
-                value={preferences.targetRole}
-                placeholder={roleExample(user)}
+                value={targetRole}
+                placeholder="e.g. Office Assistant"
                 aria-describedby={roleHelpId}
                 className={controlClass}
                 mix={on('input', (event) =>
@@ -207,9 +208,8 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 )}
               />
               <p id={roleHelpId} className="mt-1 text-sm text-slate-600">
-                We send this to job boards as your search term. If you leave it
-                blank, we send a job title, skill or degree from your Resume
-                instead.
+                We send this to job boards as your search term. Leave it blank
+                to search all jobs.
               </p>
             </div>
           </div>
@@ -287,13 +287,21 @@ export function JobRail(handle: Handle<{ user: User }>) {
           <Alert tone="error">
             <p>{JOB_SEARCH_FAILURE_MESSAGES[failed.failure]}</p>
             {canRetryJobSearch(failed.failure) ? (
-              <Button
-                variant="outline"
-                className="mt-3 bg-white"
-                mix={on('click', () => void runSearch(failed.request))}
-              >
-                Retry search
-              </Button>
+              <>
+                {failedRole === targetRole.trim() ? null : (
+                  <p className="mt-2">
+                    Retry search repeats your last search, for{' '}
+                    {failedRole ? `“${failedRole}”` : 'all jobs'}.
+                  </p>
+                )}
+                <Button
+                  variant="outline"
+                  className="mt-3 bg-white"
+                  mix={on('click', () => void runSearch(failed.request))}
+                >
+                  Retry search
+                </Button>
+              </>
             ) : null}
           </Alert>
         ) : null}

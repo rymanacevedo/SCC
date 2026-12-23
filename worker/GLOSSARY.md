@@ -93,7 +93,7 @@ A real, externally retrieved Colorado job opportunity whose factual fields come 
 _Avoid_: listing, posting, job result
 
 ### Job provider
-A deterministic external source adapter that returns normalized Openings for a Colorado query. There are three: USAJOBS for federal Openings, and JSearch then Jooble for private-sector ones. Each gets one attempt under its own deadline (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
+A deterministic external source adapter that returns normalized Openings for a Colorado query. The query holds the area, the work arrangement and the role focus, and nothing else from the Resume. There are three: USAJOBS for federal Openings, and JSearch then Jooble for private-sector ones. Each gets one attempt under its own deadline (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 _Avoid_: scraper, feed client, job API
 
 ### Provider cooldown

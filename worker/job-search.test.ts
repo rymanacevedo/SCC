@@ -124,34 +124,21 @@ describe('query construction', () => {
     expect(calls[0].url.searchParams.get('LocationName')).toBe('Colorado');
   });
 
-  const past = {
-    ...jobSearchBody.resume.experience[0],
-    currentlyEmployed: false,
-  };
-  test.each([
-    [
-      'the current job',
-      {
-        experience: [
-          { ...past, jobTitle: 'Cook' },
-          { ...past, jobTitle: 'Driver', currentlyEmployed: true },
-        ],
-      },
-      'Driver',
-    ],
-    ['a past job', { experience: [{ ...past, jobTitle: 'Cook' }] }, 'Cook'],
-    [
-      'a skill',
-      { skills: { expertRecommended: ['Welding'], other: [] } },
-      'Welding',
-    ],
-    ['a degree', { education: [{ degree: 'Nursing' }] }, 'Nursing'],
-    ['no keyword', { summary: { summary: 'I work hard.' } }, null],
-  ])(
-    'without a target role the keyword is %s',
-    async (_name, resume, keyword) => {
-      const { calls } = await search({ body: { targetRole: ' ', resume } });
-      expect(calls[0].url.searchParams.get('Keyword')).toBe(keyword);
+  test.each([undefined, '', '  '])(
+    'the role %p sends no keyword and nothing from the Resume',
+    async (targetRole) => {
+      const { calls } = await search({
+        body: {
+          targetRole,
+          resume: {
+            ...jobSearchBody.resume,
+            skills: { expertRecommended: ['Welding'], other: [] },
+            education: [{ degree: 'Nursing' }],
+          },
+        },
+      });
+      expect(calls[0].url.searchParams.has('Keyword')).toBe(false);
+      expect(calls[0].url.href).not.toMatch(/Office|Welding|Nursing/);
     },
   );
 });
@@ -179,20 +166,10 @@ describe('search keywords', () => {
     expect(await keywordFor({ targetRole })).toBe(keyword);
   });
 
-  test('a role with no letters or digits gives way to the next candidate', async () => {
-    const [job] = jobSearchBody.resume.experience;
+  test('a role with no letters or digits sends no keyword', async () => {
     expect(
       await keywordFor({
         targetRole: '(***) --',
-        resume: {
-          experience: [{ ...job, jobTitle: '???' }],
-          skills: { expertRecommended: ['Welding'], other: [] },
-        },
-      }),
-    ).toBe('Welding');
-    expect(
-      await keywordFor({
-        targetRole: '$$$',
         resume: { summary: { summary: 'I work hard.' } },
       }),
     ).toBeNull();

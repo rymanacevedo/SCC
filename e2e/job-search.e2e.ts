@@ -29,6 +29,8 @@ const openings = (page: Page) =>
   page.$$eval(`${RAIL} ol > li h3 .font-semibold`, (titles) =>
     titles.map((title) => title.textContent),
   );
+const roleValue = (page: Page) =>
+  page.$eval(ROLE, (input) => (input as HTMLInputElement).value);
 const savedCount = (page: Page) =>
   page.$eval(`${RAIL} h2 + [role="status"]`, (badge) => badge.textContent);
 
@@ -59,6 +61,7 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
     await waitPath(page, '/jobs');
     await waitText(page, 'Colorado job matching');
 
+    expect(await roleValue(page)).toBe('Warehouse Associate');
     await page.select(AREA, 'denver-metro');
     await clickLabel(page, 'Find matching jobs');
     await waitText(page, '3 matching openings');
@@ -134,9 +137,10 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
     await waitText(page, 'No openings fit this search right now.');
     await clickLabel(page, 'Widen search');
     await waitText(page, '3 matching openings');
-    expect(
-      await page.$eval(ROLE, (input) => (input as HTMLInputElement).value),
-    ).toBe('');
+    expect(await roleValue(page)).toBe('');
+    expect(await providerCalls('jobs in Denver, Colorado')).toEqual([
+      'jsearch 200',
+    ]);
     expect(await savedCount(page)).toBe('2 saved');
 
     expect(errors).toEqual([]);
