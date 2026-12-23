@@ -140,7 +140,11 @@ export function createSyncStorage(
     rebase(versionId: string | undefined) {
       const state = read();
       return state
-        ? write({ ...state, baseVersionId: versionId, savedContent: undefined })
+        ? write({
+            baseVersionId: versionId,
+            savedContent: undefined,
+            localRevision: state.localRevision,
+          })
         : false;
     },
     planSave(

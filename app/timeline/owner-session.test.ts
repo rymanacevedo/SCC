@@ -22,7 +22,7 @@ const OTHER_OWNER = 'b'.repeat(64);
 
 function browser() {
   const clock = { now: START };
-  let timers: { run: () => void; at: number }[] = [];
+  let timers: { run: () => void; at: number; delayMs: number }[] = [];
   let links: SessionChannel[] = [];
   const frozen = new Set<SessionChannel>();
 
@@ -100,7 +100,7 @@ function browser() {
         };
       },
       schedule(run, delayMs) {
-        const timer = { run, at: clock.now + delayMs };
+        const timer = { run, at: clock.now + delayMs, delayMs };
         timers = [...timers, timer];
         return () => {
           timers = timers.filter((candidate) => candidate !== timer);
@@ -187,6 +187,8 @@ function browser() {
   return {
     clock,
     tab,
+    queryTimers: () =>
+      timers.filter(({ delayMs }) => delayMs === UNSAVED_QUERY_MS).length,
     async advance(ms: number) {
       const until = clock.now + ms;
       for (;;) {
@@ -702,6 +704,33 @@ test('a tab of the same owner that cannot answer is counted as unsaved work it m
   await shared.advance(UNSAVED_QUERY_MS);
   expect(answer).toEqual({ here: false, elsewhere: 'unknown' });
   expect(other.keys()).toEqual(ALL);
+});
+
+test('wipe and stop immediately settle pending cross-tab unsaved queries and cancel their timers', async () => {
+  for (const action of ['wipe', 'stop'] as const) {
+    const shared = browser();
+    const { tab } = signedInTab(shared);
+    tab.storage.clearDrafts();
+    const { tab: other } = signedInTab(shared);
+    other.storage.clearDrafts();
+    other.freeze();
+
+    const queryTimersBefore = shared.queryTimers();
+    let answer: unknown;
+    void tab.session.unsavedInBrowser().then((found) => {
+      answer = found;
+    });
+    await settle();
+    expect(answer).toBeUndefined();
+    expect(shared.queryTimers()).toBe(queryTimersBefore + 1);
+
+    if (action === 'wipe') await tab.session.signOut();
+    else tab.session.stop();
+    await settle();
+
+    expect(answer).toEqual({ here: false, elsewhere: 'unknown' });
+    expect(shared.queryTimers()).toBe(queryTimersBefore);
+  }
 });
 
 test('a tab that closed or signed out is no longer asked', async () => {

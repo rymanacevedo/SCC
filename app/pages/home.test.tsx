@@ -481,3 +481,37 @@ test('an unfamiliar Sign-in email can take the local work once the owner says so
   });
   expect(home.navigations).toEqual(['/summary']);
 });
+
+test('an unfamiliar Sign-in email over an over-cap local Resume shows the cap error and offers no save', async () => {
+  storeLocal({
+    user: {
+      ...summaryUser,
+      education: ['a', 'b', 'c', 'd'].map((educationId) => ({ educationId })),
+    },
+  });
+  const home = mount();
+  await verify(home, null);
+
+  expect(home.dialog.open).toBe(true);
+  expect(home.dialog.textContent).toContain(
+    'No saved resume for this email yet',
+  );
+  expect(home.dialog.textContent).toContain('You can add up to three schools.');
+  expect(home.button('Save this resume under this email')).toBeUndefined();
+  expect(home.button('Keep working here without saving')).toBeDefined();
+  expect(api.calls).toHaveLength(2);
+});
+
+test('an unfamiliar Sign-in email over a Draft-only local Resume offers no save', async () => {
+  storeLocal({ drafts: { education: { schoolName: 'Draft School' } } });
+  const home = mount();
+  await verify(home, null);
+
+  expect(home.dialog.open).toBe(true);
+  expect(home.dialog.textContent).toContain(
+    'No saved resume for this email yet',
+  );
+  expect(home.button('Save this resume under this email')).toBeUndefined();
+  expect(home.button('Keep working here without saving')).toBeDefined();
+  expect(api.calls).toHaveLength(2);
+});
