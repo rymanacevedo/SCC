@@ -343,6 +343,22 @@ for (const [provider, urlType, label] of [
   });
 }
 
+test('the apply link of an open card explains the external site and the Export', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening(), second));
+  const help =
+    'Opens an external site in a new tab. Export your Resume above if you need a file to upload.';
+  const [first, last] = page.openings();
+  const describedBy = first
+    .querySelector('a')!
+    .getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  expect(first.querySelector(`[id="${describedBy}"]`)?.textContent).toBe(help);
+  expect(last.textContent).not.toContain(help);
+  await page.press(last.querySelector('button')!);
+  expect(last.textContent).toContain(help);
+});
+
 test('a telework-eligible Opening says so and is not called hybrid', async () => {
   const page = openWorkbench();
   await page.search(found(matchedOpening({ workMode: 'telework' })));
@@ -527,8 +543,13 @@ test('missing sources are noted beside the results, only when some are missing',
   }
 });
 
-test('the rail links to Colorado fair-chance boards', () => {
+test('the rail says results are not pre-verified as fair-chance, and links to boards without passing anything on', async () => {
   const page = openWorkbench();
+  await page.fill('Colorado area', 'pueblo');
+  await page.fill('Role focus (optional)', 'Driver');
+  expect(page.text()).toContain(
+    'Colorado search results here come from general job boards and are not pre-verified as fair-chance.',
+  );
   for (const [label, href] of [
     ['Honest Jobs', 'https://www.honestjobs.com'],
     ['Connecting Colorado', 'https://www.connectingcolorado.gov'],
@@ -536,7 +557,7 @@ test('the rail links to Colorado fair-chance boards', () => {
     const board = link(page.container, `${label} ↗`)!;
     expect(board.getAttribute('href')).toBe(href);
     expect(board.target).toBe('_blank');
-    expect(board.rel).toContain('noopener');
+    expect(board.rel).toBe('noopener noreferrer');
   }
 });
 
@@ -603,19 +624,76 @@ for (const [name, reply, message] of [
   });
 }
 
-test('Retry search resends the search that failed after the form has changed', async () => {
+const retryNotice = (page: ReturnType<typeof openWorkbench>) => {
+  const id = page.button('Retry search')?.getAttribute('aria-describedby');
+  return id && page.container.querySelector(`#${id}`)?.textContent;
+};
+
+test('Retry search keeps the failed preferences but leaves out a Section deselected since, and says so', async () => {
   const page = openWorkbench();
   await page.fill('Role focus (optional)', 'Records Clerk');
   await page.search(refused(502), found(matchedOpening()));
+  expect(retryNotice(page)).toBeFalsy();
+  await page.press(page.toggle('Experience'));
+  expect(retryNotice(page)).toBe(
+    'Retry search looks for “Records Clerk”. Colorado area: All Colorado. Work arrangement: Any. Matching with: Skills, Education, Summary.',
+  );
   await page.fill('Colorado area', 'pueblo');
   await page.fill('Role focus (optional)', 'Driver');
-  for (const section of ['Experience', 'Skills', 'Education', 'Summary'])
-    await page.press(page.toggle(section));
   await page.click('Retry search');
+
   expect(page.openings()).toHaveLength(1);
   expect(api.calls).toHaveLength(2);
-  expect(api.calls[1].body).toEqual(api.calls[0].body);
+  const { resume: sent, ...preferences } = api.calls[0].body as {
+    resume: Record<string, unknown>;
+  };
+  const { experience, ...kept } = sent;
+  expect(experience).toBeDefined();
+  expect(api.calls[1].body).toEqual({ ...preferences, resume: kept });
   expect(page.field<HTMLSelectElement>('Colorado area').value).toBe('pueblo');
+});
+
+test('Retry search sends nothing while every Section is deselected, and works once one is back', async () => {
+  const page = openWorkbench();
+  await page.search(refused(502), found(matchedOpening()));
+  for (const section of ['Experience', 'Skills', 'Education', 'Summary'])
+    await page.press(page.toggle(section));
+  expect(page.button('Retry search')?.disabled).toBe(true);
+  expect(retryNotice(page)).toBe(
+    "Retry search can't be sent yet. Select at least one Section to search.",
+  );
+  await page.click('Retry search');
+  expect(api.calls).toHaveLength(1);
+
+  await page.press(page.toggle('Summary'));
+  await page.click('Retry search');
+  expect(api.calls).toHaveLength(2);
+  expect(api.calls[1].body?.resume).toEqual({ summary: { summary } });
+});
+
+test('Retry search never sends a Section deselected while the failing search was in flight', async () => {
+  const page = openWorkbench();
+  const reply = Promise.withResolvers<Response>();
+  await page.search(() => reply.promise, found());
+  await page.press(page.toggle('Experience'));
+  reply.resolve(Response.json({ error: 'down' }, { status: 502 }));
+  await page.settle();
+  await page.settle();
+  expect(retryNotice(page)).toContain('Matching with: Skills, Education');
+  await page.click('Retry search');
+  expect(api.calls[1].body?.resume).not.toHaveProperty('experience');
+});
+
+test('Retry search says what it repeats when only the form preferences have changed', async () => {
+  const page = openWorkbench();
+  await page.fill('Role focus (optional)', '');
+  await page.search(refused(502), found());
+  await page.fill('Colorado area', 'pueblo');
+  expect(retryNotice(page)).toBe(
+    'Retry search looks for all jobs. Colorado area: All Colorado. Work arrangement: Any. Matching with: Experience, Skills, Education, Summary.',
+  );
+  await page.click('Retry search');
+  expect(api.calls[1].body).toEqual(api.calls[0].body);
 });
 
 for (const [name, reply, message] of [
@@ -662,21 +740,6 @@ test('a changed search replaces the one in flight, and the late reply is ignored
   expect(page.openings()).toHaveLength(1);
   expect(page.openings()[0].textContent).toContain('Office Assistant');
   expect(page.alerts()).toEqual([]);
-});
-
-test('Retry search names the term it resends once the form no longer shows it', async () => {
-  const page = openWorkbench();
-  await page.search(refused(502), found());
-  expect(page.alerts()[0]).not.toContain('repeats');
-  await page.press(page.toggle('Experience'));
-  expect(page.field<HTMLInputElement>('Role focus (optional)').value).toBe(
-    'TypeScript',
-  );
-  expect(page.alerts()[0]).toContain(
-    'Retry search repeats your last search, for “Developer”.',
-  );
-  await page.click('Retry search');
-  expect(api.calls[1].body).toEqual(api.calls[0].body);
 });
 
 test('leaving the workbench aborts the search in flight', async () => {
