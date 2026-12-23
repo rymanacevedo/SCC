@@ -1,8 +1,8 @@
 # Job search: rollout and rollback
 
 The SCC [Flagship](./feature-flags.md) flag `jobSearchDemo` defaults to **off**.
-It controls the **Find matching jobs** link on Preview, the `/jobs` page and
-`POST /api/jobs/search`. A person runs every step here. Turn the flag on only
+It controls the **Find matching jobs** link and callout on Preview, the `/jobs`
+page and `POST /api/jobs/search`. A person runs every step here. Turn the flag on only
 after the open checks and gates 1 to 4 are done.
 
 `APP_ID` is `60edd5e7-cc0b-4bb1-a9cd-db6decd34208`. Run commands from the repo root.
@@ -50,15 +50,15 @@ The pass bars have not been measured. See gate 3.
 
 ### Product and content review
 
-- **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) says answers
-  go to the AI provider. Job search also sends a search term to the Job providers:
+- **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) covers
+  what job search sends to the Job providers and the AI provider, external links, and
+  the anonymous job-search totals. Job search sends a search term to the Job providers:
   the role focus. That field starts blank. The User types in it or picks a Role idea,
   and can edit or clear it before searching. A blank field searches all jobs, and
   nothing from the Resume goes to a Job provider on its own. Role ideas send the chosen
   Sections and any typed interests to the AI provider only.
   The chosen area and work arrangement are sent too. The role field on `/jobs` says
-  that its text goes to job boards. The maintainer decides the privacy page's wording; that page
-  has not been changed.
+  that its text goes to job boards. The maintainer approves the privacy page's final wording.
 - **Area table.** Someone who knows Colorado reviews the cities, hubs and radius
   values in [areas.ts](../../worker/services/jobs/areas.ts). A city missing from its
   area is dropped from that area's results.

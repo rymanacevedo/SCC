@@ -11,19 +11,14 @@ import {
 } from '../../shared/schemas/jobs.ts';
 import type { RoleIdea } from '../../shared/schemas/role-ideas.ts';
 import { searchJobs } from '../api.ts';
-import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
 import { classes } from '../ui/classes.ts';
 import { Spinner } from '../ui/spinner.tsx';
 import type { User } from '../user.ts';
 import { EmptyMatches } from './empty-matches.tsx';
-import {
-  canRetryJobSearch,
-  JOB_SEARCH_FAILURE_MESSAGES,
-  type JobSearchFailure,
-  jobSearchFailure,
-} from './failure.ts';
+import { FailedSearch } from './failed-search.tsx';
+import { type JobSearchFailure, jobSearchFailure } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
 import {
@@ -122,9 +117,18 @@ export function JobRail(handle: Handle<{ user: User }>) {
   const build = () =>
     buildJobSearch(handle.props.user, preferences, includedSections());
 
+  /** The failed search's preferences with the Sections selected now (#422). */
+  const buildRetry = ({ area, workMode, targetRole = '' }: JobSearchRequest) =>
+    buildJobSearch(
+      handle.props.user,
+      { area, workMode, targetRole },
+      includedSections(),
+    );
+
+  const isSameSearch = (one: JobSearchRequest, other: JobSearchRequest) =>
+    JSON.stringify(one) === JSON.stringify(other);
   const isInFlight = (request: JobSearchRequest) =>
-    search.state === 'searching' &&
-    JSON.stringify(request) === JSON.stringify(search.request);
+    search.state === 'searching' && isSameSearch(request, search.request);
 
   function searchFromForm() {
     const built = build();
@@ -144,6 +148,11 @@ export function JobRail(handle: Handle<{ user: User }>) {
       : { state: 'failed', request, failure: jobSearchFailure(result) };
     void handle.update();
   }
+  function retrySearch() {
+    if (search.state !== 'failed') return;
+    const retry = buildRetry(search.request);
+    if (retry.ok) void runSearch(retry.request);
+  }
   function widenSearch() {
     prefer({ workMode: 'any', targetRole: '' });
     searchFromForm();
@@ -158,7 +167,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
     const blocked = guidance !== undefined;
     const inFlight = built.ok && isInFlight(built.request);
     const failed = search.state === 'failed' ? search : undefined;
-    const failedRole = failed?.request.targetRole ?? '';
+    const retry = failed && buildRetry(failed.request);
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
     const roleHelpId = `${handle.id}-role-help`;
@@ -307,27 +316,19 @@ export function JobRail(handle: Handle<{ user: User }>) {
             <Spinner label="Matching Colorado jobs to your Resume…" />
           </div>
         ) : null}
-        {failed ? (
-          <Alert tone="error">
-            <p>{JOB_SEARCH_FAILURE_MESSAGES[failed.failure]}</p>
-            {canRetryJobSearch(failed.failure) ? (
-              <>
-                {failedRole === targetRole.trim() ? null : (
-                  <p className="mt-2">
-                    Retry search repeats your last search, for{' '}
-                    {failedRole ? `“${failedRole}”` : 'all jobs'}.
-                  </p>
-                )}
-                <Button
-                  variant="outline"
-                  className="mt-3 bg-white"
-                  mix={on('click', () => void runSearch(failed.request))}
-                >
-                  Retry search
-                </Button>
-              </>
-            ) : null}
-          </Alert>
+        {failed && retry ? (
+          <FailedSearch
+            failure={failed.failure}
+            retry={retry.ok ? retry.request : undefined}
+            unchanged={
+              retry.ok &&
+              built.ok &&
+              isSameSearch(retry.request, failed.request) &&
+              isSameSearch(retry.request, built.request)
+            }
+            guidance={searchGuidance(retry)}
+            onRetry={retrySearch}
+          />
         ) : null}
         {search.state === 'done' ? (
           <MatchedOpenings

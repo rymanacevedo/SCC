@@ -146,7 +146,7 @@ The Matched openings the user has saved on the Split Workbench, kept for the cur
 _Avoid_: favorites, bookmarks, saved jobs
 
 **Job search failure**:
-Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. Retry sends the failed search again, whatever the form now says. The Resume and Exports are never affected.
+Why a search on the Split Workbench returned nothing to read. It follows Suggestion failure: a connection, provider or verification failure offers Retry, while a regional restriction, a request limit or refused input does not. Retry repeats the failed search's Colorado area, Work arrangement and Role focus, whatever the form now says, but matches with the Sections selected now: it never sends a deselected Section, and cannot be sent while the selection is empty or too long. The Resume and Exports are never affected.
 _Avoid_: search error, fallback
 
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
