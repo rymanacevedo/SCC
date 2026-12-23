@@ -1,4 +1,4 @@
-import { brainstormRoleIdeas } from '../worker/services/role-ideas.ts';
+import { generateRoleIdeas } from '../worker/services/role-ideas.ts';
 import type { RoleIdeaFixture } from './fixtures/role-ideas.ts';
 import type { GradeInput } from './judged-eval.ts';
 import { json, renderJudgedReport } from './judged-report.ts';
@@ -47,7 +47,7 @@ export const runRoleIdeasEval = (
       judgementSchema: roleIdeasJudgementSchema,
       generate: async ({ input: request }, model, observeUsage) => ({
         status: 'completed',
-        ...(await brainstormRoleIdeas(request, model, undefined, observeUsage)),
+        ...(await generateRoleIdeas(request, model, undefined, observeUsage)),
       }),
       judgeInput: ({ input: { interests, resume } }, { ideas }) => ({
         interests,

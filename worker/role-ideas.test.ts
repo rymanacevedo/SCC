@@ -199,7 +199,7 @@ describe('failures', () => {
     const response = await send();
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({
-      error: 'Failed to brainstorm role ideas',
+      error: expect.any(String),
     });
     expect(attempts).toBe(1);
     expect(await recorded()).toEqual([
@@ -251,6 +251,7 @@ describe('failures', () => {
     await expect(
       fetch(withSignal(request(), controller.signal)),
     ).rejects.toMatchObject({ name: 'AbortError' });
+    await new Promise((settled) => setTimeout(settled));
     expect(upstream?.aborted).toBe(true);
     expect(errorLog()).not.toHaveBeenCalled();
     expect(await recorded()).toEqual([

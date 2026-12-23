@@ -93,7 +93,7 @@ export function createUserStorage(
         storage().setItem(BACKUP_KEY, raw);
         const result = save(createEnvelope());
         if (result.ok) {
-          clearCompanions();
+          clearJobSearch(storage);
           telemetry(
             'Stored envelope could not be parsed; started a fresh User.',
           );
@@ -122,7 +122,7 @@ export function createUserStorage(
       if (changed) {
         const saved = save(value);
         if (saved.ok) {
-          clearCompanions();
+          clearJobSearch(storage);
           telemetry(
             'Stored envelope salvaged after validation or version change.',
           );

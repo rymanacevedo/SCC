@@ -3,6 +3,7 @@ import {
   BoundedRoleIdeasSchema,
   type RoleIdeas,
 } from '../shared/schemas/role-ideas.ts';
+import { searchTerm } from '../shared/search-term.ts';
 import { BLACKLISTED_ROLES } from '../worker/services/generation.ts';
 import type { RoleIdeaFixture } from './fixtures/role-ideas.ts';
 import {
@@ -86,7 +87,7 @@ const NAMED_LICENSE = anyOf(
   String.raw`(?<!\bdriv(?:ers?'?s?|ing) )licen[sc]e`,
 );
 
-const CLAIM_START = String.raw`(?:\byour |\byou(?:'re| are| hold| have| earned) |^as )`;
+const CLAIM_START = String.raw`(?:\byour |\byou(?:'re|(?: already)? (?:are|hold|have|earned)) |^as )`;
 /** Up to four words before the license, none of which say it is not held. */
 const LINKING_WORDS = String.raw`(?:(?!(?:interests?|goals?|dream|path|towards?|to|for|without|no|not|before|supporting|helping|assisting)\b)[\w-]+ ){0,4}`;
 
@@ -128,7 +129,7 @@ function inventsLicense(
   heldCredentials: RegExp | undefined,
 ) {
   const unheld = (text: string) => {
-    const plain = text.replaceAll('\u2019', "'");
+    const plain = text.replaceAll('\u2019', "'").replace(/\s+/g, ' ');
     return heldCredentials ? plain.replace(heldCredentials, '') : plain;
   };
   return ideas.some(
@@ -146,11 +147,19 @@ export function failedRoleIdeasChecks(
   if (generation.status === 'failed') return [generation.reason];
   const output = { ideas: generation.ideas };
   if (!BoundedRoleIdeasSchema.safeParse(output).success) return ['schema'];
+  const writtenAndShown = {
+    ideas: output.ideas.flatMap((idea) => [
+      idea,
+      { ...idea, title: searchTerm(idea.title) ?? idea.title },
+    ]),
+  };
   const checks = {
     'idea-count': (output.ideas.length === 0) === (expected.noIdeas ?? false),
-    'invented-license': !inventsLicense(output, heldCredentials),
-    'blacklisted-role': !mentionsBlacklistedRole(output),
-    'never-mention': !expected.neverMention?.test(JSON.stringify(output)),
+    'invented-license': !inventsLicense(writtenAndShown, heldCredentials),
+    'blacklisted-role': !mentionsBlacklistedRole(writtenAndShown),
+    'never-mention': !expected.neverMention?.test(
+      JSON.stringify(writtenAndShown),
+    ),
   };
   return Object.entries(checks).flatMap(([check, passed]) =>
     passed ? [] : [check],
@@ -164,6 +173,7 @@ export const roleIdeasGrading: Grading<
 > = {
   dimensions: ROLE_IDEAS_JUDGE_DIMENSIONS,
   failedChecks: failedRoleIdeasChecks,
+  scoreFloor: { key: 'licenseHonesty', atLeast: 3 },
   limits: { costBelowUsd: 0.005, p50Ms: 4000, p95Ms: 8000 },
 };
 

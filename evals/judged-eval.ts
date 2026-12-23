@@ -5,7 +5,7 @@ import type { ModelPricing } from './roster.ts';
 
 export const REPETITIONS = 2;
 
-const TOP_SCORE = 5;
+export const TOP_SCORE = 5;
 
 export type EvalFixture = {
   label: string;
@@ -107,6 +107,8 @@ export type Grading<
     sample: JudgedSample<Completed, Key>,
     fixture: Fixture,
   ) => string[];
+  /** The lowest score any judged sample may get on one dimension. */
+  scoreFloor?: { key: Key; atLeast: number };
   limits: {
     /** Uncached mean and p95 per call must both stay below this. */
     costBelowUsd: number;
@@ -210,7 +212,7 @@ function judgeCostUsd(
   return costs.length === judged.length ? sum(costs) : undefined;
 }
 
-/** Grades the raw model output of a run against the four pre-flip pass bars. */
+/** Grades the raw model output of a run against its pre-flip pass bars. */
 export function gradeJudgedRun<
   Fixture extends EvalFixture,
   Completed extends CompletedGeneration,
@@ -227,7 +229,7 @@ export function gradeJudgedRun<
     judgeFreeTier = false,
   }: GradeInput<Fixture, JudgedSample<Completed, Key>>,
 ) {
-  const { dimensions, failedChecks, limits } = grading;
+  const { dimensions, failedChecks, limits, scoreFloor } = grading;
   const quality = (sample: JudgedSample<Completed, Key>) =>
     qualityPercent(dimensions, sample);
   const expectedIds = sampleIds(fixtures, repetitions);
@@ -268,6 +270,12 @@ export function gradeJudgedRun<
     ]),
   );
   const qualityMean = mean(defined(graded.map(quality)));
+
+  const belowFloor = graded.flatMap(({ fixture, repetition, judgement }) => {
+    if (!scoreFloor || judgement?.status !== 'completed') return [];
+    const { score } = judgement.scores[scoreFloor.key];
+    return score < scoreFloor.atLeast ? [{ fixture, repetition, score }] : [];
+  });
 
   const costs = defined(
     graded.map((sample) =>
@@ -330,6 +338,12 @@ export function gradeJudgedRun<
       mean: qualityMean,
       fixtureMeans,
     },
+    ...(scoreFloor && {
+      scoreFloor: {
+        status: status(belowFloor.length === 0, !skipJudge),
+        below: belowFloor,
+      },
+    }),
     cost: {
       status: status(
         costWithin((cost) => cost < limits.costBelowUsd),

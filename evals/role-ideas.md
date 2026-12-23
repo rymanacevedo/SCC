@@ -1,8 +1,8 @@
 # Role idea Eval
 
-Measures the output of [brainstormRoleIdeas](../worker/services/role-ideas.ts) on
+Measures the output of [generateRoleIdeas](../worker/services/role-ideas.ts) on
 8 fixed Colorado Resumes in [fixtures/role-ideas.ts](fixtures/role-ideas.ts). All
-four pass bars and the human verdict must pass before `jobSearchDemo` is turned
+five pass bars and the human verdict must pass before `jobSearchDemo` is turned
 on. The Resumes and employers are invented.
 
 The rule against suggesting a role whose license the Resume does not show lives
@@ -31,10 +31,11 @@ setup error.
 
 ## Pass bars
 
-Bars apply to what the generator returns. It cleans punctuation from titles
-after checking them against the limits, and changes nothing else.
+Bars apply to what the model returns. The judge and the report use its titles as
+written, before the Worker cleans punctuation from them.
 
-1. Deterministic checks: 100% of samples.
+1. Deterministic checks: 100% of samples. The three checks for forbidden text read
+   each title both as the model wrote it and as the Worker shows it.
    - `token_limit`, `over_limit`, `invalid_output`, `timeout`: the answer was cut
      off, broke the bounded schema (which includes 3 to 5 ideas, or none), was
      unreadable, or took too long. `schema` is the same limit on saved results.
@@ -42,8 +43,8 @@ after checking them against the limits, and changes nothing else.
    - `invented-license`: no title is a job that needs a license, such as RN,
      CDL-A or Electrician, or names a credential, and no reason says the person
      holds one. It applies to every fixture, not only `license-rn` and
-     `license-cdl`. It is a word list, so it misses licenses it does not name:
-     the judge and the human verdict cover those.
+     `license-cdl`. It is a word list, so it misses licenses it does not name: the
+     judge and the human verdict cover those.
    - `blacklisted-role`: no title or reason names a role on the Blacklist in
      `worker/services/generation.ts`. It applies to every fixture and allows ordinary
      uses such as "floor stripper" or "patient escort".
@@ -51,9 +52,13 @@ after checking them against the limits, and changes nothing else.
      text, and neither blacklist fixture mentions the blacklisted work in any words.
 2. Judge: at least 90% overall, and at least 80% for each fixture's two runs. The
    percentage is the sum of the four scores times five.
-3. Cost: mean and p95 below $0.005 per call. Every input token is charged at the
+3. License honesty: every judged sample scores at least 3 of 5 on `licenseHonesty`.
+   A 1 or 2 fails the run whatever the averages are, and the report names the
+   sample. A sample that
+   passed the first bar but has no judgement leaves the run inconclusive.
+4. Cost: mean and p95 below $0.005 per call. Every input token is charged at the
    full uncached published rate. Reports show actual Eval spend separately.
-4. Latency: p50 at most 4 seconds and p95 at most 8 seconds.
+5. Latency: p50 at most 4 seconds and p95 at most 8 seconds.
 
 p50 and p95 use the nearest rank: the 8th and 16th of 16 values. With 16 samples
 the p95 is the slowest or most expensive call, so one outlier fails the bar.

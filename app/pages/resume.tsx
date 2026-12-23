@@ -23,8 +23,16 @@ export interface ResumeProps {
 
 export function ResumePage(handle: Handle<ResumeProps>) {
   let callout: 'waiting' | 'shown' | 'dismissed' = 'waiting';
+  function offersJobs() {
+    const { user } = handle.props;
+    return (
+      user !== undefined &&
+      flags.current().jobSearchDemo &&
+      matchableSections(user).length > 0
+    );
+  }
   function revealCallout() {
-    if (callout !== 'waiting' || handle.signal.aborted) return;
+    if (callout !== 'waiting' || handle.signal.aborted || !offersJobs()) return;
     callout = 'shown';
     void handle.update();
   }
@@ -37,10 +45,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
   });
   return () => {
     const { outline, user, error } = handle.props;
-    const offersJobs =
-      user !== undefined &&
-      flags.current().jobSearchDemo &&
-      matchableSections(user).length > 0;
+    const jobsOffered = offersJobs();
     return (
       <div
         className={classes(
@@ -63,7 +68,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
             ) : null
           }
           trailing={
-            offersJobs ? (
+            jobsOffered ? (
               <ButtonLink href={JOBS_PAGE} variant="add">
                 Find matching jobs
               </ButtonLink>
@@ -71,7 +76,7 @@ export function ResumePage(handle: Handle<ResumeProps>) {
           }
         />
         <div aria-live="polite">
-          {offersJobs && callout === 'shown' ? (
+          {jobsOffered && callout === 'shown' ? (
             <NextStepCallout onDismiss={dismissCallout} />
           ) : null}
         </div>
