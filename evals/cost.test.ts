@@ -73,7 +73,8 @@ describe('extractUsage', () => {
       inputTokens: 100,
       outputTokens: 45,
     });
-    expect('reasoningTokens' in withoutReasoning!).toBe(false);
+    expect(withoutReasoning).toBeDefined();
+    expect('reasoningTokens' in (withoutReasoning ?? {})).toBe(false);
   });
 
   test('returns undefined when input or output tokens are missing', () => {
@@ -94,7 +95,10 @@ describe('extractUsage', () => {
       }),
     ).toBeUndefined();
   });
-  test('tokenUsageSchema parses legacy and reasoning-token usage objects', () => {
+});
+
+describe('tokenUsageSchema', () => {
+  test('parses legacy and reasoning-token usage objects', () => {
     expect(
       tokenUsageSchema.parse({ inputTokens: 1000, outputTokens: 200 }),
     ).toEqual({
