@@ -1,7 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { ADMIN_PATHS, EXPORT_PATH } from '../shared/routes.ts';
-import { contractRequest, unlimitedBudget } from '../test/contract-request.ts';
+import { CHALLENGE_HEADER, EMAIL_CODE_ACTION } from '../shared/visitor.ts';
+import {
+  contractRequest,
+  createMemoryEmailSuppression,
+  unlimitedBudget,
+} from '../test/contract-request.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { AdminStore } from './lib/admin-store.ts';
 import { sha256Hex } from './lib/hash.ts';
@@ -9,7 +14,7 @@ import { createApiRouter } from './router.ts';
 
 function setup(
   getBooleanValue = async (key: string) => key === 'adminDashboard',
-  envOverrides: Partial<Env> = {},
+  envOverrides: Record<string, unknown> = {},
 ) {
   const db = new Database(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
@@ -66,8 +71,15 @@ function setup(
     advance: (ms: number) => {
       now += ms;
     },
-    post: (path: string, body: unknown, cookie = '') =>
-      router.fetch(contractRequest(path, body, { headers: { cookie } })),
+    post: (
+      path: string,
+      body: unknown,
+      cookie = '',
+      headers: Record<string, string> = {},
+    ) =>
+      router.fetch(
+        contractRequest(path, body, { headers: { cookie, ...headers } }),
+      ),
   };
 }
 
@@ -294,6 +306,109 @@ test('admin link requests fail with 403 when ADMIN_ORIGIN is unset or mismatched
   } finally {
     unset.db.close();
     mismatched.db.close();
+  }
+});
+
+test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emails', async () => {
+  const alphaDigest = await sha256Hex('alpha@example.org');
+  const betaDigest = await sha256Hex('beta@example.org');
+  const originalFetch = globalThis.fetch;
+  const sent: { to: string[]; text: string }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/turnstile/v0/siteverify')) {
+      return Response.json({
+        success: true,
+        hostname: 'scc.example',
+        action: EMAIL_CODE_ACTION,
+      });
+    }
+    const body = JSON.parse(String(init?.body ?? '{}')) as {
+      to: string[];
+      text: string;
+    };
+    sent.push({ to: body.to, text: body.text });
+    return Response.json({ id: `email-${sent.length}` });
+  }) as typeof fetch;
+
+  const baseEnv = {
+    ADMIN_ORIGIN: 'https://scc.example',
+    EMAIL_HASH_PEPPER: 'test-pepper-test-pepper-test-pepper-0001',
+    RESEND_API_KEY: 're_test',
+    TURNSTILE_SITE_KEY: 'public',
+    TURNSTILE_SECRET_KEY: 'private',
+    EMAIL_SUPPRESSION: createMemoryEmailSuppression(),
+  };
+  const proof = { [CHALLENGE_HEADER]: 'proof' };
+  const configured = setup(undefined, {
+    ...baseEnv,
+    ADMIN_EMAIL_DIGESTS: `${alphaDigest},${betaDigest}`,
+  });
+  const withoutDigests = setup(undefined, baseEnv);
+  const malformed = setup(undefined, {
+    ...baseEnv,
+    ADMIN_EMAIL_DIGESTS: 'invalid',
+  });
+
+  try {
+    // Mixed-case email matching canonical digest receives a redeemable magic link.
+    const allowed = await configured.post(
+      ADMIN_PATHS.link,
+      { email: ' Beta@example.org ' },
+      '',
+      proof,
+    );
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toEqual(['beta@example.org']);
+    const linkToken = sent[0].text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(linkToken).toBeDefined();
+    const redeemed = await configured.post(ADMIN_PATHS.redeem, {
+      token: linkToken,
+    });
+    expect(redeemed.status).toBe(200);
+    const cookie = redeemed.headers.get('set-cookie')?.split(';')[0];
+    expect(
+      (await configured.post(ADMIN_PATHS.dashboard, query, cookie)).status,
+    ).toBe(200);
+
+    // Unlisted email returns 200 without sending mail or issuing a link.
+    const unlisted = await configured.post(
+      ADMIN_PATHS.link,
+      { email: 'other@example.org' },
+      '',
+      proof,
+    );
+    expect(unlisted.status).toBe(200);
+    expect(await unlisted.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+
+    // Without ADMIN_EMAIL_DIGESTS (e.g. previews), extra emails are ignored silently.
+    const previewResponse = await withoutDigests.post(
+      ADMIN_PATHS.link,
+      { email: 'alpha@example.org' },
+      '',
+      proof,
+    );
+    expect(previewResponse.status).toBe(200);
+    expect(await previewResponse.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(withoutDigests.db.query('SELECT * FROM access').all()).toEqual([]);
+
+    // Malformed ADMIN_EMAIL_DIGESTS fails without sending mail.
+    const badConfig = await malformed.post(
+      ADMIN_PATHS.link,
+      { email: 'alpha@example.org' },
+      '',
+      proof,
+    );
+    expect(badConfig.status).toBe(500);
+    expect(sent).toHaveLength(1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    configured.db.close();
+    withoutDigests.db.close();
+    malformed.db.close();
   }
 });
 

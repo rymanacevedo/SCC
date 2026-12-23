@@ -11,7 +11,7 @@ bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 adminDashb
 
 Open `/admin` on the HTTPS origin in `ADMIN_ORIGIN`. The Worker uses the existing Turnstile, email budget, suppression and Resend settings, independently of the Personal history flag. Use the production origin for sign-in. Preview hosts cannot request links for production.
 
-The seeded administrator is the SHA-256 digest of the trimmed lowercase address in `worker/admin.ts`. This keeps the literal address out of the source. Mailbox access is required. A link expires after 15 minutes. The page clears the URL fragment and exchanges it for a separate one-hour HttpOnly session. Signing out revokes that session. Changing the seed does not revoke outstanding links or sessions.
+The seeded administrator is the SHA-256 digest of the trimmed lowercase address in `worker/admin.ts`, and additional production-only administrators are configured as comma-separated SHA-256 digests of trimmed lowercase addresses in `ADMIN_EMAIL_DIGESTS` (top-level `wrangler.jsonc` `vars`, omitted from `previews.vars`). This keeps literal addresses out of the source. Mailbox access is required. A link expires after 15 minutes. The page clears the URL fragment and exchanges it for a separate one-hour HttpOnly session. Signing out revokes that session. Changing the seed or `ADMIN_EMAIL_DIGESTS` does not revoke outstanding links or sessions.
 
 ## Reading the numbers
 

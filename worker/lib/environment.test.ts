@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   EnvironmentValidationError,
+  validateAdminEnvironment,
   validateEnvironment,
   validateJobsEnvironment,
   validateOpenAiEnvironment,
@@ -38,6 +39,47 @@ describe('environment validation', () => {
       GITHUB_TOKEN: 'github-test',
       OPENAI_API_KEY: 'openai-test',
     });
+  });
+
+  test('the admin scope returns an empty digest list when ADMIN_EMAIL_DIGESTS is unset', () => {
+    expect(validateAdminEnvironment({})).toEqual({
+      adminOrigin: undefined,
+      adminEmailDigests: [],
+    });
+  });
+
+  test('the admin scope parses, trims, and deduplicates comma-separated digests', () => {
+    const first = 'a'.repeat(64);
+    const second = '0'.repeat(64);
+    expect(
+      validateAdminEnvironment({
+        ADMIN_ORIGIN: 'https://scc.example',
+        ADMIN_EMAIL_DIGESTS: first,
+      }),
+    ).toEqual({
+      adminOrigin: 'https://scc.example',
+      adminEmailDigests: [first],
+    });
+    expect(
+      validateAdminEnvironment({
+        ADMIN_EMAIL_DIGESTS: ` ${first} , ${second}, ${first} `,
+      }),
+    ).toEqual({
+      adminOrigin: undefined,
+      adminEmailDigests: [first, second],
+    });
+  });
+
+  test.each([
+    ['an empty string', ''],
+    ['a short digest', 'abcd'],
+    ['a non-hex digest', 'g'.repeat(64)],
+    ['an uppercase digest', 'A'.repeat(64)],
+    ['a trailing comma', `${'a'.repeat(64)},`],
+  ])('the admin scope rejects %s for ADMIN_EMAIL_DIGESTS', (_case, value) => {
+    expect(() =>
+      validateAdminEnvironment({ ADMIN_EMAIL_DIGESTS: value }),
+    ).toThrow(EnvironmentValidationError);
   });
 
   test('the timeline scope defaults the sender, a 180-day retention, 100 emails a day and a 60-second resend wait', () => {

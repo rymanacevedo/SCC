@@ -6,7 +6,10 @@ import {
 } from '../shared/admin.ts';
 import type { ExportReport } from '../shared/exports.ts';
 import { ADMIN_PATHS } from '../shared/routes.ts';
-import { validateTimelineEnvironment } from './lib/environment.ts';
+import {
+  validateAdminEnvironment,
+  validateTimelineEnvironment,
+} from './lib/environment.ts';
 import { randomToken, sha256Hex } from './lib/hash.ts';
 import { apiError } from './lib/response.ts';
 import type { createPersonalHistory } from './personal-history.ts';
@@ -48,15 +51,16 @@ export const dashboardSchema = z.object({
 });
 
 export function createAdmin(
-  env: Partial<Env>,
+  env: object,
   history: Pick<
     ReturnType<typeof createPersonalHistory>,
     'emailCheck' | 'reserveEmail'
   >,
 ) {
   function store() {
-    if (!env.ADMIN) throw new Error('Missing admin binding');
-    return env.ADMIN.getByName('dashboard');
+    const namespace = (env as Partial<Env>).ADMIN;
+    if (!namespace) throw new Error('Missing admin binding');
+    return namespace.getByName('dashboard');
   }
   return {
     async recordExport(report: ExportReport) {
@@ -65,14 +69,21 @@ export function createAdmin(
       return accepted();
     },
     async link({ email }: { email: string }, request: Request) {
-      const origin = parseHttpsOrigin(env.ADMIN_ORIGIN);
+      const origin = parseHttpsOrigin(
+        (env as { ADMIN_ORIGIN?: string }).ADMIN_ORIGIN,
+      );
       if (!origin || origin.origin !== new URL(request.url).origin)
         return apiError(403, 'Use the configured admin origin');
       const check = await history.emailCheck(request);
       if (check) return check;
       const { resendApiKey, resendBaseUrl, emailFrom } =
         validateTimelineEnvironment(env);
-      if ((await sha256Hex(email)) !== ADMIN_EMAIL_DIGEST) return accepted();
+      const { adminEmailDigests } = validateAdminEnvironment(env);
+      const allowedDigests = new Set([
+        ADMIN_EMAIL_DIGEST,
+        ...adminEmailDigests,
+      ]);
+      if (!allowedDigests.has(await sha256Hex(email))) return accepted();
       const refund = await history.reserveEmail(
         email,
         request,

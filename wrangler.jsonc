@@ -12,6 +12,7 @@
   },
   "vars": {
     "ADMIN_ORIGIN": "https://scc.ryan-avocado-6a07yrtc.workers.dev",
+    "ADMIN_EMAIL_DIGESTS": "c8bb4f5f901fb53dce36543ba63f5a54324a704ab16f307f74a5dd1219c5c92a,c1c067454163869545753bb178a5c757a18ff4d14d613ea35acb7221a20a03e0",
     "OPENAI_MODEL": "gpt-6-luna",
     "ALLOWED_COUNTRIES": "US",
     "GITHUB_REPO": "rymanacevedo/SCC",

@@ -66,6 +66,7 @@ const REQUIRED_WORKER_KEYS = [
 ];
 const OPTIONAL_WORKER_KEYS = [
   'ADMIN_ORIGIN',
+  'ADMIN_EMAIL_DIGESTS',
   'OPENAI_BASE_URL',
   'OPENAI_MODEL',
   'JOBS_OPENAI_MODEL',
@@ -451,6 +452,34 @@ const SCHEMA_CASES: SchemaCase[] = [
     true,
     { key: 'ALLOWED_COUNTRIES', reason: MATCH },
   ),
+  changed(
+    'comma-separated admin email digests with spaces around commas',
+    { ADMIN_EMAIL_DIGESTS: ` ${'a'.repeat(64)} , ${'0'.repeat(64)} ` },
+    true,
+  ),
+  changed(
+    'a short or non-hex admin email digest',
+    { ADMIN_EMAIL_DIGESTS: 'not-a-digest' },
+    false,
+    { key: 'ADMIN_EMAIL_DIGESTS', reason: MATCH },
+  ),
+  changed(
+    'an uppercase admin email digest',
+    { ADMIN_EMAIL_DIGESTS: 'A'.repeat(64) },
+    false,
+    { key: 'ADMIN_EMAIL_DIGESTS', reason: MATCH },
+  ),
+  changed(
+    'an admin email digest list with a trailing comma',
+    { ADMIN_EMAIL_DIGESTS: `${'a'.repeat(64)},` },
+    false,
+    { key: 'ADMIN_EMAIL_DIGESTS', reason: MATCH },
+  ),
+  changed('an empty admin email digests value', { ADMIN_EMAIL_DIGESTS: '' }, false, {
+    key: 'ADMIN_EMAIL_DIGESTS',
+    reason: /^Empty env vars: ADMIN_EMAIL_DIGESTS\./m,
+    reportedBy: 'check',
+  }),
   changed('an empty base URL', { OPENAI_BASE_URL: '' }, false, {
     key: 'OPENAI_BASE_URL',
     reason: /^Empty env vars: OPENAI_BASE_URL\./m,
