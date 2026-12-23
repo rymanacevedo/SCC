@@ -19,6 +19,7 @@ import {
   EXPORT_PATH,
   JOB_SEARCH_PATH,
   RESEND_WEBHOOK_PATH,
+  ROLE_IDEAS_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSION_PATTERN,
   TIMELINE_VERSIONS_PATH,
@@ -36,6 +37,10 @@ import {
   jobSearchTexts,
 } from '../shared/schemas/jobs.ts';
 import {
+  roleIdeasRequestSchema,
+  roleIdeasTexts,
+} from '../shared/schemas/role-ideas.ts';
+import {
   AUTH_REQUEST_STRING_LENGTH,
   cancelCodeRequestSchema,
   requestCodeRequestSchema,
@@ -50,6 +55,7 @@ import { workerFlags } from './flags.ts';
 import {
   jobSearchBodyLimit,
   jsonBodyLimit,
+  roleIdeasBodyLimit,
   saveRequestBodyLimit,
 } from './lib/body.ts';
 import type { BudgetPolicy } from './lib/budget.ts';
@@ -98,6 +104,10 @@ import {
   searchJobs,
 } from './services/jobs/search.ts';
 import { resolveModel as defaultResolveModel } from './services/model.ts';
+import {
+  brainstormRoleIdeas,
+  ROLE_IDEAS_MAX_RETRIES,
+} from './services/role-ideas.ts';
 
 const GENERATION_POOL = 'openai';
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
@@ -360,10 +370,14 @@ export function createApiRouter(
     };
     waitUntil?.(write());
   }
+  const refuseWithoutJobSearch = async () =>
+    (await workerFlags(env)).jobSearchDemo
+      ? undefined
+      : apiError(404, 'Not found');
   const admitJobSearch: Middleware = async (context, next) => {
     const started = Date.now();
-    if (!(await workerFlags(env)).jobSearchDemo)
-      return apiError(404, 'Not found');
+    const refused = await refuseWithoutJobSearch();
+    if (refused) return refused;
     const usage = newJobSearchUsage();
     context.set(jobSearchUsage, usage);
     let status: number | undefined;
@@ -423,6 +437,39 @@ export function createApiRouter(
         })),
       ],
       guardsBeforeBody: [admitJobSearch],
+    },
+  );
+  register(
+    ROLE_IDEAS_PATH,
+    roleIdeasRequestSchema,
+    roleIdeasBodyLimit,
+    async (payload, request) =>
+      Response.json(
+        await recorded('RoleIdeas', request, async (observeUsage) =>
+          brainstormRoleIdeas(
+            payload,
+            jobMatchModel(),
+            request.signal,
+            observeUsage,
+          ),
+        ),
+      ),
+    serverErrors('Failed to brainstorm role ideas'),
+    {
+      guards: (key) => [
+        createProfanityFilter(key, roleIdeasTexts, { code: 'filtered' }),
+        createBudgetGuard(env, ROLE_IDEAS_PATH, {
+          pool: GENERATION_POOL,
+          bucket: 'role-ideas',
+          dailyUnits: 200,
+          networkRequestsPerMinute: 20,
+          unitsPerRequest: 1 + ROLE_IDEAS_MAX_RETRIES,
+          visitorRequests: 10,
+        }),
+      ],
+      guardsBeforeBody: [
+        async (_context, next) => (await refuseWithoutJobSearch()) ?? next(),
+      ],
     },
   );
   register(

@@ -68,10 +68,14 @@ export const OPENING_LIMITS = {
   sourceUrl: 2_048,
 } as const;
 
-const targetRoleSchema = z.pipe(
-  z.string().check(z.trim(), z.maxLength(TARGET_ROLE_MAX_LENGTH)),
-  z.transform((role) => role || undefined),
-);
+/** Trimmed free text in which blank means absent. */
+export const optionalText = (maxLength: number) =>
+  z.optional(
+    z.pipe(
+      z.string().check(z.trim(), z.maxLength(maxLength)),
+      z.transform((text) => text || undefined),
+    ),
+  );
 
 export const jobSearchResumeSchema = z
   .strictObject({
@@ -109,7 +113,7 @@ export type JobSearchResume = z.infer<typeof jobSearchResumeSchema>;
 export const jobSearchRequestSchema = z.strictObject({
   area: z.enum(COLORADO_AREAS),
   workMode: z.enum(WORK_MODES),
-  targetRole: z.optional(targetRoleSchema),
+  targetRole: optionalText(TARGET_ROLE_MAX_LENGTH),
   resume: jobSearchResumeSchema,
 });
 export type JobSearchRequest = z.infer<typeof jobSearchRequestSchema>;
@@ -118,12 +122,12 @@ export const jobSearchTexts = ({ targetRole, resume }: JobSearchRequest) =>
   textsIn([targetRole, resume]);
 
 const { info: _info, ...matchedSectionLengths } = SECTION_STRING_LENGTH;
+export const JOB_SEARCH_RESUME_STRING_LENGTH = totalLength(
+  Object.values(matchedSectionLengths),
+);
 
 export const JOB_SEARCH_REQUEST_SIZE = {
-  stringLength: totalLength([
-    TARGET_ROLE_MAX_LENGTH,
-    ...Object.values(matchedSectionLengths),
-  ]),
+  stringLength: TARGET_ROLE_MAX_LENGTH + JOB_SEARCH_RESUME_STRING_LENGTH,
   structureBytes: JSON.stringify({
     area: longest(COLORADO_AREAS),
     workMode: longest(WORK_MODES),
