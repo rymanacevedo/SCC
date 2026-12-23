@@ -1,3 +1,5 @@
+import { collapseWhitespace } from '../../shared/text.ts';
+
 const INLINE_TAG = /<\/?(?:a|b|em|font|i|mark|span|strong|u)(?:\s[^<>]*)?>/gi;
 const TAG = /<[/!]?[a-z-][^<>]*>/gi;
 const ENTITY = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]\w{1,7}));/gi;
@@ -68,5 +70,5 @@ export function plainText(html: string) {
       return Object.hasOwn(NAMED, key) ? NAMED[key] : entity;
     },
   );
-  return withoutTags(decoded).replace(/\s+/g, ' ').trim();
+  return collapseWhitespace(withoutTags(decoded));
 }

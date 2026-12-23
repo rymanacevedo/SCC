@@ -4,7 +4,11 @@ import type {
   Opening,
   WorkMode,
 } from '../../../shared/schemas/jobs.ts';
-import { truncateText } from '../../../shared/text.ts';
+import {
+  collapseWhitespace,
+  trimTrailingSlashes,
+  truncateText,
+} from '../../../shared/text.ts';
 import { AREA_TABLE } from './areas.ts';
 
 export const DESCRIPTION_MAX_LENGTH = 600;
@@ -29,9 +33,6 @@ export type CandidateOpening = Omit<Opening, 'id'> & {
 export type SearchScope = Pick<JobSearchRequest, 'area' | 'workMode'> & {
   searchedAt: Date;
 };
-
-export const collapseWhitespace = (text: string) =>
-  text.replace(/\s+/g, ' ').trim();
 
 export const isUnitedStates = (country: string) =>
   /^(?:US|USA|United States)$/i.test(country.trim());
@@ -94,7 +95,7 @@ export function canonicalUrl(value: string) {
   );
   for (const name of tracking) url.searchParams.delete(name);
   url.searchParams.sort();
-  url.pathname = url.pathname.replace(/\/+$/, '');
+  url.pathname = trimTrailingSlashes(url.pathname);
   return url.href;
 }
 

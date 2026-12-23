@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from '../../shared/text.ts';
 import type { EnvSchema } from './environment.ts';
 
 const FLOW_STUB = 'http://127.0.0.1:8788';
@@ -6,7 +7,9 @@ const FLOW_STUB_KEY = 'flow-stub';
 type Env = Partial<EnvSchema>;
 
 const isStubbed = (baseUrl: string | undefined, key: string | undefined) =>
-  baseUrl?.replace(/\/+$/, '') === FLOW_STUB && key === FLOW_STUB_KEY;
+  baseUrl !== undefined &&
+  trimTrailingSlashes(baseUrl) === FLOW_STUB &&
+  key === FLOW_STUB_KEY;
 
 export const modelStubbed = (env: Env) =>
   env.OPENAI_BASE_URL === `${FLOW_STUB}/v1` &&

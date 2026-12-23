@@ -1,3 +1,4 @@
+import { textsIn } from '../text.ts';
 import { z } from '../zod.ts';
 import { USER_LIMITS } from './limits.ts';
 import {
@@ -59,13 +60,6 @@ const targetRoleSchema = z.pipe(
   z.string().check(z.trim(), z.maxLength(TARGET_ROLE_MAX_LENGTH)),
   z.transform((role) => role || undefined),
 );
-
-function textsIn(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  return typeof value === 'object' && value !== null
-    ? Object.values(value).flatMap(textsIn)
-    : [];
-}
 
 export const jobSearchResumeSchema = z
   .strictObject({

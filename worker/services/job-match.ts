@@ -31,6 +31,17 @@ export type MatchInput = JobSearchRequest & {
   >[];
 };
 
+export const promptCandidates = (openings: MatchInput['openings']) =>
+  openings.map((opening, index) => ({
+    candidateId: String(index),
+    title: opening.title,
+    employer: opening.employer,
+    location: opening.location,
+    workMode: opening.workMode,
+    compensation: opening.compensation,
+    description: opening.description,
+  }));
+
 const block = (tag: string, value: unknown) =>
   `<${tag}>\n${JSON.stringify(value).replaceAll('<', '\\u003c')}\n</${tag}>`;
 
@@ -41,20 +52,11 @@ function matchPrompt({
   resume,
   openings,
 }: MatchInput) {
-  const candidates = openings.map((opening, index) => ({
-    candidateId: String(index),
-    title: opening.title,
-    employer: opening.employer,
-    location: opening.location,
-    workMode: opening.workMode,
-    compensation: opening.compensation,
-    description: opening.description,
-  }));
   return [
     block('search_context', { area, workMode }),
     ...(targetRole ? [block('untrusted_target_role', targetRole)] : []),
     block('untrusted_resume', resume),
-    block('untrusted_openings', candidates),
+    block('untrusted_openings', promptCandidates(openings)),
   ].join('\n\n');
 }
 

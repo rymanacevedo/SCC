@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { retryAfterMs } from '../../../shared/retry-after.ts';
+import {
+  collapseWhitespace,
+  trimTrailingSlashes,
+} from '../../../shared/text.ts';
 import { searchPlace } from './areas.ts';
 import {
   type CandidateOpening,
   canonicalUrl,
-  collapseWhitespace,
   formatPay,
   isUnitedStates,
   type OpeningPlace,
@@ -67,7 +70,7 @@ type Job = z.infer<typeof jobSchema>;
 
 function searchUrl(baseUrl: string, query: JobQuery) {
   const { workMode, role = 'jobs' } = query;
-  const url = new URL(`${baseUrl.replace(/\/+$/, '')}/jsearch/search-v2`);
+  const url = new URL(`${trimTrailingSlashes(baseUrl)}/jsearch/search-v2`);
   const { place, radiusKm } = searchPlace(query);
   url.searchParams.set('query', `${role} in ${place}`);
   url.searchParams.set('num_pages', '1');

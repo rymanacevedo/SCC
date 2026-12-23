@@ -1,7 +1,6 @@
 import type { ColoradoArea, WorkMode } from '../../../shared/schemas/jobs.ts';
 
 export type AreaDefinition = {
-  label: string;
   /** Central city for a provider that takes one place; absent for the whole state. */
   hub?: string;
   /** Search radius around the hub, for a provider that takes one. */
@@ -11,9 +10,8 @@ export type AreaDefinition = {
 };
 
 export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
-  'all-colorado': { label: 'All Colorado', cities: [] },
+  'all-colorado': { cities: [] },
   'denver-metro': {
-    label: 'Denver Metro',
     hub: 'Denver',
     radiusKm: 40,
     cities: [
@@ -46,7 +44,6 @@ export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
     ],
   },
   'boulder-broomfield': {
-    label: 'Boulder / Broomfield',
     hub: 'Boulder',
     radiusKm: 26,
     cities: [
@@ -63,7 +60,6 @@ export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
     ],
   },
   'colorado-springs': {
-    label: 'Colorado Springs',
     hub: 'Colorado Springs',
     radiusKm: 40,
     cities: [
@@ -84,7 +80,6 @@ export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
     ],
   },
   'fort-collins-northern-co': {
-    label: 'Fort Collins / Northern CO',
     hub: 'Fort Collins',
     radiusKm: 40,
     cities: [
@@ -104,13 +99,11 @@ export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
     ],
   },
   pueblo: {
-    label: 'Pueblo',
     hub: 'Pueblo',
     radiusKm: 40,
     cities: ['Pueblo', 'Pueblo West', 'Avondale', 'Boone', 'Beulah'],
   },
   'grand-junction': {
-    label: 'Grand Junction',
     hub: 'Grand Junction',
     radiusKm: 40,
     cities: [

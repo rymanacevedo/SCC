@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import type { OpeningWorkMode } from '../../../shared/schemas/jobs.ts';
-import { truncateText } from '../../../shared/text.ts';
+import {
+  collapseWhitespace,
+  trimTrailingSlashes,
+  truncateText,
+} from '../../../shared/text.ts';
 import { plainText } from '../../lib/html.ts';
 import { searchPlace } from './areas.ts';
 import {
   type CandidateOpening,
-  collapseWhitespace,
   parsePlace,
   parseSourceDate,
 } from './opening.ts';
@@ -38,7 +41,7 @@ const jobSchema = z.object({
 type Job = z.infer<typeof jobSchema>;
 
 const searchUrl = (baseUrl: string, apiKey: string) =>
-  `${baseUrl.replace(/\/+$/, '')}/api/${encodeURIComponent(apiKey)}`;
+  `${trimTrailingSlashes(baseUrl)}/api/${encodeURIComponent(apiKey)}`;
 
 function searchBody(query: JobQuery) {
   const { role = 'jobs', workMode } = query;

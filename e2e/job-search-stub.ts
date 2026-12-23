@@ -1,4 +1,5 @@
 import type { JobMatchAnalysis, JobProvider } from '../shared/schemas/jobs.ts';
+import { textsIn } from '../shared/text.ts';
 import {
   joobleBody,
   joobleJob,
@@ -87,13 +88,6 @@ const MATCHES: Record<string, Omit<Match, 'candidateId'>> = {
     gapActionSection: 'skills',
   },
 };
-
-function textsIn(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  return typeof value === 'object' && value !== null
-    ? Object.values(value).flatMap(textsIn)
-    : [];
-}
 
 /** Match analysis of the Openings in a prompt, in the order MATCHES lists them. */
 export function analyzeOpenings(input: unknown): JobMatchAnalysis {

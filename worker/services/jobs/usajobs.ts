@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import type { OpeningWorkMode } from '../../../shared/schemas/jobs.ts';
-import { truncateText } from '../../../shared/text.ts';
+import {
+  collapseWhitespace,
+  trimTrailingSlashes,
+  truncateText,
+} from '../../../shared/text.ts';
 import { AREA_TABLE } from './areas.ts';
 import {
   type CandidateOpening,
-  collapseWhitespace,
   DESCRIPTION_MAX_LENGTH,
   formatPay,
   isUnitedStates,
@@ -79,7 +82,7 @@ const itemSchema = z.object({
 type Descriptor = z.infer<typeof itemSchema>['MatchedObjectDescriptor'];
 
 function searchUrl(baseUrl: string, { area, workMode, role }: JobQuery) {
-  const url = new URL(`${baseUrl.replace(/\/+$/, '')}/api/search`);
+  const url = new URL(`${trimTrailingSlashes(baseUrl)}/api/search`);
   const { cities } = AREA_TABLE[area];
   if (role) url.searchParams.set('Keyword', role);
   if (workMode === 'remote') url.searchParams.set('RemoteIndicator', 'True');

@@ -17,7 +17,10 @@ import {
   generateStructured,
   OutputTokenLimitError,
 } from '../worker/services/generation.ts';
-import { analyzeMatches } from '../worker/services/job-match.ts';
+import {
+  analyzeMatches,
+  promptCandidates,
+} from '../worker/services/job-match.ts';
 import type { JobMatchFixture } from './fixtures/job-match.ts';
 import {
   type FailureReason,
@@ -124,27 +127,7 @@ function judgePrompt(
     search_context: { area, workMode },
     target_role: targetRole,
     resume,
-    openings: openings.map(
-      (
-        {
-          title,
-          employer,
-          location,
-          workMode: mode,
-          compensation,
-          description,
-        },
-        index,
-      ) => ({
-        candidateId: String(index),
-        title,
-        employer,
-        location,
-        workMode: mode,
-        compensation,
-        description,
-      }),
-    ),
+    openings: promptCandidates(openings),
     matches,
   });
 }

@@ -1,8 +1,7 @@
 import type { OpeningWorkMode } from '../../shared/schemas/jobs.ts';
-import { truncateText } from '../../shared/text.ts';
+import { collapseWhitespace, truncateText } from '../../shared/text.ts';
 import {
   type CandidateOpening,
-  collapseWhitespace,
   DESCRIPTION_MAX_LENGTH,
 } from '../../worker/services/jobs/opening.ts';
 
