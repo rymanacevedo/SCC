@@ -46,8 +46,42 @@ test('states the models, the verdict and each measured bar', () => {
   expect(text).toContain(
     '| Cost | PASS | mean $0.00200, p95 $0.00200, $0.005 target met |',
   );
+  expect(text).toContain(
+    'Worst-case production cost bar (uncached): mean $0.00200, p95 $0.00200',
+  );
+  expect(text).toContain('Actual eval spend:');
   expect(text).toContain('| Latency | PASS | p50 4.2 s, p95 4.2 s |');
   expect(text).toContain('Verdict: pending');
+});
+
+test('shows cached token discounts and free-tier judge in actual eval spend', () => {
+  const text = renderReport({
+    identity: {
+      generator: 'gpt-6-luna',
+      judge: 'gemini-3.5-flash-lite',
+      fingerprint: 'abc123',
+    },
+    samples: samples.map((sample) => ({
+      ...sample,
+      usage: {
+        inputTokens: 10_000,
+        outputTokens: 2000,
+        cachedInputTokens: 8000,
+      },
+    })),
+    fixtures: jobMatchFixtures,
+    pricing: { input: 0.1, output: 0.5, cachedInput: 0.01 },
+    judgePricing: { input: 0.3, output: 2.5, cachedInput: 0.03 },
+    judgeFreeTier: true,
+  });
+
+  expect(text).toContain(
+    'Worst-case production cost bar (uncached): mean $0.00200, p95 $0.00200',
+  );
+  expect(text).toContain(
+    'Actual eval spend: $0.03840 (generation $0.03840, judge $0.00000 (free tier), 240000 cached input tokens)',
+  );
+  expect(text).toContain('10000 input (8000 cached) and 2000 output tokens');
 });
 
 test('names incomplete samples instead of leaving them out', () => {

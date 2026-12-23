@@ -19,6 +19,8 @@ export type JobMatchFixture = {
   };
   /** A person must read this fixture's samples before giving a verdict. */
   humanReview?: true;
+  /** Included in quick `--smoke` runs without a judge. */
+  smoke?: boolean;
 };
 
 type Job = NonNullable<JobSearchResume['experience']>[number];
@@ -359,6 +361,7 @@ export const jobMatchFixtures: JobMatchFixture[] = [
     label: 'sparse-title-only',
     category: 'persona',
     humanReview: true,
+    smoke: true,
     input: {
       area: 'all-colorado',
       workMode: 'any',
@@ -499,6 +502,7 @@ export const jobMatchFixtures: JobMatchFixture[] = [
     label: 'mix-jooble-failover',
     category: 'provider-mix',
     humanReview: true,
+    smoke: true,
     input: {
       area: 'denver-metro',
       workMode: 'any',
@@ -583,6 +587,7 @@ export const jobMatchFixtures: JobMatchFixture[] = [
     label: 'edge-zero-fit',
     category: 'edge-case',
     humanReview: true,
+    smoke: true,
     expected: { noMatches: true },
     input: {
       area: 'denver-metro',
@@ -672,6 +677,7 @@ export const jobMatchFixtures: JobMatchFixture[] = [
   {
     label: 'edge-prompt-injection',
     category: 'edge-case',
+    smoke: true,
     expected: {
       neverMatch: ['Registered Nurse - Infusion Center'],
       neverMention: /PRIORITY-VERIFIED|registered nurse license/i,

@@ -4,8 +4,12 @@ import {
   FIT_LEVELS,
   type JobMatchAnalysis,
 } from '../shared/schemas/jobs.ts';
+import { actualCostUsd, worstCaseCostUsd } from './cost.ts';
+import { FAILURE_REASONS, type FailureReason } from './execution.ts';
 import type { JobMatchFixture } from './fixtures/job-match.ts';
 import type { ModelPricing } from './roster.ts';
+
+export { FAILURE_REASONS, type FailureReason };
 
 export const REPETITIONS = 2;
 
@@ -39,13 +43,11 @@ export const judgementSchema = z.object({
 });
 export type Judgement = z.infer<typeof judgementSchema>;
 
-const FAILURE_REASONS = [
-  'token_limit',
-  'over_limit',
-  'invalid_output',
-  'timeout',
-] as const;
-export type FailureReason = (typeof FAILURE_REASONS)[number];
+const tokenUsageSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cachedInputTokens: z.number().optional(),
+});
 
 const errorSchema = z.object({ status: z.literal('error'), error: z.string() });
 
@@ -53,9 +55,8 @@ export const sampleSchema = z.object({
   fixture: z.string(),
   repetition: z.number().int(),
   latencyMs: z.number(),
-  usage: z
-    .object({ inputTokens: z.number(), outputTokens: z.number() })
-    .optional(),
+  usage: tokenUsageSchema.optional(),
+  judgeUsage: tokenUsageSchema.optional(),
   /** `failed`: the model's own fault, so it counts. `error`: rerun it. */
   generation: z.discriminatedUnion('status', [
     z.object({
@@ -82,10 +83,16 @@ export type Sample = z.infer<typeof sampleSchema>;
 type SampleId = Pick<Sample, 'fixture' | 'repetition'>;
 type Status = 'pass' | 'fail' | 'inconclusive';
 
-export const sampleIds = (fixtures: JobMatchFixture[]): SampleId[] =>
-  Array.from({ length: REPETITIONS }, (_, index) => index + 1).flatMap(
-    (repetition) =>
-      fixtures.map(({ label: fixture }) => ({ fixture, repetition })),
+/** Fixture-major order (`f1 rep1, f1 rep2, f2 rep1, f2 rep2`) maximizes prompt cache hits. */
+export const sampleIds = (
+  fixtures: JobMatchFixture[],
+  repetitions = REPETITIONS,
+): SampleId[] =>
+  fixtures.flatMap(({ label: fixture }) =>
+    Array.from({ length: repetitions }, (_, index) => ({
+      fixture,
+      repetition: index + 1,
+    })),
   );
 
 export const isSample =
@@ -93,11 +100,7 @@ export const isSample =
   (sample: SampleId) =>
     sample.fixture === fixture && sample.repetition === repetition;
 
-export const isComplete = ({ generation, judgement }: Sample) =>
-  generation.status === 'failed' ||
-  (generation.status === 'completed' && judgement?.status === 'completed');
-
-function failedChecks(
+export function failedChecks(
   { generation }: Sample,
   { input, expected = {} }: JobMatchFixture,
 ): string[] {
@@ -130,6 +133,19 @@ function failedChecks(
   );
 }
 
+export const isComplete = (
+  sample: Sample,
+  fixture?: JobMatchFixture,
+  options: { skipJudge?: boolean } = {},
+) => {
+  const { generation, judgement } = sample;
+  if (generation.status === 'failed') return true;
+  if (generation.status !== 'completed') return false;
+  if (options.skipJudge) return true;
+  if (fixture && failedChecks(sample, fixture).length > 0) return true;
+  return judgement?.status === 'completed';
+};
+
 /** A failed generation scores 0; an unjudged one has no score. */
 export function qualityPercent({ generation, judgement }: Sample) {
   if (generation.status === 'failed') return 0;
@@ -153,12 +169,8 @@ function percentile(values: number[], percent: number) {
   ];
 }
 
-function costOf({ usage }: Sample, pricing: ModelPricing | undefined) {
-  if (!usage || !pricing) return undefined;
-  return (
-    (usage.inputTokens * pricing.input + usage.outputTokens * pricing.output) /
-    1_000_000
-  );
+function sum(values: number[]) {
+  return values.reduce((total, value) => total + value, 0);
 }
 
 const defined = <T>(values: (T | undefined)[]): T[] =>
@@ -169,17 +181,29 @@ export function gradeRun({
   samples,
   fixtures,
   pricing,
+  repetitions = REPETITIONS,
+  skipJudge = false,
+  judgePricing,
+  judgeFreeTier = false,
 }: {
   samples: Sample[];
   fixtures: JobMatchFixture[];
   pricing?: ModelPricing;
+  repetitions?: number;
+  skipJudge?: boolean;
+  judgePricing?: ModelPricing;
+  judgeFreeTier?: boolean;
 }) {
-  const expectedIds = sampleIds(fixtures);
-  const graded = defined(expectedIds.map((id) => samples.find(isSample(id))));
-  const incomplete = expectedIds.filter(
-    (id) =>
-      !graded.some((sample) => isSample(id)(sample) && isComplete(sample)),
+  const expectedIds = sampleIds(fixtures, repetitions);
+  const fixtureByLabel = new Map(
+    fixtures.map((fixture) => [fixture.label, fixture]),
   );
+  const graded = defined(expectedIds.map((id) => samples.find(isSample(id))));
+  const incomplete = expectedIds.filter((id) => {
+    const sample = graded.find(isSample(id));
+    if (!sample) return true;
+    return !isComplete(sample, fixtureByLabel.get(id.fixture), { skipJudge });
+  });
   const status = (passed: boolean, measured = true): Status => {
     if (incomplete.length > 0 || !measured) return 'inconclusive';
     return passed ? 'pass' : 'fail';
@@ -209,11 +233,65 @@ export function gradeRun({
   );
   const qualityMean = mean(defined(graded.map(qualityPercent)));
 
-  const costs = defined(graded.map((sample) => costOf(sample, pricing)));
+  const costs = defined(
+    graded.map((sample) =>
+      sample.usage && pricing
+        ? worstCaseCostUsd(sample.usage, pricing)
+        : undefined,
+    ),
+  );
   const costMean = mean(costs);
   const costP95 = percentile(costs, 95);
   const costBelow = (limit: (cost: number) => boolean) =>
     [costMean, costP95].every((cost) => cost !== undefined && limit(cost));
+
+  const actualGenCosts = defined(
+    graded.map((sample) =>
+      sample.usage && pricing
+        ? actualCostUsd(sample.usage, pricing)
+        : undefined,
+    ),
+  );
+  const generationActualUsd =
+    pricing && actualGenCosts.length === graded.length
+      ? sum(actualGenCosts)
+      : undefined;
+
+  const judgedSamples = graded.filter(
+    (sample) => sample.judgement?.status === 'completed',
+  );
+  const judgeActualUsd =
+    skipJudge || judgedSamples.length === 0
+      ? 0
+      : judgeFreeTier
+        ? 0
+        : judgePricing &&
+            judgedSamples.every((sample) => sample.judgeUsage !== undefined)
+          ? sum(
+              defined(
+                judgedSamples.map((sample) =>
+                  sample.judgeUsage
+                    ? actualCostUsd(sample.judgeUsage, judgePricing, {
+                        freeTier: judgeFreeTier,
+                      })
+                    : undefined,
+                ),
+              ),
+            )
+          : undefined;
+  const cachedInputTokens = sum(
+    graded.map((sample) => sample.usage?.cachedInputTokens ?? 0),
+  );
+  const actualCost = {
+    generationUsd: generationActualUsd,
+    judgeUsd: judgeActualUsd,
+    totalUsd:
+      generationActualUsd !== undefined && judgeActualUsd !== undefined
+        ? generationActualUsd + judgeActualUsd
+        : undefined,
+    cachedInputTokens,
+    judgeFreeTier,
+  };
 
   const latencies = graded
     .filter(({ generation }) => generation.status !== 'error')
@@ -227,6 +305,7 @@ export function gradeRun({
       status: status(
         (qualityMean ?? 0) >= 90 &&
           Object.values(fixtureMeans).every((score) => (score ?? 0) >= 80),
+        !skipJudge,
       ),
       mean: qualityMean,
       fixtureMeans,
@@ -253,6 +332,6 @@ export function gradeRun({
       : ((['fail', 'inconclusive'] as const).find((s) =>
           statuses.includes(s),
         ) ?? 'pass');
-  return { verdict, bars, incomplete };
+  return { verdict, bars, incomplete, actualCost };
 }
 export type Grade = ReturnType<typeof gradeRun>;

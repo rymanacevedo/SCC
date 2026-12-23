@@ -5,21 +5,44 @@ import type { EvalEnvironment } from './env.ts';
 
 type OpenAiBakeOffModelId = 'gpt-6-luna';
 
-type GeminiBakeOffModelId = 'gemini-2.5-flash-lite' | 'gemini-2.5-flash';
+type GeminiBakeOffModelId =
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.8-flash'
+  | 'gemini-2.5-flash-lite';
 
 export type BakeOffModelId = OpenAiBakeOffModelId | GeminiBakeOffModelId;
+
+export type ModelProvider = 'openai' | 'gemini';
 
 type ModelFactory = (environment: EvalEnvironment) => LanguageModel;
 
 /** Published USD rates per 1M tokens, before any prompt-cache discount. */
-export type ModelPricing = { input: number; output: number };
+export type ModelPricing = {
+  input: number;
+  output: number;
+  cachedInput?: number;
+};
 
 export type ModelRosterEntry = {
   modelId: BakeOffModelId;
+  provider: ModelProvider;
+  /** Whether the model is eligible for free-tier API judging on synthetic fixtures. */
+  freeTierEligible?: boolean;
   /** Absent until someone has checked the published rates. */
   pricing?: ModelPricing;
   createModel: ModelFactory;
 };
+
+/** Deprecated or aliased model IDs mapped to their canonical routing target. */
+export const MODEL_ALIASES = {
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+} as const;
+
+export function resolveModelId(id: string): string {
+  return Object.hasOwn(MODEL_ALIASES, id)
+    ? MODEL_ALIASES[id as keyof typeof MODEL_ALIASES]
+    : id;
+}
 
 const createOpenAiModel = (modelId: OpenAiBakeOffModelId): ModelFactory => {
   return (environment) =>
@@ -35,21 +58,43 @@ export const createGeminiModel = (modelId: string): ModelFactory => {
     })(modelId);
 };
 
+export const createJudgeModel = (modelId: string): ModelFactory =>
+  createGeminiModel(resolveModelId(modelId));
+
 export const modelRoster: ModelRosterEntry[] = [
   {
     modelId: 'gpt-6-luna',
-    pricing: { input: 0.1, output: 0.5 },
+    provider: 'openai',
+    pricing: { input: 0.1, output: 0.5, cachedInput: 0.01 },
     createModel: createOpenAiModel('gpt-6-luna'),
   },
   {
-    modelId: 'gemini-2.5-flash-lite',
-    createModel: createGeminiModel('gemini-2.5-flash-lite'),
+    modelId: 'gemini-3.5-flash-lite',
+    provider: 'gemini',
+    freeTierEligible: true,
+    pricing: { input: 0.3, output: 2.5, cachedInput: 0.03 },
+    createModel: createGeminiModel('gemini-3.5-flash-lite'),
   },
   {
-    modelId: 'gemini-2.5-flash',
-    createModel: createGeminiModel('gemini-2.5-flash'),
+    modelId: 'gemini-3.8-flash',
+    provider: 'gemini',
+    freeTierEligible: true,
+    // Placeholder rate matching gemini-3.5-flash-lite; verify published paid rates before opting into paid usage.
+    pricing: { input: 0.3, output: 2.5, cachedInput: 0.03 },
+    createModel: createGeminiModel('gemini-3.8-flash'),
+  },
+  {
+    modelId: 'gemini-2.5-flash-lite',
+    provider: 'gemini',
+    pricing: { input: 0.1, output: 0.4, cachedInput: 0.01 },
+    createModel: createGeminiModel('gemini-2.5-flash-lite'),
   },
 ];
+
+export function findModelEntry(id: string): ModelRosterEntry | undefined {
+  const canonicalId = resolveModelId(id);
+  return modelRoster.find(({ modelId }) => modelId === canonicalId);
+}
 
 export function buildEvalName(section: string, modelId: BakeOffModelId) {
   return `${section} — ${modelId}`;
