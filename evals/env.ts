@@ -60,7 +60,15 @@ export async function loadEvalCredentials(
     ...(need.openai ? { OPENAI_API_KEY: z.string().min(1) } : {}),
     ...(need.gemini ? { GEMINI_API_KEY: z.string().min(1) } : {}),
   });
-  return schema.parse(source);
+  const parsed = schema.parse(source);
+  const credentials: Partial<EvalEnvironment> = {};
+  if (typeof parsed.OPENAI_API_KEY === 'string') {
+    credentials.OPENAI_API_KEY = parsed.OPENAI_API_KEY;
+  }
+  if (typeof parsed.GEMINI_API_KEY === 'string') {
+    credentials.GEMINI_API_KEY = parsed.GEMINI_API_KEY;
+  }
+  return credentials;
 }
 
 export async function loadEvalEnvironment(
