@@ -48,7 +48,7 @@ export function ExportControls(handle: Handle<ExportControlsProps>) {
     const disabled = pending || !outline.length;
     return (
       <div>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap gap-4">
           {leading}
           <Button
             disabled={disabled}
