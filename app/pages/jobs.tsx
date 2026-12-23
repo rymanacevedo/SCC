@@ -1,4 +1,5 @@
 import type { Handle } from 'remix/component';
+import { EnrichmentHint } from '../jobs/enrichment-hint.tsx';
 import { JobRail } from '../jobs/job-rail.tsx';
 import { matchableSections } from '../jobs/request.ts';
 import { ExportControls } from '../resume/export-controls.tsx';
@@ -46,6 +47,7 @@ export function JobsPage(handle: Handle<JobsProps>) {
           />
           <ExportControls outline={outline} />
         </div>
+        <EnrichmentHint user={user} />
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
           <section aria-label="Your Resume">
             <div className={cardClass('outlined', 'bg-white p-6 sm:p-8')}>

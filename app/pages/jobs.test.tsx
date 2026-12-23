@@ -517,6 +517,56 @@ for (const [gapActionSection, label, path] of [
   });
 }
 
+const enrichment = (page: ReturnType<typeof openWorkbench>) =>
+  page.container.querySelector('[aria-label="Improve your matches"]');
+const enrichmentLinks = (page: ReturnType<typeof openWorkbench>) =>
+  [...(enrichment(page)?.querySelectorAll('a') ?? [])].map((anchor) => [
+    anchor.textContent,
+    anchor.getAttribute('href'),
+  ]);
+
+for (const [name, missing, links] of [
+  [
+    'Skills',
+    { skills: undefined },
+    [['Add Skills', '/skills?returnUrl=%2Fjobs']],
+  ],
+  [
+    'Experience',
+    { experience: [] },
+    [['Add Experience', '/experience?returnUrl=%2Fjobs']],
+  ],
+  [
+    'Experience and Skills',
+    { experience: [], skills: undefined },
+    [
+      ['Add Experience', '/experience?returnUrl=%2Fjobs'],
+      ['Add Skills', '/skills?returnUrl=%2Fjobs'],
+    ],
+  ],
+  [
+    'Skills while Education is unanswered',
+    { skills: undefined, education: undefined },
+    [['Add Education, then Skills', '/education-level?returnUrl=%2Fjobs']],
+  ],
+] as const) {
+  test(`a Resume missing ${name} gets a hint with Revisit links, and can still search`, async () => {
+    const page = openWorkbench({
+      user: { ...user, ...missing } as User,
+    });
+    expect(enrichment(page)?.textContent).toContain('transferable skills');
+    expect(enrichmentLinks(page)).toEqual(
+      links.map(([label, href]) => [label, href]),
+    );
+    await page.search(found(matchedOpening()));
+    expect(page.openings()).toHaveLength(1);
+  });
+}
+
+test('a Resume with Experience and Skills gets no hint', () => {
+  expect(enrichment(openWorkbench())).toBeNull();
+});
+
 test('gaps without a Section to edit get no link, and no gaps is said plainly', async () => {
   const page = openWorkbench();
   await page.search(found(matchedOpening(), second));

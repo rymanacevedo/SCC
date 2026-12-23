@@ -9,6 +9,7 @@ import { requestBodyText, requestUrl } from '../test/request-text.ts';
 import { closePages, openPage } from '../test/routed-page.tsx';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { flags } from './flags.ts';
+import { EDUCATION_NONE_OPTION } from './pages/education.tsx';
 import { createAppRouter } from './router.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
 
@@ -320,6 +321,26 @@ for (const [name, user, next] of [
     });
   });
 }
+
+test('each Section a thin Resume adds from the Split Workbench returns there', async () => {
+  const { storage, router } = setup();
+  storage.replace({ info, experience: summaryUser.experience });
+  await withRollout({ jobSearchDemo: true }, async () => {
+    for (const [label, answers] of [
+      ['Add Education, then Skills', { educationLevel: EDUCATION_NONE_OPTION }],
+      ['Add Skills', { other: 'TypeScript' }],
+    ] as const) {
+      const jobs = await openPage(router, builderRequest('/jobs'));
+      const href = [...jobs.container.querySelectorAll('a')]
+        .find((link) => link.textContent === label)
+        ?.getAttribute('href');
+      const submitted = await router.fetch(builderRequest(href!, answers));
+      expect(submitted.headers.get('Location')).toBe('/jobs');
+    }
+    const jobs = await openPage(router, builderRequest('/jobs'));
+    expect(jobs.container.textContent).not.toContain('Add Skills');
+  });
+});
 
 test('the admin sign-in page is available without a rollout check', async () => {
   const { router } = setup();
