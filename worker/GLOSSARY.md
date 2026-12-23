@@ -22,7 +22,7 @@ A guard on the three generation routes that refuses a Generation request whose p
 The body a builder page sends to a generation route: `{ prompt }` with a non-empty string prompt of at most `MAX_PROMPT_LENGTH` (50,000) code units, the section answers already serialized by the frontend. When regenerating Summary Suggestions, the request also includes the immediately preceding Suggestions as `previous` to guide variation. Only the job information supplies facts.
 
 ### Error envelope
-The one shape every non-2xx `/api/*` response carries: `{ error }`, plus `issues` on every 400: Zod 4 `flattenError` output, `{ formErrors, fieldErrors }` (validation details, or both empty for a filtered prompt). The status code is the discriminator; the `error` text is for logs and tests, never shown to the user verbatim.
+The one shape every non-2xx `/api/*` response carries: `{ error }`, plus `issues` on every 400 (Zod 4 `flattenError` output, `{ formErrors, fieldErrors }`, both empty for a filtered request) and an optional machine-readable `code` when a status code covers distinct client-handled refusals (e.g. `owner-changed`, `filtered`). The status code (plus `code` when present) is the discriminator; the `error` text is for logs and tests, never shown to the user verbatim.
 
 ### Same-origin guard
 The middleware that replaces CORS now that UI and API share one origin: rejects requests marked `Sec-Fetch-Site: cross-site` with 403 and bodies without the `application/json` content type with 415. Absent fetch-site metadata is accepted, including command-line callers. No configuration, no allowed-origin variable.
@@ -85,6 +85,24 @@ _Avoid_: login, token
 ### Owner tag
 An opaque per-owner value, `HMAC-SHA256(EMAIL_HASH_PEPPER, "owner-tag:<Owner key>")`, that verify returns and a tab keeps in `sessionStorage` (`scc:owner`). Every owner request sends it as `X-SCC-Owner`, and the Worker refuses one that does not match the cookie's Owner key with `401` `owner-changed`, so a tab still bound to an earlier Sign-in email never reaches the owner the browser-wide cookie now names. It reveals neither the Sign-in email nor the Owner key.
 _Avoid_: user id, account id
+
+## Job matching
+
+### Opening
+A real, externally retrieved Colorado job opportunity whose factual fields come verbatim from its source.
+_Avoid_: listing, posting, job result
+
+### Job provider
+A deterministic external source adapter that returns normalized Openings for a Colorado query.
+_Avoid_: scraper, feed client, job API
+
+### Match analysis
+The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts.
+_Avoid_: AI summary, ranking result, job recommendation
+
+### Matched opening
+An Opening paired with its nested Match analysis, returned by `POST /api/jobs/search` with source facts intact.
+_Avoid_: job match, search result, scored listing
 
 ## Quality measurement
 
