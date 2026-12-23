@@ -577,11 +577,15 @@ test('None / N/A clears education draft, saves empty array, redirects, rejects w
   );
   expect(fromDraft.status).toBe(303);
   expect(fromDraft.headers.get('Location')).toBe('/skills');
-  expect(storage.read()).toMatchObject({
-    value: {
-      user: { info, experience, education: [] },
-      drafts: { experience: { jobTitle: 'Kept' } },
-    },
+  const afterSkip = storage.read();
+  if (!afterSkip.ok) throw Error('read');
+  expect(afterSkip.value.user).toMatchObject({
+    info,
+    experience,
+    education: [],
+  });
+  expect(afterSkip.value.drafts).toEqual({
+    experience: { jobTitle: 'Kept' },
   });
 
   const revisit = await router.fetch(
