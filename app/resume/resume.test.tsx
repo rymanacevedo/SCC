@@ -304,7 +304,9 @@ test('reportExport retries once with the exact same payload including durationMi
     });
   } finally {
     globalThis.fetch = (async () =>
-      Response.json({ flags: { adminDashboard: false } })) as typeof fetch;
+      Response.json({
+        flags: { adminDashboard: false },
+      })) as unknown as typeof fetch;
     await flags.load();
     globalThis.fetch = originalFetch;
   }
@@ -368,7 +370,9 @@ test('ExportControls stops the completion timer on first click even if rendering
   } finally {
     URL.createObjectURL = createObjectURL;
     globalThis.fetch = (async () =>
-      Response.json({ flags: { adminDashboard: false } })) as typeof fetch;
+      Response.json({
+        flags: { adminDashboard: false },
+      })) as unknown as typeof fetch;
     await flags.load();
     globalThis.fetch = originalFetch;
     window.sessionStorage.clear();
