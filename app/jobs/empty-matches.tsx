@@ -7,11 +7,12 @@ interface EmptyMatchesProps {
   request: JobSearchRequest;
   disabled: boolean;
   onWiden: () => void;
+  onBrainstorm: () => void;
 }
 
 export function EmptyMatches(handle: Handle<EmptyMatchesProps>) {
   return () => {
-    const { request, disabled, onWiden } = handle.props;
+    const { request, disabled, onWiden, onBrainstorm } = handle.props;
     const { area, workMode, targetRole } = request;
     const canWiden = workMode !== 'any' || targetRole !== undefined;
     const filters = [
@@ -49,6 +50,16 @@ export function EmptyMatches(handle: Handle<EmptyMatchesProps>) {
         ) : (
           <p>Try another Colorado area, or match using more of your Resume.</p>
         )}
+        <p>
+          Not sure what else to look for?{' '}
+          <button
+            type="button"
+            className="cursor-pointer font-medium text-blue-700 underline"
+            mix={on('click', () => onBrainstorm())}
+          >
+            Open Brainstorm role ideas
+          </button>
+        </p>
       </div>
     );
   };

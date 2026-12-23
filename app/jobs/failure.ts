@@ -24,6 +24,16 @@ export const JOB_SEARCH_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
   rejected: `This search couldn't be sent. Check your search options and Sections, then search again. ${UNAFFECTED}`,
 };
 
+export const ROLE_IDEAS_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
+  region: `Role ideas aren't available in your region. ${UNAFFECTED}`,
+  offline: `Role ideas couldn't load. Check your internet connection and try again. ${UNAFFECTED}`,
+  'rate-limited': `Role idea limit reached. You can still type a role and search. ${UNAFFECTED}`,
+  generator: `Role ideas couldn't be generated right now. Please try again. ${UNAFFECTED}`,
+  unverified: `We need to verify you before suggesting role ideas. Try again to verify. ${UNAFFECTED}`,
+  filtered: `Some of the wording can't be used for role ideas. Edit your interests, or the Resume Sections you're matching with, then try again. ${UNAFFECTED}`,
+  rejected: `This request couldn't be sent. Check your interests and Sections, then try again. ${UNAFFECTED}`,
+};
+
 export function jobSearchFailure({
   error,
   status,

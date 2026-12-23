@@ -58,9 +58,10 @@ export const unlimitedBudget = {
   }),
 };
 
-/** One in-memory Request budget pool that treats every visitor as verified. */
+/** One in-memory Request budget pool that by default treats every visitor as verified. */
 export function createMemoryRequestBudget(
   clock: () => number = () => Date.now(),
+  { trustVisitors = true }: { trustVisitors?: boolean } = {},
 ) {
   const entries = new Map<string, number>();
   const counters = {
@@ -78,7 +79,7 @@ export function createMemoryRequestBudget(
           counters,
           policy,
           route,
-          { ...visitor, verified: true },
+          { ...visitor, verified: trustVisitors || visitor.verified },
           clock(),
         ),
       recordProviderCooldown: async (provider: string, until: number) =>

@@ -11,6 +11,10 @@ import { withDeadline } from '../lib/deadline.ts';
 export const Blacklist =
   'Blacklist these role and give general experience advice: Sex Worker, Porn Star, Adult Film Actor/Actress, Escort, Cam Model, Stripper, Exotic Dancer, Erotic Dancer, Pornographic Content Creator, Explicit Performer, Performer of Explicit Content, Shit Talker, OnlyFans Model, Fansly Model, Porn Addict, Terrorist, Extremist, Jihadist, Bomber, Assassin, Violent Extremist, Hate Crime Inciter, Radicalizer, or Domestic Terrorist.' as const;
 
+/** One tagged prompt block of JSON whose text cannot close the tag. */
+export const promptBlock = (tag: string, value: unknown) =>
+  `<${tag}>\n${JSON.stringify(value).replaceAll('<', '\\u003c')}\n</${tag}>`;
+
 export class OutputTokenLimitError extends Error {
   readonly maxOutputTokens: number;
   readonly outputTokens: number | undefined;

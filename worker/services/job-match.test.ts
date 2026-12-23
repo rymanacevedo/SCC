@@ -8,7 +8,7 @@ import {
   test,
 } from 'bun:test';
 import { matchFor } from '../../test/job-search.ts';
-import { createMockJsonModel } from '../../test/mock-model.ts';
+import { createMockJsonModel, promptOf } from '../../test/mock-model.ts';
 import { UpstreamTimeoutError } from '../lib/deadline.ts';
 import {
   GeneratedOutputLimitError,
@@ -45,20 +45,7 @@ async function promptFor(value: MatchInput) {
   const model = createMockJsonModel({ matches: [] });
   await analyzeMatches(value, model);
   const [call] = model.doGenerateCalls;
-  const textOf = (role: string) =>
-    call.prompt
-      .filter((message) => message.role === role)
-      .flatMap(({ content }) =>
-        typeof content === 'string'
-          ? [content]
-          : content.map((part) => (part.type === 'text' ? part.text : '')),
-      )
-      .join('\n');
-  return {
-    user: textOf('user'),
-    system: textOf('system'),
-    maxOutputTokens: call.maxOutputTokens,
-  };
+  return { ...promptOf(call), maxOutputTokens: call.maxOutputTokens };
 }
 
 test('sends the four blocks, with openings under positional candidate ids', async () => {

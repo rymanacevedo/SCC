@@ -53,9 +53,10 @@ The pass bars have not been measured. See gate 3.
 - **Privacy wording.** The [privacy page](../../app/pages/privacy.tsx) covers
   what job search sends to the Job providers and the AI provider, external links, and
   the anonymous job-search totals. Job search sends a search term to the Job providers:
-  the role focus. SCC fills that field with a job title, skill or degree from the
-  Resume, and the User sees it and can edit or clear it before searching. A blank
-  field searches all jobs, and nothing else from the Resume goes to a Job provider.
+  the role focus. That field starts blank. The User types in it or picks a Role idea,
+  and can edit or clear it before searching. A blank field searches all jobs, and
+  nothing from the Resume goes to a Job provider on its own. Role ideas send the chosen
+  Sections and any typed interests to the AI provider only.
   The chosen area and work arrangement are sent too. The role field on `/jobs` says
   that its text goes to job boards. The maintainer approves the privacy page's final wording.
 - **Area table.** Someone who knows Colorado reviews the cities, hubs and radius
@@ -240,6 +241,8 @@ time that provider is asked.
 
 Limits: 10 searches per Resume per UTC day, 20 per network per minute, and
 `JOB_SEARCH_DAILY_LIMIT` across all visitors. A failed search still counts.
+Role ideas have their own limits: 10 per Resume per UTC day, 20 per network per minute,
+and 200 a day across all visitors.
 
 ## Flow tests
 

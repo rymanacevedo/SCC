@@ -10,10 +10,12 @@ import {
 } from '../../test/api-stub.ts';
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { jobSearchReply, matchedOpening } from '../../test/matched-openings.ts';
+import { roleIdea, roleIdeas } from '../../test/role-ideas.ts';
 import type { User } from '../user.ts';
 import { JobsPage } from './jobs.tsx';
 
 const SEARCH = '/api/jobs/search';
+const ROLE_IDEAS = '/api/jobs/role-ideas';
 const user: User = { ...summaryUser, summary: { summary } };
 
 let api: ReturnType<typeof stubApi>;
@@ -62,6 +64,15 @@ function openWorkbench(props: { user: User } = { user }) {
       api.replies[SEARCH] = replies;
       await act.click('Find matching jobs');
     },
+    async brainstorm(...replies: Reply[]) {
+      api.replies[ROLE_IDEAS] = replies;
+      await act.click('Generate role ideas');
+    },
+    ideas: () => [
+      ...view.container.querySelectorAll<HTMLElement>(
+        '[aria-label="Role ideas"] li',
+      ),
+    ],
     openings: () => [
       ...view.container.querySelectorAll<HTMLElement>('ol > li'),
     ],
@@ -85,7 +96,10 @@ test('a search sends the chosen preferences and only the submitted Sections, wit
   ]);
   const role = page.field<HTMLInputElement>('Role focus (optional)');
   expect(role.maxLength).toBe(120);
-  expect(role.value).toBe('Developer');
+  expect(role.value).toBe('');
+  expect(role.placeholder).toBe(
+    'Optional — leave blank to search all openings, or brainstorm below',
+  );
   const described = page.container.querySelector(
     `#${role.getAttribute('aria-describedby')}`,
   );
@@ -130,85 +144,11 @@ test('a search sends the chosen preferences and only the submitted Sections, wit
   expect(JSON.stringify(api.calls)).not.toMatch(/Ada|Lovelace|02110|@/);
 });
 
-const [developer] = summaryUser.experience!;
-const past = { ...developer, currentlyEmployed: false };
-const LONG_TITLE = `${'Senior '.repeat(17)}Warehouse Associate`;
-test.each<[string, Partial<User>, string]>([
-  [
-    'the current job title',
-    {
-      experience: [
-        { ...past, jobTitle: 'Cook' },
-        { ...developer, jobTitle: 'Driver' },
-      ],
-      skills: { expertRecommended: ['Welding'], other: [] },
-    },
-    'Driver',
-  ],
-  ['a past job title', { experience: [{ ...past, jobTitle: 'Cook' }] }, 'Cook'],
-  [
-    'a recommended skill',
-    {
-      skills: { expertRecommended: ['Welding'], other: ['Typing'] },
-      education: [{ educationId: 'a', degree: 'Nursing' }],
-    },
-    'Welding',
-  ],
-  [
-    'another skill',
-    { skills: { expertRecommended: [], other: ['Typing'] } },
-    'Typing',
-  ],
-  [
-    'a degree',
-    { education: [{ educationId: 'a', degree: 'Nursing' }] },
-    'Nursing',
-  ],
-  ['nothing', { summary: { summary } }, ''],
-  [
-    'only the characters job boards are sent',
-    { experience: [{ ...developer, jobTitle: 'Cook (Line)\t2nd' }] },
-    'Cook Line 2nd',
-  ],
-  [
-    'the next candidate when a title has no letters or digits',
-    {
-      experience: [{ ...developer, jobTitle: '???' }],
-      skills: { expertRecommended: ['Welding'], other: [] },
-    },
-    'Welding',
-  ],
-  [
-    'a long title cut at a word to the role limit',
-    { experience: [{ ...developer, jobTitle: LONG_TITLE }] },
-    'Senior '.repeat(17).trim(),
-  ],
-])(
-  'the role starts as %s, and that is the term sent',
-  async (_name, sections, role) => {
-    const page = openWorkbench({
-      user: { info: summaryUser.info, ...sections },
-    });
-    const { value } = page.field<HTMLInputElement>('Role focus (optional)');
-    expect(value).toBe(role);
-    await page.search(found());
-    expect(api.calls[0].body?.targetRole).toBe(role || undefined);
-  },
-);
-
-test('the starting role follows the Sections turned on until the user types or clears it', async () => {
+test('the role starts blank whatever the Resume says, and a blank one searches all jobs', async () => {
   const page = openWorkbench();
   const role = () =>
     page.field<HTMLInputElement>('Role focus (optional)').value;
-  await page.press(page.toggle('Experience'));
-  expect(role()).toBe('TypeScript');
-  await page.press(page.toggle('Skills'));
   expect(role()).toBe('');
-  await page.press(page.toggle('Experience'));
-  expect(role()).toBe('Developer');
-
-  await page.fill('Role focus (optional)', '');
-  await page.press(page.toggle('Skills'));
   await page.press(page.toggle('Experience'));
   expect(role()).toBe('');
   await page.fill('Role focus (optional)', 'Driver');
@@ -217,6 +157,7 @@ test('the starting role follows the Sections turned on until the user types or c
 
   await page.fill('Role focus (optional)', '');
   await page.search(found());
+  expect(api.calls).toHaveLength(1);
   expect(api.calls[0].body).not.toHaveProperty('targetRole');
 });
 
@@ -941,4 +882,208 @@ test('leaving while the verification dialog is open closes it', async () => {
   expect(verification()).toBeNull();
   expect(pending.live()).toBe(0);
   expect(api.calls).toHaveLength(1);
+});
+
+const BRAINSTORM = 'Brainstorm role ideas';
+const INTERESTS = 'Interests (optional)';
+const brainstormToggle = (page: ReturnType<typeof openWorkbench>) =>
+  page.toggle(BRAINSTORM);
+
+test('the brainstorm starts collapsed and sends nothing until asked', async () => {
+  const page = openWorkbench();
+  const toggle = brainstormToggle(page);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(page.field(INTERESTS)).toBeNull();
+  expect(page.button('Generate role ideas')).toBeUndefined();
+  await page.press(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(page.field<HTMLInputElement>(INTERESTS).maxLength).toBe(200);
+  expect(page.text()).toContain('not live openings');
+  expect(api.calls).toEqual([]);
+});
+
+test('a brainstorm sends only the chosen Sections and optional interests', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  for (const section of ['Experience', 'Education', 'Summary'])
+    await page.press(page.toggle(section));
+  await page.brainstorm(jsonReply({ ideas: roleIdeas(3) }));
+  await page.fill(INTERESTS, '  working on cars ');
+  await page.brainstorm(jsonReply({ ideas: roleIdeas(5) }));
+  const resume = { skills: user.skills };
+  expect(api.calls).toEqual([
+    { method: 'POST', path: ROLE_IDEAS, body: { resume } },
+    {
+      method: 'POST',
+      path: ROLE_IDEAS,
+      body: { interests: 'working on cars', resume },
+    },
+  ]);
+  expect(page.ideas()).toHaveLength(5);
+});
+
+test('Role ideas stay apart from Openings, and picking one only fills Role focus', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening()));
+  await page.press(brainstormToggle(page));
+  await page.brainstorm(
+    jsonReply({
+      ideas: [roleIdea({ title: 'Automotive Technician' }), ...roleIdeas(2)],
+    }),
+  );
+  const [first] = page.ideas();
+  expect(page.ideas()).toHaveLength(3);
+  expect(first.textContent).toContain('Automotive Technician');
+  expect(first.textContent).toContain('Your floor machine repairs');
+  expect(page.openings()).toHaveLength(1);
+  expect(page.openings()[0].contains(first)).toBe(false);
+
+  await page.press(first.querySelector('button')!);
+  const role = page.field<HTMLInputElement>('Role focus (optional)');
+  expect(role.value).toBe('Automotive Technician');
+  expect(document.activeElement).toBe(role);
+  expect(api.paths()).toEqual([SEARCH, ROLE_IDEAS]);
+
+  await page.fill('Role focus (optional)', 'Automotive Helper');
+  await page.search(found());
+  expect(api.calls[2].body?.targetRole).toBe('Automotive Helper');
+});
+
+test('Enter in the interests field brainstorms instead of searching', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  api.replies[ROLE_IDEAS] = [jsonReply({ ideas: roleIdeas(3) })];
+  const enter = new KeyboardEvent('keydown', {
+    key: 'Enter',
+    bubbles: true,
+    cancelable: true,
+  });
+  page.field(INTERESTS).dispatchEvent(enter);
+  await page.settle();
+  expect(enter.defaultPrevented).toBe(true);
+  expect(api.paths()).toEqual([ROLE_IDEAS]);
+});
+
+test('a brainstorm in flight cannot be sent twice, and survives collapsing', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  const reply = Promise.withResolvers<Response>();
+  await page.brainstorm(() => reply.promise);
+  expect(page.button('Generating…')?.disabled).toBe(true);
+  expect(page.button('Find matching jobs')?.disabled).toBe(false);
+  await page.press(brainstormToggle(page));
+  reply.resolve(Response.json({ ideas: roleIdeas(3) }));
+  await page.settle();
+  await page.settle();
+  expect(page.ideas()).toEqual([]);
+  await page.press(brainstormToggle(page));
+  expect(page.ideas()).toHaveLength(3);
+});
+
+test('a brainstorm needs a Section to work from', async () => {
+  const page = openWorkbench({
+    user: { info: summaryUser.info, summary: { summary } },
+  });
+  await page.press(brainstormToggle(page));
+  await page.press(page.toggle('Summary'));
+  expect(page.button('Generate role ideas')?.disabled).toBe(true);
+});
+
+test('an answer with no Role ideas says so', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  await page.brainstorm(jsonReply({ ideas: [] }));
+  expect(page.ideas()).toEqual([]);
+  expect(page.text()).toContain("We couldn't find role ideas");
+});
+
+for (const [name, reply, message] of [
+  ['provider failure', refused(502), "couldn't be generated"],
+  ['timeout', refused(504), "couldn't be generated"],
+  ['dismissed verification', refused(401), 'verify'],
+  [
+    'lost connection',
+    async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    'Check your internet connection',
+  ],
+] as [string, Reply, string][]) {
+  test(`a brainstorm ${name} offers Retry and leaves the search alone`, async () => {
+    const page = openWorkbench();
+    await page.search(found(matchedOpening()));
+    await page.press(brainstormToggle(page));
+    await page.brainstorm(reply, jsonReply({ ideas: roleIdeas(3) }));
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.alerts()[0]).toContain(message);
+    expect(page.alerts()[0]).toContain(UNAFFECTED);
+    expect(page.openings()).toHaveLength(1);
+    expect(page.button('Find matching jobs')?.disabled).toBe(false);
+
+    await page.press(page.toggle('Experience'));
+    await page.click('Retry role ideas');
+    expect(page.alerts()).toEqual([]);
+    expect(page.ideas()).toHaveLength(3);
+    expect(api.calls[2].body?.resume).not.toHaveProperty('experience');
+  });
+}
+
+for (const [name, reply, message] of [
+  ['request limit', refused(429), 'limit reached'],
+  ['region restriction', refused(403), "aren't available in your region"],
+  ['filtered input', refused(400, 'filtered'), 'Edit your interests'],
+  ['rejected input', refused(400), "couldn't be sent"],
+] as [string, Reply, string][]) {
+  test(`a brainstorm ${name} says why and offers no Retry`, async () => {
+    const page = openWorkbench();
+    await page.press(brainstormToggle(page));
+    await page.brainstorm(reply);
+    expect(page.alerts()).toHaveLength(1);
+    expect(page.alerts()[0]).toContain(message);
+    expect(page.alerts()[0]).toContain(UNAFFECTED);
+    expect(page.button('Retry role ideas')).toBeUndefined();
+  });
+}
+
+test('a failed brainstorm keeps the Role ideas already shown', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  await page.brainstorm(jsonReply({ ideas: roleIdeas(3) }));
+  await page.brainstorm(refused(502));
+  expect(page.alerts()).toHaveLength(1);
+  expect(page.ideas()).toHaveLength(3);
+});
+
+test('a challenged brainstorm asks to verify in its own words', async () => {
+  const pending = stubTurnstile('pending');
+  cleanups.push(() => pending.restore());
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  await page.brainstorm(challenged);
+  expect(verification()?.getAttribute('aria-label')).toBe(
+    'Verify to get role ideas',
+  );
+});
+
+test('leaving the workbench aborts the brainstorm in flight', async () => {
+  const page = openWorkbench();
+  await page.press(brainstormToggle(page));
+  await page.brainstorm(() => new Promise(() => {}));
+  page.leave();
+  expect(api.signals[0]?.aborted).toBe(true);
+});
+
+test('an empty result quietly offers the brainstorm beside Widen search', async () => {
+  const page = openWorkbench();
+  await page.fill('Role focus (optional)', 'Lighthouse Keeper');
+  await page.search(found());
+  expect(page.button('Widen search')).toBeDefined();
+  expect(link(page.container, 'Honest Jobs ↗')).toBeDefined();
+  await page.click('Open Brainstorm role ideas');
+  expect(brainstormToggle(page).getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(page.field(INTERESTS));
+  expect(api.paths()).toEqual([SEARCH]);
+
+  await page.search(found(matchedOpening()));
+  expect(page.button('Open Brainstorm role ideas')).toBeUndefined();
 });

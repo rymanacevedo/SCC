@@ -202,3 +202,10 @@ export const fetchJobSearch = (path: string, init: RequestInit) =>
     path,
     init,
   );
+
+export const fetchRoleIdeas = (path: string, init: RequestInit) =>
+  verifiedFetch(
+    { title: 'Verify to get role ideas', skip: 'Skip role ideas' },
+    path,
+    init,
+  );

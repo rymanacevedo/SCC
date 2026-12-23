@@ -7,6 +7,7 @@ import type { FailureCode, Result } from '../shared/result.ts';
 import {
   AUTH_PATHS,
   JOB_SEARCH_PATH,
+  ROLE_IDEAS_PATH,
   TIMELINE_PATH,
   TIMELINE_VERSIONS_PATH,
   timelineVersionPath,
@@ -22,6 +23,10 @@ import {
   type JobSearchRequest,
   jobSearchResponseSchema,
 } from '../shared/schemas/jobs.ts';
+import {
+  BoundedRoleIdeasSchema,
+  type RoleIdeasRequest,
+} from '../shared/schemas/role-ideas.ts';
 import {
   cancelCodeResponseSchema,
   deleteTimelineResponseSchema,
@@ -39,7 +44,12 @@ import {
 } from '../shared/schemas/timeline.ts';
 import type { z } from '../shared/zod.ts';
 import { ownerTag } from './timeline/owner-tag.ts';
-import { emailCodeFetch, fetchJobSearch, fetchSuggestions } from './visitor.ts';
+import {
+  emailCodeFetch,
+  fetchJobSearch,
+  fetchRoleIdeas,
+  fetchSuggestions,
+} from './visitor.ts';
 
 const failureCodeByStatus: Record<number, FailureCode> = {
   400: 'validation',
@@ -130,6 +140,11 @@ export const createExperience = (
 ) => post('/api/experience', input, ExperienceSchema, signal, fetchSuggestions);
 export const searchJobs = (input: JobSearchRequest, signal?: AbortSignal) =>
   post(JOB_SEARCH_PATH, input, jobSearchResponseSchema, signal, fetchJobSearch);
+export const brainstormRoleIdeas = (
+  input: RoleIdeasRequest,
+  signal?: AbortSignal,
+) =>
+  post(ROLE_IDEAS_PATH, input, BoundedRoleIdeasSchema, signal, fetchRoleIdeas);
 export const reportError = (
   input: SanitizedErrorTelemetry,
   signal?: AbortSignal,

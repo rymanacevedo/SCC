@@ -9,6 +9,7 @@ import {
   TARGET_ROLE_MAX_LENGTH,
   WORK_MODES,
 } from '../../shared/schemas/jobs.ts';
+import type { RoleIdea } from '../../shared/schemas/role-ideas.ts';
 import { searchJobs } from '../api.ts';
 import { Button } from '../ui/button.tsx';
 import { Chip } from '../ui/chip.tsx';
@@ -33,8 +34,8 @@ import {
   MATCH_SECTIONS,
   type MatchSection,
   matchableSections,
-  suggestedRole,
 } from './request.ts';
+import { BrainstormRoleIdeas, type RoleBrainstorm } from './role-ideas.tsx';
 
 type Search =
   | { state: 'idle' }
@@ -55,20 +56,40 @@ function searchGuidance(built: BuiltJobSearch) {
 }
 
 export function JobRail(handle: Handle<{ user: User }>) {
-  let preferences: Omit<JobSearchPreferences, 'targetRole'> = {
+  let preferences: JobSearchPreferences = {
     area: 'all-colorado',
     workMode: 'any',
+    targetRole: '',
   };
-  let typedRole: string | undefined;
   let excluded: readonly MatchSection[] = [];
   let search: Search = { state: 'idle' };
   let sending: AbortController | undefined;
   let shortlist: Shortlist = new Map();
+  let brainstorm: RoleBrainstorm = { interests: '', ideas: undefined };
+  let brainstormOpen = false;
+  const roleId = `${handle.id}-role`;
+  const interestsId = `${handle.id}-interests`;
 
-  function prefer({ targetRole, ...change }: Partial<JobSearchPreferences>) {
+  function prefer(change: Partial<JobSearchPreferences>) {
     preferences = { ...preferences, ...change };
-    typedRole = targetRole ?? typedRole;
     void handle.update();
+  }
+  function changeBrainstorm(change: Partial<RoleBrainstorm>) {
+    brainstorm = { ...brainstorm, ...change };
+    void handle.update();
+  }
+  function toggleBrainstorm() {
+    brainstormOpen = !brainstormOpen;
+    void handle.update();
+  }
+  async function showBrainstorm() {
+    brainstormOpen = true;
+    await handle.update();
+    document.getElementById(interestsId)?.focus();
+  }
+  function pickRoleIdea({ title }: RoleIdea) {
+    prefer({ targetRole: title });
+    document.getElementById(roleId)?.focus();
   }
   function toggle(section: MatchSection) {
     excluded = excluded.includes(section)
@@ -98,14 +119,8 @@ export function JobRail(handle: Handle<{ user: User }>) {
   const isIncluded = (section: MatchSection) => !excluded.includes(section);
   const includedSections = () =>
     matchableSections(handle.props.user).filter(isIncluded);
-  const currentRole = () =>
-    typedRole ?? suggestedRole(handle.props.user, includedSections());
   const build = () =>
-    buildJobSearch(
-      handle.props.user,
-      { ...preferences, targetRole: currentRole() },
-      includedSections(),
-    );
+    buildJobSearch(handle.props.user, preferences, includedSections());
 
   /** The failed search's preferences with the Sections selected now (#422). */
   const buildRetry = ({ area, workMode, targetRole = '' }: JobSearchRequest) =>
@@ -151,7 +166,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
   return () => {
     const { user } = handle.props;
     const available = matchableSections(user);
-    const targetRole = currentRole();
+    const { targetRole } = preferences;
     const built = build();
     const guidance = searchGuidance(built);
     const blocked = guidance !== undefined;
@@ -160,7 +175,6 @@ export function JobRail(handle: Handle<{ user: User }>) {
     const retry = failed && buildRetry(failed.request);
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
-    const roleId = `${handle.id}-role`;
     const roleHelpId = `${handle.id}-role-help`;
     const guidanceId = `${handle.id}-guidance`;
     return (
@@ -214,7 +228,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 autoComplete="off"
                 maxLength={TARGET_ROLE_MAX_LENGTH}
                 value={targetRole}
-                placeholder="e.g. Office Assistant"
+                placeholder="Optional — leave blank to search all openings, or brainstorm below"
                 aria-describedby={roleHelpId}
                 className={controlClass}
                 mix={on('input', (event) =>
@@ -227,6 +241,16 @@ export function JobRail(handle: Handle<{ user: User }>) {
               </p>
             </div>
           </div>
+          <BrainstormRoleIdeas
+            open={brainstormOpen}
+            onToggle={toggleBrainstorm}
+            brainstorm={brainstorm}
+            onChange={changeBrainstorm}
+            onPick={pickRoleIdea}
+            resume={built.ok ? built.request.resume : undefined}
+            interestsId={interestsId}
+            guidanceId={guidanceId}
+          />
           <fieldset>
             <legend className={legendClass}>Work arrangement</legend>
             <div className="mt-1 grid grid-cols-4 gap-1 rounded-lg bg-slate-200 p-1">
@@ -321,6 +345,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 request={search.request}
                 disabled={blocked}
                 onWiden={widenSearch}
+                onBrainstorm={() => void showBrainstorm()}
               />
             }
           />
