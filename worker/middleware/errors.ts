@@ -12,7 +12,7 @@ import {
 import { apiError } from '../lib/response.ts';
 import {
   GeneratedOutputLimitError,
-  SectionTokenLimitError,
+  OutputTokenLimitError,
 } from '../services/generation.ts';
 import {
   GitHubIssueCreationError,
@@ -124,7 +124,7 @@ export function classifyRouteError(
       },
     };
   }
-  if (error instanceof SectionTokenLimitError) {
+  if (error instanceof OutputTokenLimitError) {
     return {
       category: 'token_limit',
       status: 502,

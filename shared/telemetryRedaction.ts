@@ -52,7 +52,7 @@ const KNOWN_ERROR_NAMES = new Set([
   'InvalidGroundingError',
   'JobProviderError',
   'JobProvidersFailedError',
-  'SectionTokenLimitError',
+  'OutputTokenLimitError',
   'UpstreamTimeoutError',
 ]);
 const UNKNOWN_ERROR_NAME = 'Error';

@@ -12,7 +12,7 @@ import { createMockJsonModel } from '../../test/mock-model.ts';
 import { UpstreamTimeoutError } from '../lib/deadline.ts';
 import {
   GeneratedOutputLimitError,
-  SectionTokenLimitError,
+  OutputTokenLimitError,
 } from './generation.ts';
 import { analyzeMatches, type MatchInput } from './job-match.ts';
 
@@ -137,7 +137,7 @@ test('an answer cut off at the output-token limit is refused and its usage obser
     analyzeMatches(input, model, undefined, (usage) => {
       observed.push(usage.outputTokens);
     }),
-  ).rejects.toBeInstanceOf(SectionTokenLimitError);
+  ).rejects.toBeInstanceOf(OutputTokenLimitError);
   expect(observed).toEqual([20]);
 });
 

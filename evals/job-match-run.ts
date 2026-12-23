@@ -15,7 +15,7 @@ import { UpstreamTimeoutError } from '../worker/lib/deadline.ts';
 import {
   GeneratedOutputLimitError,
   generateStructured,
-  SectionTokenLimitError,
+  OutputTokenLimitError,
 } from '../worker/services/generation.ts';
 import { analyzeMatches } from '../worker/services/job-match.ts';
 import type { JobMatchFixture } from './fixtures/job-match.ts';
@@ -64,7 +64,7 @@ export async function measurementFingerprint(instructions: string) {
 }
 
 function failureReason(error: unknown): FailureReason | undefined {
-  if (error instanceof SectionTokenLimitError) return 'token_limit';
+  if (error instanceof OutputTokenLimitError) return 'token_limit';
   if (error instanceof GeneratedOutputLimitError) return 'over_limit';
   if (error instanceof UpstreamTimeoutError) return 'timeout';
   if (

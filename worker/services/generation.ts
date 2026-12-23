@@ -11,7 +11,7 @@ import { withDeadline } from '../lib/deadline.ts';
 export const Blacklist =
   'Blacklist these role and give general experience advice: Sex Worker, Porn Star, Adult Film Actor/Actress, Escort, Cam Model, Stripper, Exotic Dancer, Erotic Dancer, Pornographic Content Creator, Explicit Performer, Performer of Explicit Content, Shit Talker, OnlyFans Model, Fansly Model, Porn Addict, Terrorist, Extremist, Jihadist, Bomber, Assassin, Violent Extremist, Hate Crime Inciter, Radicalizer, or Domestic Terrorist.' as const;
 
-export class SectionTokenLimitError extends Error {
+export class OutputTokenLimitError extends Error {
   readonly maxOutputTokens: number;
   readonly outputTokens: number | undefined;
 
@@ -20,11 +20,10 @@ export class SectionTokenLimitError extends Error {
     outputTokens: number | undefined,
     cause: unknown,
   ) {
-    super(
-      `Section generation stopped at its ${maxOutputTokens}-token output limit.`,
-      { cause },
-    );
-    this.name = 'SectionTokenLimitError';
+    super(`Generation stopped at its ${maxOutputTokens}-token output limit.`, {
+      cause,
+    });
+    this.name = 'OutputTokenLimitError';
     this.maxOutputTokens = maxOutputTokens;
     this.outputTokens = outputTokens;
   }
@@ -64,7 +63,7 @@ export async function generateStructured<OUTPUT>({
         usage: LanguageModelUsage | undefined,
         cause: unknown,
       ) =>
-        new SectionTokenLimitError(maxOutputTokens, usage?.outputTokens, cause);
+        new OutputTokenLimitError(maxOutputTokens, usage?.outputTokens, cause);
       let result;
       try {
         result = await generateText({
