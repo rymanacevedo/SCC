@@ -14,6 +14,7 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
+import { clearJobSearch } from './jobs/tab-storage.ts';
 import { clearCompletionTimer } from './resume/completion-timer.ts';
 
 export type { Drafts, Section, User } from '../shared/schemas/user.ts';
@@ -206,23 +207,26 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
+  /** What the tab keeps about the current User outside the envelope. */
+  function clearCompanions() {
+    try {
+      clearCompletionTimer(storage());
+      clearJobSearch(storage());
+    } catch {}
+  }
   function replace(user: User): Result<Envelope> {
     const parsed = UserSchema.safeParse(user);
     if (!parsed.success) return { ok: false, error: 'validation' };
     const saved = save({ ...createEnvelope(), user: parsed.data });
-    if (saved.ok) {
-      try {
-        clearCompletionTimer(storage());
-      } catch {}
-    }
+    if (saved.ok) clearCompanions();
     return saved;
   }
   function clear() {
     try {
       storage().removeItem(STORAGE_KEY);
       storage().removeItem(BACKUP_KEY);
-      clearCompletionTimer(storage());
     } catch {}
+    clearCompanions();
   }
   return {
     read,

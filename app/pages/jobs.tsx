@@ -3,6 +3,7 @@ import { EnrichmentHint } from '../jobs/enrichment-hint.tsx';
 import { countJobFunnel } from '../jobs/funnel.ts';
 import { JobRail } from '../jobs/job-rail.tsx';
 import { matchableSections } from '../jobs/request.ts';
+import { jobSearchGeneration } from '../jobs/tab-storage.ts';
 import { ExportControls } from '../resume/export-controls.tsx';
 import { createOutline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
@@ -56,7 +57,8 @@ export function JobsPage(handle: Handle<JobsProps>) {
               <Preview outline={outline} />
             </div>
           </section>
-          <JobRail user={user} />
+          {/* A cleared tab gets a new rail, so nothing of the old one stays on screen. */}
+          <JobRail key={jobSearchGeneration()} user={user} />
         </div>
       </div>
     );

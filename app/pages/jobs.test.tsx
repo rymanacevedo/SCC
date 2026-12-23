@@ -11,7 +11,7 @@ import {
 import { summary, summaryUser } from '../../test/builder-fixtures.ts';
 import { jobSearchReply, matchedOpening } from '../../test/matched-openings.ts';
 import { roleIdea, roleIdeas } from '../../test/role-ideas.ts';
-import type { User } from '../user.ts';
+import { type User, userStorage } from '../user.ts';
 import { JobsPage } from './jobs.tsx';
 
 const SEARCH = '/api/jobs/search';
@@ -44,6 +44,8 @@ function openWorkbench(props: { user: User } = { user }) {
     ...act,
     container: view.container,
     leave: () => view.cleanup(),
+    reload: (reloaded: User) =>
+      view.act(() => view.root.render(<JobsPage user={reloaded} />)),
     toggle: (label: string) =>
       [...view.container.querySelectorAll('button')].find((button) =>
         button.textContent?.endsWith(label),
@@ -348,7 +350,7 @@ const link = (scope: Element, label: string) =>
     ({ textContent }) => textContent === label,
   );
 
-test('saved Matched openings stay saved across searches, and leaving clears them', async () => {
+test('saved Matched openings stay saved across searches', async () => {
   const page = openWorkbench();
   await page.search(found(matchedOpening(), second));
   expect(page.text()).not.toContain('saved');
@@ -369,10 +371,6 @@ test('saved Matched openings stay saved across searches, and leaving clears them
       .openings()
       .map((card) => saveButton(card).getAttribute('aria-pressed')),
   ).toEqual(['false', 'true']);
-
-  const reopened = openWorkbench();
-  await reopened.search(found(matchedOpening()));
-  expect(reopened.text()).not.toContain('saved');
 });
 
 const savedOpenings = (container: Element) =>
@@ -1086,4 +1084,181 @@ test('an empty result quietly offers the brainstorm beside Widen search', async 
 
   await page.search(found(matchedOpening()));
   expect(page.button('Open Brainstorm role ideas')).toBeUndefined();
+});
+
+async function workOnSearch(page: ReturnType<typeof openWorkbench>) {
+  await page.fill('Colorado area', 'pueblo');
+  await page.click('Hybrid');
+  await page.press(page.toggle('Education'));
+  await page.press(brainstormToggle(page));
+  await page.fill('Interests (optional)', 'fixing cars');
+  await page.brainstorm(jsonReply({ ideas: roleIdeas(3) }));
+  await page.press(page.ideas()[1].querySelector('button')!);
+  await page.search(found(matchedOpening(), second));
+  await page.press(saveButton(page.openings()[0]));
+}
+
+function expectUntouched(page: ReturnType<typeof openWorkbench>) {
+  expect(page.field<HTMLSelectElement>('Colorado area').value).toBe(
+    'all-colorado',
+  );
+  expect(page.button('Any')?.getAttribute('aria-pressed')).toBe('true');
+  expect(page.toggle('Education').getAttribute('aria-pressed')).toBe('true');
+  expect(page.field<HTMLInputElement>('Role focus (optional)').value).toBe('');
+  expect(brainstormToggle(page).getAttribute('aria-expanded')).toBe('false');
+  expect(savedOpenings(page.container)).toBeUndefined();
+  expect(page.openings()).toEqual([]);
+}
+
+test('a Revisit restores the search preferences, Role ideas and Shortlist, but not the results', async () => {
+  const page = openWorkbench();
+  await workOnSearch(page);
+  page.leave();
+
+  const back = openWorkbench();
+  expect(back.button('Hybrid')?.getAttribute('aria-pressed')).toBe('true');
+  expect(back.toggle('Education').getAttribute('aria-pressed')).toBe('false');
+  expect(back.toggle('Experience').getAttribute('aria-pressed')).toBe('true');
+  expect(back.field<HTMLInputElement>('Role focus (optional)').value).toBe(
+    'Maintenance Technician 2',
+  );
+  expect(back.field<HTMLInputElement>('Interests (optional)').value).toBe(
+    'fixing cars',
+  );
+  expect(back.ideas()).toHaveLength(3);
+  expect(back.text()).toContain('1 saved');
+  const saved = savedOpenings(back.container)!;
+  expect(saved.textContent).toContain('Records Clerk');
+  expect(link(saved, 'USAJOBS')?.getAttribute('href')).toBe(
+    'https://www.usajobs.gov',
+  );
+  expect(back.openings()).toEqual([]);
+  expect(back.text()).not.toContain('matching opening');
+  expect(back.text()).not.toContain('Office Assistant');
+  expect(api.calls).toHaveLength(2);
+
+  await back.press(saveButton(saved.querySelector('li')!));
+  await back.search(found(second));
+  // happy-dom misreports a select whose options mount already selected.
+  expect(api.calls[2].body).toMatchObject({
+    area: 'pueblo',
+    workMode: 'hybrid',
+    targetRole: 'Maintenance Technician 2',
+  });
+  expect(api.calls[2].body?.resume).not.toHaveProperty('education');
+  back.leave();
+  expect(savedOpenings(openWorkbench().container)).toBeUndefined();
+});
+
+test('a Revisit does not bring back a failed search', async () => {
+  const page = openWorkbench();
+  await page.search(refused(502));
+  expect(page.alerts()).toHaveLength(1);
+  page.leave();
+  const back = openWorkbench();
+  expect(back.alerts()).toEqual([]);
+  expect(back.button('Retry search')).toBeUndefined();
+});
+
+const JOB_SEARCH_KEY = 'scc:job-search';
+
+for (const [name, stored] of [
+  ['text that is not JSON', () => '{'],
+  [
+    'a record from another version',
+    (raw: string) => JSON.stringify({ ...JSON.parse(raw), version: 0 }),
+  ],
+  [
+    'a saved opening with an unsafe link',
+    (raw: string) =>
+      raw.replace('https://www.usajobs.gov/job/1', 'javascript:alert(1)'),
+  ],
+  [
+    'an unknown Colorado area',
+    (raw: string) => raw.replace('"pueblo"', '"wyoming"'),
+  ],
+] as [string, (raw: string) => string][]) {
+  test(`${name} in tab storage opens the Split Workbench untouched`, async () => {
+    const page = openWorkbench();
+    await workOnSearch(page);
+    page.leave();
+    const raw = window.sessionStorage.getItem(JOB_SEARCH_KEY)!;
+    const damaged = stored(raw);
+    expect(damaged).not.toBe(raw);
+    window.sessionStorage.setItem(JOB_SEARCH_KEY, damaged);
+
+    const back = openWorkbench();
+    expectUntouched(back);
+    await back.click('Remote');
+    back.leave();
+    expect(openWorkbench().button('Remote')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+}
+
+test('the Split Workbench works while tab storage refuses the job search', async () => {
+  const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
+  const real = window.sessionStorage;
+  const refuse = (key: string) => {
+    if (key === JOB_SEARCH_KEY) throw new DOMException('Refused');
+  };
+  Object.defineProperty(window, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => (refuse(key), real.getItem(key)),
+      setItem: (key: string, value: string) => (
+        refuse(key),
+        real.setItem(key, value)
+      ),
+      removeItem: (key: string) => (refuse(key), real.removeItem(key)),
+      clear: () => real.clear(),
+    },
+  });
+  try {
+    const page = openWorkbench();
+    await workOnSearch(page);
+    expect(page.openings()).toHaveLength(2);
+    expect(page.text()).toContain('1 saved');
+    page.leave();
+    expectUntouched(openWorkbench());
+  } finally {
+    Object.defineProperty(window, 'sessionStorage', original);
+  }
+});
+
+for (const [name, wipe] of [
+  ['clearing the User', () => userStorage.clear()],
+  ['replacing the User', () => userStorage.replace(user)],
+] as const) {
+  test(`${name} wipes the job search from the tab`, async () => {
+    const page = openWorkbench();
+    await workOnSearch(page);
+    page.leave();
+    wipe();
+    expect(window.sessionStorage.getItem(JOB_SEARCH_KEY)).toBeNull();
+    expectUntouched(openWorkbench());
+  });
+
+  test(`${name} under an open Split Workbench cannot be undone by a late answer or the next edit`, async () => {
+    const page = openWorkbench();
+    await workOnSearch(page);
+    const reply = Promise.withResolvers<Response>();
+    await page.brainstorm(() => reply.promise);
+    wipe();
+    reply.resolve(Response.json({ ideas: roleIdeas(5) }));
+    await page.settle();
+    await page.click('Remote');
+    expect(window.sessionStorage.getItem(JOB_SEARCH_KEY)).toBeNull();
+
+    await page.reload(user);
+    expectUntouched(page);
+  });
+}
+
+test('reloading the page without a wipe keeps the results', async () => {
+  const page = openWorkbench();
+  await workOnSearch(page);
+  await page.reload(user);
+  expect(page.openings()).toHaveLength(2);
 });
