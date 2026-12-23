@@ -7,17 +7,12 @@ import {
 import type { JobMatchFixture } from './fixtures/job-match.ts';
 import {
   dimensionSchema,
-  errorSchema,
-  failedGenerationSchema,
   type GradeInput,
   gradeJudgedRun,
   type Grading,
-  isComplete as isJudgedComplete,
   type JudgedSample,
-  sampleFields,
+  judgedSampleSchema,
 } from './judged-eval.ts';
-
-export { REPETITIONS, sampleIds } from './judged-eval.ts';
 
 export const JUDGE_DIMENSIONS = [
   { key: 'grounding', name: 'Grounding' },
@@ -41,25 +36,14 @@ export type MatchGeneration = {
 };
 export type Sample = JudgedSample<MatchGeneration, Dimension>;
 
-export const sampleSchema: z.ZodType<Sample> = z.object({
-  ...sampleFields,
-  generation: z.discriminatedUnion('status', [
-    z.object({
-      status: z.literal('completed'),
-      analysis: z.custom<JobMatchAnalysis>(
-        (value) => typeof value === 'object' && value !== null,
-      ),
-    }),
-    failedGenerationSchema,
-    errorSchema,
-  ]),
-  judgement: z
-    .discriminatedUnion('status', [
-      z.object({ status: z.literal('completed'), scores: judgementSchema }),
-      errorSchema,
-    ])
-    .optional(),
-});
+export const sampleSchema: z.ZodType<Sample> = judgedSampleSchema(
+  {
+    analysis: z.custom<JobMatchAnalysis>(
+      (value) => typeof value === 'object' && value !== null,
+    ),
+  },
+  judgementSchema,
+);
 
 export function failedChecks(
   { generation }: Sample,
@@ -108,12 +92,6 @@ export const jobMatchGrading: Grading<
     p95Ms: 12_000,
   },
 };
-
-export const isComplete = (
-  sample: Sample,
-  fixture?: JobMatchFixture,
-  options?: { skipJudge?: boolean },
-) => isJudgedComplete(jobMatchGrading, sample, fixture, options);
 
 export const gradeRun = (input: GradeInput<JobMatchFixture, Sample>) =>
   gradeJudgedRun(jobMatchGrading, input);

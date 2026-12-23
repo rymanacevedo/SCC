@@ -55,6 +55,7 @@ import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
 import { workerFlags } from './flags.ts';
 import {
+  jobFunnelBodyLimit,
   jobSearchBodyLimit,
   jsonBodyLimit,
   roleIdeasBodyLimit,
@@ -145,7 +146,6 @@ const USER_ISSUE_REPORT_BUDGET: BudgetPolicy = {
   requireVerification: false,
 };
 
-/** Generous and unverified: a report must never ask its sender for a challenge. */
 const REPORT_BUDGET: Omit<BudgetPolicy, 'pool'> = {
   dailyUnits: 10000,
   unitsPerRequest: 1,
@@ -153,7 +153,6 @@ const REPORT_BUDGET: Omit<BudgetPolicy, 'pool'> = {
   networkRequestsPerMinute: 60,
   requireVerification: false,
 };
-const JOB_FUNNEL_EVENT_MAX_LENGTH = 128;
 
 const generationTexts = ({ prompt, previous = [] }: SummaryRequest) => [
   prompt,
@@ -188,7 +187,7 @@ export function createApiRouter(
   );
   const geoGuard: Middleware = (context, next) => geo()(context, next);
   const model = lazy(() => resolveModel(validateOpenAiEnvironment(env)));
-  const jobMatchModel = lazy(() =>
+  const jobsModel = lazy(() =>
     resolveModel(validateOpenAiEnvironment(env), 'job-match'),
   );
   const jobs = lazy(() => validateJobsEnvironment(env));
@@ -423,7 +422,7 @@ export function createApiRouter(
             active: context.get(providerCooldowns),
             record: recordCooldown,
           },
-          model: jobMatchModel(),
+          model: jobsModel(),
           signal: request.signal,
           usage: usageOf(context),
           observeUsage,
@@ -465,7 +464,7 @@ export function createApiRouter(
         await recorded('RoleIdeas', request, async (observeUsage) =>
           brainstormRoleIdeas(
             payload,
-            jobMatchModel(),
+            jobsModel(),
             request.signal,
             observeUsage,
           ),
@@ -561,7 +560,7 @@ export function createApiRouter(
   register(
     JOB_FUNNEL_PATH,
     jobFunnelEventSchema,
-    jsonBodyLimit(JOB_FUNNEL_EVENT_MAX_LENGTH),
+    jobFunnelBodyLimit,
     (event) => admin.countJobFunnel(event),
     serverErrors('Failed to record job-search activity'),
     {

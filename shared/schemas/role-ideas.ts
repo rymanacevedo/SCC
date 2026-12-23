@@ -69,7 +69,6 @@ function roleIdeasSchema(bounded = false) {
     ideas: bounded
       ? ideas.check(
           z.maxLength(limits.maxIdeas),
-          // None at all is the answer to a Resume with only blacklisted content.
           z.refine(({ length }) => length === 0 || length >= limits.minIdeas),
         )
       : ideas,

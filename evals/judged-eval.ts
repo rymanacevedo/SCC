@@ -36,22 +36,40 @@ const tokenUsageSchema = z.object({
   cachedInputTokens: z.number().optional(),
 });
 
-export const errorSchema = z.object({
+const errorSchema = z.object({
   status: z.literal('error'),
   error: z.string(),
 });
-export const failedGenerationSchema = z.object({
+const failedGenerationSchema = z.object({
   status: z.literal('failed'),
   reason: z.enum(FAILURE_REASONS),
 });
-/** The fields of a saved sample that every judged Eval shares. */
-export const sampleFields = {
-  fixture: z.string(),
-  repetition: z.number().int(),
-  latencyMs: z.number(),
-  usage: tokenUsageSchema.optional(),
-  judgeUsage: tokenUsageSchema.optional(),
-};
+/** A saved sample of one judged Eval, from the fields its completed generation adds and its judgement. */
+export const judgedSampleSchema = <
+  Output extends z.ZodRawShape,
+  Judgement extends z.ZodType,
+>(
+  output: Output,
+  judgementSchema: Judgement,
+) =>
+  z.object({
+    fixture: z.string(),
+    repetition: z.number().int(),
+    latencyMs: z.number(),
+    usage: tokenUsageSchema.optional(),
+    judgeUsage: tokenUsageSchema.optional(),
+    generation: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('completed'), ...output }),
+      failedGenerationSchema,
+      errorSchema,
+    ]),
+    judgement: z
+      .discriminatedUnion('status', [
+        z.object({ status: z.literal('completed'), scores: judgementSchema }),
+        errorSchema,
+      ])
+      .optional(),
+  });
 
 export type CompletedGeneration = { status: 'completed' };
 
@@ -178,6 +196,20 @@ function sum(values: number[]) {
 const defined = <T>(values: (T | undefined)[]): T[] =>
   values.filter((value) => value !== undefined);
 
+function judgeCostUsd(
+  judged: { judgeUsage?: TokenUsage | undefined }[],
+  pricing: ModelPricing | undefined,
+) {
+  if (judged.length === 0) return 0;
+  if (!pricing) return undefined;
+  const costs = defined(
+    judged.map(({ judgeUsage }) =>
+      judgeUsage ? actualCostUsd(judgeUsage, pricing) : undefined,
+    ),
+  );
+  return costs.length === judged.length ? sum(costs) : undefined;
+}
+
 /** Grades the raw model output of a run against the four pre-flip pass bars. */
 export function gradeJudgedRun<
   Fixture extends EvalFixture,
@@ -266,24 +298,7 @@ export function gradeJudgedRun<
     (sample) => sample.judgement?.status === 'completed',
   );
   const judgeActualUsd =
-    skipJudge || judgedSamples.length === 0
-      ? 0
-      : judgeFreeTier
-        ? 0
-        : judgePricing &&
-            judgedSamples.every((sample) => sample.judgeUsage !== undefined)
-          ? sum(
-              defined(
-                judgedSamples.map((sample) =>
-                  sample.judgeUsage
-                    ? actualCostUsd(sample.judgeUsage, judgePricing, {
-                        freeTier: judgeFreeTier,
-                      })
-                    : undefined,
-                ),
-              ),
-            )
-          : undefined;
+    skipJudge || judgeFreeTier ? 0 : judgeCostUsd(judgedSamples, judgePricing);
   const cachedInputTokens = sum(
     graded.map((sample) => sample.usage?.cachedInputTokens ?? 0),
   );

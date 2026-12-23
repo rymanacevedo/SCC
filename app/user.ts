@@ -207,7 +207,6 @@ export function createUserStorage(
     }
     return save({ ...current.value, drafts });
   }
-  /** What the tab keeps about the current User outside the envelope. */
   function clearCompanions() {
     try {
       clearCompletionTimer(storage());

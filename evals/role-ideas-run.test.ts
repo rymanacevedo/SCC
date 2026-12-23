@@ -132,7 +132,6 @@ test('exits 1 when an idea needs an invented license, without judging it', async
   });
 
   expect(code).toBe(1);
-  // Only the two empty blacklist answers reach the judge.
   expect(judge.doGenerateCalls).toHaveLength(2);
   expect(await readRun('report.md')).toContain(
     '- license-rn, run 1: invented-license',

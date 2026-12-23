@@ -11,12 +11,13 @@ import {
   MIN_COMPLETION_MINUTES,
 } from '../../shared/exports.ts';
 import {
+  FAIR_CHANCE_BOARDS,
   type JobFunnel,
   type JobFunnelCount,
-  type JobFunnelMetric,
   jobFunnelMetric,
 } from '../../shared/job-funnel.ts';
 import { diffResume, SECTION_LABELS } from '../../shared/resumeDiff.ts';
+import { FIT_LEVELS } from '../../shared/schemas/jobs.ts';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -30,6 +31,15 @@ function median(sorted: number[]): number | null {
     ? sorted[middle]!
     : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
+
+const byKey = <Key extends string>(
+  keys: readonly Key[],
+  count: (key: Key) => number,
+) =>
+  Object.fromEntries(keys.map((key) => [key, count(key)])) as Record<
+    Key,
+    number
+  >;
 
 type Storage = Pick<
   DurableObjectStorage,
@@ -219,24 +229,20 @@ export class AdminStore {
         .toArray()
         .map(({ metric, count }) => [metric, count]),
     );
-    const total = (metric: JobFunnelMetric) => counts.get(metric) ?? 0;
+    const total = (count: JobFunnelCount) =>
+      counts.get(jobFunnelMetric(count)) ?? 0;
     return {
-      visits: total('visit'),
-      searchesWithResults: total('search_with_results'),
-      shortlistSaves: {
-        strong: total('shortlist_save:strong'),
-        good: total('shortlist_save:good'),
-        stretch: total('shortlist_save:stretch'),
-      },
-      applyClicks: {
-        strong: total('apply_click:strong'),
-        good: total('apply_click:good'),
-        stretch: total('apply_click:stretch'),
-      },
-      fairChanceClicks: {
-        'honest-jobs': total('fair_chance_click:honest-jobs'),
-        'connecting-colorado': total('fair_chance_click:connecting-colorado'),
-      },
+      visits: total({ event: 'visit' }),
+      searchesWithResults: total({ event: 'search_with_results' }),
+      shortlistSaves: byKey(FIT_LEVELS, (fitLevel) =>
+        total({ event: 'shortlist_save', fitLevel }),
+      ),
+      applyClicks: byKey(FIT_LEVELS, (fitLevel) =>
+        total({ event: 'apply_click', fitLevel }),
+      ),
+      fairChanceClicks: byKey(FAIR_CHANCE_BOARDS, (board) =>
+        total({ event: 'fair_chance_click', board }),
+      ),
     };
   }
 

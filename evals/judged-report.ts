@@ -63,6 +63,14 @@ function formatUsage(usage: TokenUsage | undefined) {
   return `${usage.inputTokens} input${cached} and ${usage.outputTokens} output tokens`;
 }
 
+function judgeSpend(
+  skipJudge: boolean,
+  cost: { judgeFreeTier: boolean; judgeUsd: number | undefined },
+) {
+  if (skipJudge) return '$0.00000 (skipped)';
+  return cost.judgeFreeTier ? '$0.00000 (free tier)' : dollars(cost.judgeUsd);
+}
+
 function renderSample<
   Fixture extends EvalFixture,
   Completed extends CompletedGeneration,
@@ -139,11 +147,6 @@ export function renderJudgedReport<
   const ratesSummary = pricing
     ? `$${pricing.input} input${pricing.cachedInput !== undefined ? ` ($${pricing.cachedInput} cached)` : ''}, $${pricing.output} output`
     : 'not recorded';
-  const judgeSpendLabel = skipJudge
-    ? '$0.00000 (skipped)'
-    : actualCost.judgeFreeTier
-      ? '$0.00000 (free tier)'
-      : dollars(actualCost.judgeUsd);
   return `${[
     `# ${report.title} Eval report`,
     list([
@@ -152,7 +155,7 @@ export function renderJudgedReport<
       `Measurement fingerprint: \`${identity.fingerprint}\``,
       `Published rates per 1M tokens: ${ratesSummary}`,
       `Worst-case production cost bar (uncached): mean ${dollars(cost.mean)}, p95 ${dollars(cost.p95)}`,
-      `Actual eval spend: ${dollars(actualCost.totalUsd)} (generation ${dollars(actualCost.generationUsd)}, judge ${judgeSpendLabel}, ${actualCost.cachedInputTokens} cached input tokens)`,
+      `Actual eval spend: ${dollars(actualCost.totalUsd)} (generation ${dollars(actualCost.generationUsd)}, judge ${judgeSpend(skipJudge, actualCost)}, ${actualCost.cachedInputTokens} cached input tokens)`,
     ]),
     `Automated verdict: **${verdict.toUpperCase()}**`,
     [

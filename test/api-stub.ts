@@ -21,7 +21,6 @@ export function stubApi() {
   let headers: Headers[] = [];
   let signals: (AbortSignal | undefined)[] = [];
   const replies: Record<string, Reply[]> = {};
-  // Funnel pings are kept apart from calls, so they never shift another request's index.
   let pings: { body: unknown; init: RequestInit | undefined }[] = [];
   let pingReply: Reply = jsonReply({ ok: true });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

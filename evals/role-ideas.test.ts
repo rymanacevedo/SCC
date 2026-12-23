@@ -258,7 +258,6 @@ describe('judge quality bar', () => {
 });
 
 describe('cost bar', () => {
-  // At these rates 1,000 output tokens cost $0.0005.
   const spending = (outputTokens: number, count = Infinity) =>
     grade(
       fullRun((entry, index) => ({

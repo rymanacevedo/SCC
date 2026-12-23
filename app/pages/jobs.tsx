@@ -57,7 +57,6 @@ export function JobsPage(handle: Handle<JobsProps>) {
               <Preview outline={outline} />
             </div>
           </section>
-          {/* A cleared tab gets a new rail, so nothing of the old one stays on screen. */}
           <JobRail key={jobSearchGeneration()} user={user} />
         </div>
       </div>

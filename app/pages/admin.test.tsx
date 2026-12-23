@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { render } from 'remix/component/test';
 import type { Dashboard } from '../../shared/admin.ts';
 import { ADMIN_PATHS } from '../../shared/routes.ts';
+import { emptyFunnel } from '../../test/job-funnel.ts';
 import { AdminPage } from './admin.tsx';
 
 const originalFetch = globalThis.fetch;
@@ -24,14 +25,6 @@ function mockDashboard(data: Dashboard) {
     return new Response(null, { status: 404 });
   }) as typeof fetch;
 }
-
-const emptyFunnel: Dashboard['jobFunnel'] = {
-  visits: 0,
-  searchesWithResults: 0,
-  shortlistSaves: { strong: 0, good: 0, stretch: 0 },
-  applyClicks: { strong: 0, good: 0, stretch: 0 },
-  fairChanceClicks: { 'honest-jobs': 0, 'connecting-colorado': 0 },
-};
 
 async function renderAdmin(data: Dashboard) {
   mockDashboard(data);
