@@ -19,6 +19,11 @@ export const twoProviderEnv = {
   JSEARCH_API_KEY: 'jsearch-key',
 };
 
+export const threeProviderEnv = {
+  ...twoProviderEnv,
+  JOOBLE_API_KEY: 'jooble-key',
+};
+
 export const jobSearchBody = {
   area: 'denver-metro',
   workMode: 'any',
@@ -144,17 +149,42 @@ export const jsearchBody = (jobs: unknown[]) => ({
   data: { jobs, cursor: null },
 });
 
+export const joobleJob = (overrides: object = {}) => ({
+  id: 1,
+  title: 'Line Cook',
+  location: 'Denver, CO',
+  snippet: 'Prepares meals for the dinner service.',
+  salary: '',
+  source: 'kitchens.example',
+  type: '',
+  link: 'https://jooble.org/desc/1?ckey=cook',
+  company: 'Mile High Diner',
+  updated: '2026-01-06T12:55:35.3870000',
+  ...overrides,
+});
+
+export const joobleBody = (jobs: unknown[]) => ({
+  totalCount: jobs.length,
+  jobs,
+});
+
 type Respond = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
 const PROVIDER_ORIGINS = {
   usajobs: 'https://data.usajobs.gov',
   jsearch: 'https://api.openwebninja.com',
+  jooble: 'https://jooble.org',
 };
 
 export function stubJobProviders(
   responders: Partial<Record<keyof typeof PROVIDER_ORIGINS, Respond>>,
 ) {
-  const calls: { url: URL; headers: Headers }[] = [];
+  const calls: {
+    url: URL;
+    method?: string;
+    headers: Headers;
+    body?: unknown;
+  }[] = [];
   const fetchStub = mock(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
@@ -163,7 +193,13 @@ export function stubJobProviders(
         .map(([provider]) => responders[provider as keyof typeof responders])
         .find(Boolean);
       if (!respond) throw new Error(`Unexpected request to ${url.origin}`);
-      calls.push({ url, headers: new Headers(init?.headers) });
+      calls.push({
+        url,
+        method: init?.method,
+        headers: new Headers(init?.headers),
+        body:
+          typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
       return respond(url, init);
     },
   );

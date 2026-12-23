@@ -36,6 +36,20 @@ export const collapseWhitespace = (text: string) =>
 export const isUnitedStates = (country: string) =>
   /^(?:US|USA|United States)$/i.test(country.trim());
 
+const NO_PLACE = /^(?:anywhere|remote)$/i;
+
+/** Reads "City, State"; the country and words like "Remote" name no place. */
+export function parsePlace(location: string): OpeningPlace {
+  const parts = location
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part && !isUnitedStates(part) && !NO_PLACE.test(part));
+  return {
+    city: parts.length > 1 ? parts[0] : undefined,
+    state: parts.at(-1)?.replace(/\s+\d{5}(?:-\d{4})?$/, ''),
+  };
+}
+
 /** Reads a source date as UTC when it names no timezone. */
 export function parseSourceDate(value: string | null | undefined) {
   const match = value

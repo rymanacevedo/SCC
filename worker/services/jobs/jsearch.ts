@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AREA_TABLE } from './areas.ts';
+import { retryAfterMs } from '../../../shared/retry-after.ts';
+import { searchPlace } from './areas.ts';
 import {
   type CandidateOpening,
   canonicalUrl,
@@ -7,10 +8,12 @@ import {
   formatPay,
   isUnitedStates,
   type OpeningPlace,
+  parsePlace,
   parseSourceDate,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
+  type JobProviderError,
   type JobQuery,
   optionalField,
   requestOpenings,
@@ -19,6 +22,9 @@ import {
 export const JSEARCH_BASE_URL = 'https://api.openwebninja.com';
 export const JSEARCH_DEADLINE_MS = 3_500;
 const RESULT_LIMIT = 10;
+const QUOTA_STATUSES = [402, 403, 429];
+const DAY_MS = 86_400_000;
+const COOLDOWN_MAX_MS = 31 * DAY_MS;
 
 const responseSchema = z.object({
   data: z.union([
@@ -35,7 +41,6 @@ const period = optionalField(
     .toLowerCase()
     .pipe(z.enum(['hour', 'day', 'week', 'month', 'year'])),
 );
-const NO_PLACE = /^(?:anywhere|remote)$/i;
 
 const jobSchema = z.object({
   job_title: z.string().trim().min(1),
@@ -60,19 +65,15 @@ const jobSchema = z.object({
 });
 type Job = z.infer<typeof jobSchema>;
 
-function searchUrl(
-  baseUrl: string,
-  { area, workMode, role = 'jobs' }: JobQuery,
-) {
+function searchUrl(baseUrl: string, query: JobQuery) {
+  const { workMode, role = 'jobs' } = query;
   const url = new URL(`${baseUrl.replace(/\/+$/, '')}/jsearch/search-v2`);
-  const remote = workMode === 'remote';
-  const { hub, radiusKm } = AREA_TABLE[remote ? 'all-colorado' : area];
-  const place = hub ? `${hub}, Colorado` : 'Colorado';
+  const { place, radiusKm } = searchPlace(query);
   url.searchParams.set('query', `${role} in ${place}`);
   url.searchParams.set('num_pages', '1');
   url.searchParams.set('country', 'us');
   url.searchParams.set('date_posted', 'month');
-  if (remote) url.searchParams.set('work_from_home', 'true');
+  if (workMode === 'remote') url.searchParams.set('work_from_home', 'true');
   if (radiusKm) url.searchParams.set('radius', String(radiusKm));
   return url;
 }
@@ -93,14 +94,8 @@ function linkOf(
 }
 
 function placeOf({ job_city, job_state, job_location }: Job): OpeningPlace {
-  const parts = (job_location ?? '')
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part && !isUnitedStates(part) && !NO_PLACE.test(part));
-  return {
-    city: job_city || (parts.length > 1 ? parts[0] : undefined),
-    state: job_state || parts.at(-1),
-  };
+  const { city, state } = parsePlace(job_location ?? '');
+  return { city: job_city || city, state: job_state || state };
 }
 
 function payOf({
@@ -138,6 +133,12 @@ function toOpenings(item: unknown): CandidateOpening[] {
   ];
 }
 
+function cooldownUntil({ status, retryAfter }: JobProviderError, now: number) {
+  if (!status || !QUOTA_STATUSES.includes(status)) return undefined;
+  const wait = retryAfterMs(retryAfter, now) ?? 0;
+  return now + (wait > 0 && wait <= COOLDOWN_MAX_MS ? wait : DAY_MS);
+}
+
 export const createJSearchProvider = ({
   apiKey,
   baseUrl = JSEARCH_BASE_URL,
@@ -146,6 +147,7 @@ export const createJSearchProvider = ({
   baseUrl?: string;
 }): JobProviderAdapter => ({
   provider: 'jsearch',
+  cooldownUntil,
   search: (query, signal) =>
     requestOpenings(
       'jsearch',

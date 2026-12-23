@@ -28,17 +28,21 @@ export type JobProviderAdapter = {
   provider: JobProvider;
   attribution?: Attribution;
   search(query: JobQuery, signal?: AbortSignal): Promise<ProviderResult>;
+  /** When a failure means the quota ran out, the epoch ms to skip the provider until. */
+  cooldownUntil?(failure: JobProviderError, now: number): number | undefined;
 };
 
 export class JobProviderError extends Error {
   readonly provider: JobProvider;
   readonly status: number | undefined;
+  readonly retryAfter: string | undefined;
 
-  constructor(provider: JobProvider, status?: number) {
+  constructor(provider: JobProvider, status?: number, retryAfter?: string) {
     super(`${provider} search failed.`);
     this.name = 'JobProviderError';
     this.provider = provider;
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -64,15 +68,16 @@ export const requestOpenings = (
   read: (body: unknown) => ProviderResult,
 ) =>
   withDeadline({ upstream: provider, timeoutMs, signal }, async (deadline) => {
-    let status: number | undefined;
+    let response: Response | undefined;
     try {
-      const response = await send(deadline);
-      status = response.status;
-      if (!response.ok) throw new JobProviderError(provider, status);
-      return read(await response.json());
-    } catch {
-      throw new JobProviderError(provider, status);
-    }
+      response = await send(deadline);
+      if (response.ok) return read(await response.json());
+    } catch {}
+    throw new JobProviderError(
+      provider,
+      response?.status,
+      response?.headers.get('Retry-After') ?? undefined,
+    );
   });
 
 export function buildJobQuery({

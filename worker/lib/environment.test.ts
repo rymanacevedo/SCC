@@ -136,6 +136,11 @@ describe('environment validation', () => {
       { dailyLimit: 100, jsearch: { apiKey: 'key' } },
     ],
     [
+      'Jooble alone',
+      { JOOBLE_API_KEY: 'key' },
+      { dailyLimit: 100, jooble: { apiKey: 'key' } },
+    ],
+    [
       'JSearch with half of the USAJOBS pair',
       { JSEARCH_API_KEY: 'key', USAJOBS_API_KEY: 'other' },
       { dailyLimit: 100, jsearch: { apiKey: 'key' } },

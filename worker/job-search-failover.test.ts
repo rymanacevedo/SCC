@@ -1,0 +1,602 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  setSystemTime,
+  spyOn,
+  test,
+} from 'bun:test';
+import { withSignal } from '../test/abortable-request.ts';
+import { createMemoryRequestBudget } from '../test/contract-request.ts';
+import {
+  joobleBody,
+  joobleJob,
+  jobSearchBody,
+  jobSearchRequest,
+  jsearchBody,
+  jsearchJob,
+  matchFor,
+  stubJobProviders,
+  threeProviderEnv,
+  usaJobsBody,
+  usaJobsItem,
+} from '../test/job-search.ts';
+import { createMockJsonModel } from '../test/mock-model.ts';
+import { createApiRouter } from './router.ts';
+
+const originalFetch = globalThis.fetch;
+const NOW = Date.parse('2026-01-10T12:00:00.000Z');
+const HOUR = 3_600_000;
+const joobleOnly = {
+  USAJOBS_API_KEY: undefined,
+  USAJOBS_USER_AGENT: undefined,
+  JSEARCH_API_KEY: undefined,
+};
+let log: ReturnType<typeof spyOn<Console, 'log'>>;
+let errorLog: ReturnType<typeof spyOn<Console, 'error'>>;
+
+beforeEach(() => {
+  setSystemTime(new Date(NOW));
+  log = spyOn(console, 'log').mockImplementation(() => {});
+  errorLog = spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  jest.useRealTimers();
+  setSystemTime();
+  mock.restore();
+  globalThis.fetch = originalFetch;
+});
+
+type Body = {
+  partialSources: boolean;
+  attributions: { provider: string; label: string; url: string }[];
+  results: Record<string, unknown>[];
+};
+type Responders = Parameters<typeof stubJobProviders>[0];
+type SearcherOptions = {
+  respond?: Responders;
+  env?: object;
+  cooldowns?: Record<string, number>;
+};
+
+const usage = () =>
+  log.mock.calls
+    .map(([entry]) => entry as Record<string, unknown>)
+    .findLast(({ category }) => category === 'job_search_usage');
+
+function searcher({
+  respond = {},
+  env = {},
+  cooldowns = {},
+}: SearcherOptions = {}) {
+  const calls = stubJobProviders({
+    usajobs: () => Response.json(usaJobsBody([usaJobsItem()])),
+    jsearch: () => Response.json(jsearchBody([jsearchJob()])),
+    jooble: () => Response.json(joobleBody([joobleJob()])),
+    ...respond,
+  });
+  const budget = createMemoryRequestBudget();
+  for (const [provider, until] of Object.entries(cooldowns))
+    budget.entries.set(`provider-cooldown:${provider}`, until);
+  const tasks: Promise<unknown>[] = [];
+  const model = createMockJsonModel({
+    matches: Array.from({ length: 8 }, (_, id) => matchFor(String(id))),
+  });
+  const router = createApiRouter(
+    { ...threeProviderEnv, REQUEST_BUDGET: budget, ...env },
+    { resolveModel: () => model, waitUntil: (task) => tasks.push(task) },
+  );
+  return {
+    calls,
+    budget,
+    tasks,
+    model,
+    router,
+    callsTo: (host: string) =>
+      calls.filter(({ url }) => url.hostname === host).length,
+    send: async (body: object = {}) => {
+      const response = await router.fetch(
+        jobSearchRequest({ ...jobSearchBody, ...body }),
+      );
+      return { response, body: (await response.json()) as Body };
+    },
+  };
+}
+
+const JSEARCH_HOST = 'api.openwebninja.com';
+const JOOBLE_HOST = 'jooble.org';
+const providersOf = (entries: { provider?: unknown }[]) =>
+  entries.map(({ provider }) => provider);
+const status =
+  (code: number, headers: Record<string, string> = {}) =>
+  () =>
+    new Response('no', { status: code, headers });
+const stalled = () => new Promise<Response>(() => {});
+
+async function joobleSearch(job: object = {}, body: object = {}) {
+  const { send, calls, model } = searcher({
+    env: joobleOnly,
+    respond: { jooble: () => Response.json(joobleBody([joobleJob(job)])) },
+  });
+  const answer = await send(body);
+  expect(answer.response.status).toBe(200);
+  return {
+    body: answer.body,
+    call: calls[0],
+    result: answer.body.results.at(0),
+    prompt: () => JSON.stringify(model.doGenerateCalls[0].prompt),
+  };
+}
+
+test('a search returns a Jooble Opening with its verbatim facts and attribution', async () => {
+  const { body, call } = await joobleSearch({
+    salary: ' $18 - $22  per hour ',
+  });
+  expect(body.partialSources).toBe(false);
+  expect(body.attributions).toEqual([
+    { provider: 'jooble', label: 'Jooble', url: 'https://jooble.org' },
+  ]);
+  expect(body.results).toEqual([
+    {
+      id: expect.stringMatching(/^jooble:[0-9a-f]{16}$/),
+      title: 'Line Cook',
+      employer: 'Mile High Diner',
+      location: 'Denver, CO',
+      workMode: 'unknown',
+      provider: 'jooble',
+      source: 'kitchens.example',
+      sourceUrl: 'https://jooble.org/desc/1?ckey=cook',
+      urlType: 'vendor_redirect',
+      fairChance: 'unknown',
+      compensation: '$18 - $22 per hour',
+      postedAt: '2026-01-06T12:55:35.387Z',
+      match: expect.any(Object),
+    },
+  ]);
+  expect(call.method).toBe('POST');
+  expect(call.url.href).toBe('https://jooble.org/api/jooble-key');
+  expect(call.headers.get('Content-Type')).toBe('application/json');
+  expect(call.body).toEqual({
+    keywords: 'Records Clerk',
+    location: 'Denver, Colorado',
+    radius: '40',
+    ResultOnPage: 20,
+  });
+});
+
+describe('Jooble query', () => {
+  test.each([
+    [
+      { area: 'all-colorado' },
+      { keywords: 'Records Clerk', location: 'Colorado' },
+    ],
+    [
+      { workMode: 'remote' },
+      { keywords: 'Records Clerk remote', location: 'Colorado' },
+    ],
+    [
+      { workMode: 'hybrid', area: 'boulder-broomfield' },
+      {
+        keywords: 'Records Clerk hybrid',
+        location: 'Boulder, Colorado',
+        radius: '26',
+      },
+    ],
+    [
+      { targetRole: '', resume: { summary: { summary: 'I work hard.' } } },
+      { keywords: 'jobs', location: 'Denver, Colorado', radius: '40' },
+    ],
+  ])('for %p sends %p', async (body, expected) => {
+    expect((await joobleSearch({}, body)).call.body).toEqual({
+      ...expected,
+      ResultOnPage: 20,
+    });
+  });
+});
+
+describe('Jooble normalization', () => {
+  test('gives the model plain text, cut to 600 characters after cleaning', async () => {
+    const { prompt } = await joobleSearch({
+      snippet: `<p>Cooks&nbsp;&amp; <b>pre</b>ps</p><br/>Bakes &#8211; &#x2019;til 9${'&amp;'.repeat(700)}`,
+    });
+    const text = 'Cooks & preps Bakes – ’til 9';
+    expect(text).toHaveLength(28);
+    expect(prompt()).toContain(`${text}${'&'.repeat(572)}`);
+    expect(prompt()).not.toContain('&'.repeat(573));
+  });
+
+  test.each([
+    ['$20 per hour', '$20 per hour'],
+    ['  $55k -\n $60k ', '$55k - $60k'],
+    ['$900 per week', '$900 per week'],
+    ['$1,200 per week', '$1,200 per week'],
+    ['$1.2k per week', '$1.2k per week'],
+    ['$100 per week', '$100 per week'],
+    ['40 hours, $900 per week', '40 hours, $900 per week'],
+    ['$99.99 per week', undefined],
+    ['$18 - $25 per week', undefined],
+    ['22.50 Per Week', undefined],
+    ['', undefined],
+    ['   ', undefined],
+    [null, undefined],
+    ['Competitive', undefined],
+    ['$0', undefined],
+    [`$20 ${'x'.repeat(100)}`, `$20 ${'x'.repeat(76)}`],
+  ])('shows salary %p as %p', async (salary, compensation) => {
+    expect((await joobleSearch({ salary })).result?.compensation).toBe(
+      compensation as string,
+    );
+  });
+
+  test.each([
+    [{ title: 'Support Agent (Remote)' }, 'remote'],
+    [{ snippet: 'You will <b>work from home</b> full time.' }, 'remote'],
+    [{ snippet: 'This is a fully remote position.' }, 'remote'],
+    [{ location: 'Remote' }, 'remote'],
+    [{ title: 'Hybrid Office Clerk' }, 'hybrid'],
+    [
+      { snippet: 'Hybrid schedule: remote work two days, on-site work three.' },
+      'hybrid',
+    ],
+    [{ snippet: 'This is an on-site position.' }, 'onsite'],
+    [{ snippet: 'This is an onsite role. No remote work.' }, 'onsite'],
+    [{ snippet: 'This is not a remote position.' }, 'unknown'],
+    [{ snippet: 'Choose a remote role or an on-site role.' }, 'unknown'],
+    [{ snippet: 'Repairs remote controls and hybrid vehicles.' }, 'unknown'],
+    [{ title: 'Hybrid Vehicle Technician' }, 'unknown'],
+    [{ type: 'Remote' }, 'unknown'],
+  ])('reads the work mode of %p as %p', async (job, workMode) => {
+    expect((await joobleSearch(job)).result?.workMode).toBe(workMode);
+  });
+
+  test.each([
+    [{ location: 'Denver, CO 80202' }, true],
+    [{ location: 'Aurora, Colorado' }, true],
+    [{ location: 'Cheyenne, WY' }, false],
+    [{ location: 'Pueblo, CO' }, false],
+    [{ location: 'Austin, TX', title: 'Clerk (Remote)' }, false],
+    [{ location: 'Pueblo, CO', title: 'Clerk (Remote)' }, true],
+    [{ link: 'http://jooble.org/desc/1' }, false],
+    [{ title: ' ' }, false],
+    [{ company: null, updated: 'soon', source: null }, true],
+  ])('for %p in Denver Metro keeps the Opening: %p', async (job, kept) => {
+    expect((await joobleSearch(job)).body.results).toHaveLength(kept ? 1 : 0);
+  });
+});
+
+test('reserves five federal and fifteen private slots in the pool of twenty', async () => {
+  const { send, model } = searcher({
+    env: { JSEARCH_API_KEY: undefined },
+    respond: {
+      usajobs: () =>
+        Response.json(
+          usaJobsBody(
+            Array.from({ length: 10 }, (_, index) =>
+              usaJobsItem({ id: String(index), title: `Federal ${index}#` }),
+            ),
+          ),
+        ),
+      jooble: () =>
+        Response.json(
+          joobleBody(
+            Array.from({ length: 22 }, (_, index) =>
+              joobleJob({
+                title: `Private ${index}#`,
+                link: `https://jooble.org/desc/${index}`,
+              }),
+            ),
+          ),
+        ),
+    },
+  });
+  await send();
+  const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
+  expect(prompt.match(/Federal \d+#/g)).toHaveLength(5);
+  expect(prompt.match(/Private \d+#/g)).toHaveLength(15);
+  expect(usage()).toMatchObject({ providers: { jooble: { rawCount: 20 } } });
+});
+
+describe('failover from JSearch to Jooble', () => {
+  test('a working JSearch leaves Jooble unasked', async () => {
+    const { send, callsTo } = searcher();
+    const { body } = await send();
+    expect(providersOf(body.results)).toEqual(['usajobs', 'jsearch']);
+    expect(callsTo(JOOBLE_HOST)).toBe(0);
+  });
+
+  test.each([429, 402, 403])(
+    'a %p falls back within the request and cools JSearch down for a day',
+    async (code) => {
+      const { send, callsTo, tasks } = searcher({
+        respond: { jsearch: status(code) },
+      });
+      const { response, body } = await send();
+      expect(response.status).toBe(200);
+      expect(body.partialSources).toBe(false);
+      expect(providersOf(body.results)).toEqual(['usajobs', 'jooble']);
+      expect(providersOf(body.attributions)).toEqual(['usajobs', 'jooble']);
+      expect(usage()).toMatchObject({
+        partialSources: false,
+        providers: {
+          jsearch: { status: 'error', httpStatus: code },
+          jooble: { status: 'ok', rawCount: 1 },
+        },
+      });
+      await Promise.all(tasks);
+
+      setSystemTime(new Date(NOW + 24 * HOUR - 1));
+      expect((await send()).body.partialSources).toBe(false);
+      expect(callsTo(JSEARCH_HOST)).toBe(1);
+      expect(callsTo(JOOBLE_HOST)).toBe(2);
+      expect(usage()).toMatchObject({
+        providers: {
+          jsearch: { status: 'cooldown' },
+          jooble: { status: 'ok' },
+        },
+      });
+
+      setSystemTime(new Date(NOW + 24 * HOUR));
+      await send();
+      expect(callsTo(JSEARCH_HOST)).toBe(2);
+    },
+  );
+
+  test.each([
+    ['7200', NOW + 2 * HOUR],
+    ['Sat, 10 Jan 2026 15:00:00 GMT', NOW + 3 * HOUR],
+    ['Sat, 10 Jan 2026 11:00:00 GMT', NOW + 24 * HOUR],
+    ['0', NOW + 24 * HOUR],
+    ['soon', NOW + 24 * HOUR],
+    ['999999999999', NOW + 24 * HOUR],
+  ])('Retry-After %p cools JSearch down until %p', async (value, until) => {
+    const { send, budget, tasks } = searcher({
+      respond: { jsearch: status(429, { 'Retry-After': value }) },
+    });
+    await send();
+    await Promise.all(tasks);
+    expect(budget.entries.get('provider-cooldown:jsearch')).toBe(until);
+  });
+
+  test.each<[string, () => Response]>([
+    ['an upstream error', status(503)],
+    ['a malformed body', () => new Response('<html>')],
+    [
+      'a network failure',
+      () => {
+        throw new TypeError('fetch failed');
+      },
+    ],
+  ])('%s falls back without a cooldown', async (_name, jsearch) => {
+    const { send, budget, tasks } = searcher({ respond: { jsearch } });
+    const { body } = await send();
+    expect(providersOf(body.results)).toEqual(['usajobs', 'jooble']);
+    expect(body.partialSources).toBe(false);
+    await Promise.all(tasks);
+    expect(budget.entries.has('provider-cooldown:jsearch')).toBe(false);
+  });
+
+  test('an answer does not wait for the cooldown write and survives its failure', async () => {
+    const write = Promise.withResolvers<void>();
+    const { send, tasks } = searcher({
+      respond: { jsearch: status(429) },
+      env: {
+        REQUEST_BUDGET: {
+          getByName: () => ({
+            reserve: async () => ({ allowed: true, cooldowns: {} }),
+            recordProviderCooldown: () => write.promise,
+          }),
+        },
+      },
+    });
+    expect((await send()).response.status).toBe(200);
+    write.reject(new Error('unavailable'));
+    await Promise.all(tasks);
+    expect(errorLog.mock.calls).toEqual([
+      [{ category: 'provider_cooldown_unavailable', provider: 'jsearch' }],
+    ]);
+  });
+
+  test('Jooble out of quota cools down until the next UTC midnight', async () => {
+    const { send, budget, tasks } = searcher({
+      env: { JSEARCH_API_KEY: undefined },
+      respond: { jooble: status(429, { 'Retry-After': '60' }) },
+    });
+    expect((await send()).body.partialSources).toBe(true);
+    await Promise.all(tasks);
+    expect(budget.entries.get('provider-cooldown:jooble')).toBe(
+      Date.parse('2026-01-11T00:00:00.000Z'),
+    );
+  });
+
+  test('a rejected Jooble key is a failure, not a cooldown', async () => {
+    const { send, budget, tasks } = searcher({
+      env: { JSEARCH_API_KEY: undefined },
+      respond: { jooble: status(403) },
+    });
+    await send();
+    await Promise.all(tasks);
+    expect(budget.entries.has('provider-cooldown:jooble')).toBe(false);
+    expect(usage()).toMatchObject({
+      providers: { jooble: { status: 'error', httpStatus: 403 } },
+    });
+  });
+
+  test('without a Jooble key a failed JSearch leaves partial results', async () => {
+    const { send, callsTo } = searcher({
+      env: { JOOBLE_API_KEY: undefined },
+      respond: { jsearch: status(503) },
+    });
+    const { body } = await send();
+    expect(body.partialSources).toBe(true);
+    expect(providersOf(body.results)).toEqual(['usajobs']);
+    expect(callsTo(JOOBLE_HOST)).toBe(0);
+  });
+});
+
+describe('when no private-sector Job provider answers', () => {
+  const until = NOW + HOUR;
+
+  test.each<[string, SearcherOptions]>([
+    ['both fail', { respond: { jsearch: status(503), jooble: status(500) } }],
+    ['both are cooling down', { cooldowns: { jsearch: until, jooble: until } }],
+    [
+      'one is cooling down and the other fails',
+      { cooldowns: { jsearch: until }, respond: { jooble: status(500) } },
+    ],
+  ])('USAJOBS alone answers when %s', async (_name, options) => {
+    const { response, body } = await searcher(options).send();
+    expect(response.status).toBe(200);
+    expect(body.partialSources).toBe(true);
+    expect(providersOf(body.results)).toEqual(['usajobs']);
+    expect(providersOf(body.attributions)).toEqual(['usajobs']);
+  });
+
+  test('is a 502 when every Job provider fails', async () => {
+    const { response } = await searcher({
+      respond: {
+        usajobs: status(503),
+        jsearch: status(429),
+        jooble: status(500),
+      },
+    }).send();
+    expect(response.status).toBe(502);
+  });
+
+  test('is a 502 when the only Job providers are cooling down', async () => {
+    const { send, calls } = searcher({
+      env: { USAJOBS_API_KEY: undefined },
+      cooldowns: { jsearch: until, jooble: until },
+    });
+    expect((await send()).response.status).toBe(502);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('deadlines', () => {
+  function clocked({ respond = {}, ...options }: SearcherOptions) {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    const asked = {
+      usajobs: Promise.withResolvers<void>(),
+      jsearch: Promise.withResolvers<void>(),
+      jooble: Promise.withResolvers<void>(),
+    };
+    const announced = (provider: keyof typeof asked) => (url: URL) => {
+      asked[provider].resolve();
+      return respond[provider]?.(url) ?? stalled();
+    };
+    const { send } = searcher({
+      ...options,
+      respond: {
+        usajobs: announced('usajobs'),
+        jsearch: announced('jsearch'),
+        jooble: announced('jooble'),
+      },
+    });
+    let settled = false;
+    const result = send().finally(() => {
+      settled = true;
+    });
+    const advance = async (ms: number) => {
+      jest.advanceTimersByTime(ms);
+      for (let turn = 0; turn < 100; turn += 1) await Promise.resolve();
+    };
+    return { asked, advance, result, settled: () => settled };
+  }
+
+  test('Jooble gets the 2.5 seconds JSearch leaves of the shared 6', async () => {
+    const { asked, advance, result, settled } = clocked({
+      env: { USAJOBS_API_KEY: undefined },
+    });
+    await asked.jsearch.promise;
+    await advance(3_500);
+    await asked.jooble.promise;
+    await advance(2_499);
+    expect(settled()).toBe(false);
+    await advance(1);
+    expect((await result).response.status).toBe(504);
+    expect(usage()).toMatchObject({
+      status: 504,
+      providers: {
+        jsearch: { status: 'timeout' },
+        jooble: { status: 'timeout' },
+      },
+    });
+  });
+
+  test('a timed-out JSearch is replaced by Jooble without a partial notice', async () => {
+    const { asked, advance, result } = clocked({
+      respond: {
+        usajobs: () => Response.json(usaJobsBody([usaJobsItem()])),
+        jooble: () => Response.json(joobleBody([joobleJob()])),
+      },
+    });
+    await asked.jsearch.promise;
+    await advance(3_500);
+    const { body } = await result;
+    expect(body.partialSources).toBe(false);
+    expect(providersOf(body.results)).toEqual(['usajobs', 'jooble']);
+  });
+
+  test('with JSearch cooling down Jooble is asked beside USAJOBS and given 4 seconds', async () => {
+    const { asked, advance, result, settled } = clocked({
+      cooldowns: { jsearch: NOW + HOUR },
+    });
+    await Promise.all([asked.usajobs.promise, asked.jooble.promise]);
+    await advance(3_999);
+    expect(settled()).toBe(false);
+    await advance(1);
+    expect((await result).response.status).toBe(504);
+  });
+
+  test('is a 502 when USAJOBS times out and the rest are out of quota', async () => {
+    const { asked, advance, result } = clocked({
+      cooldowns: { jsearch: NOW + HOUR, jooble: NOW + HOUR },
+    });
+    await asked.usajobs.promise;
+    await advance(4_000);
+    expect((await result).response.status).toBe(502);
+  });
+});
+
+test('a client disconnect during JSearch does not start Jooble', async () => {
+  const client = new AbortController();
+  const { router, callsTo, budget, tasks } = searcher({
+    env: { USAJOBS_API_KEY: undefined },
+    respond: {
+      jsearch: () => {
+        setTimeout(() => client.abort());
+        return stalled();
+      },
+    },
+  });
+  await expect(
+    router.fetch(withSignal(jobSearchRequest(), client.signal)),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  await Bun.sleep(1);
+  await Promise.all(tasks);
+  expect([callsTo(JSEARCH_HOST), callsTo(JOOBLE_HOST)]).toEqual([1, 0]);
+  expect(budget.entries.has('provider-cooldown:jsearch')).toBe(false);
+  expect(usage()).toMatchObject({ status: 499 });
+});
+
+test.each<[string, (url: URL) => Response]>([
+  ['an HTTP error', status(500)],
+  [
+    'a network failure that names the URL',
+    (url) => {
+      throw new TypeError(`fetch failed: ${url}`);
+    },
+  ],
+  ['a malformed body', () => new Response('jooble-key')],
+])('logs no Jooble key, link or query after %s', async (_name, jooble) => {
+  const { send, tasks } = searcher({ env: joobleOnly, respond: { jooble } });
+  expect((await send()).response.status).toBe(502);
+  await Promise.all(tasks);
+  const logged = JSON.stringify([log.mock.calls, errorLog.mock.calls]);
+  for (const secret of ['jooble-key', 'jooble.org', 'Records Clerk'])
+    expect(logged).not.toContain(secret);
+});

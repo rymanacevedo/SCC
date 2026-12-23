@@ -9,8 +9,9 @@ import type { JobsEnvSchema } from '../../lib/environment.ts';
 import type { ObserveUsage } from '../generation.ts';
 import { analyzeMatches } from '../job-match.ts';
 import { InvalidGroundingError, joinMatches } from './join.ts';
+import { createJoobleProvider } from './jooble.ts';
 import { createJSearchProvider } from './jsearch.ts';
-import { selectCandidates } from './opening.ts';
+import { type CandidateOpening, selectCandidates } from './opening.ts';
 import {
   buildJobQuery,
   type JobProviderAdapter,
@@ -23,7 +24,7 @@ import { createUsaJobsProvider } from './usajobs.ts';
 export const RETRIEVAL_DEADLINE_MS = 6_000;
 
 export type ProviderUsage = {
-  status: 'ok' | 'timeout' | 'error' | 'aborted';
+  status: 'ok' | 'timeout' | 'error' | 'aborted' | 'cooldown';
   latencyMs: number;
   rawCount?: number;
   httpStatus?: number;
@@ -53,13 +54,33 @@ export const newJobSearchUsage = ({
   llmLatencyMs: null,
 });
 
+/** Job providers in the order they are tried; the first to answer ends the tier. */
+export type JobProviderTier = JobProviderAdapter[];
+
+/** The provider cooldowns active when a search starts, and how to add one. */
+export type ProviderCooldowns = {
+  active: Readonly<Record<string, number>>;
+  record(provider: JobProvider, until: number): void;
+};
+
+type Retrieval = {
+  usage: JobSearchUsage;
+  signal: AbortSignal;
+  cooldowns: ProviderCooldowns;
+};
+
 export const createJobProviders = ({
   usajobs,
   jsearch,
-}: JobsEnvSchema): JobProviderAdapter[] => [
-  ...(usajobs ? [createUsaJobsProvider(usajobs)] : []),
-  ...(jsearch ? [createJSearchProvider(jsearch)] : []),
-];
+  jooble,
+}: JobsEnvSchema): JobProviderTier[] =>
+  [
+    usajobs ? [createUsaJobsProvider(usajobs)] : [],
+    [
+      ...(jsearch ? [createJSearchProvider(jsearch)] : []),
+      ...(jooble ? [createJoobleProvider(jooble)] : []),
+    ],
+  ].filter((tier) => tier.length > 0);
 
 function failureUsage(
   error: unknown,
@@ -72,11 +93,13 @@ function failureUsage(
     : { status: 'error' };
 }
 
+const isTimeout = (error: unknown) => error instanceof UpstreamTimeoutError;
+
 async function observedSearch(
   adapter: JobProviderAdapter,
   query: JobQuery,
-  usage: JobSearchUsage,
-  signal: AbortSignal,
+  { usage, signal }: Retrieval,
+  timeoutMs: number,
 ) {
   const started = Date.now();
   const observe = (outcome: Omit<ProviderUsage, 'latencyMs'>) => {
@@ -87,11 +110,7 @@ async function observedSearch(
   };
   try {
     const { rawCount, openings } = await withDeadline(
-      {
-        upstream: adapter.provider,
-        timeoutMs: RETRIEVAL_DEADLINE_MS,
-        signal,
-      },
+      { upstream: adapter.provider, timeoutMs, signal },
       (deadline) => adapter.search(query, deadline),
     );
     observe({ status: 'ok', rawCount });
@@ -102,28 +121,64 @@ async function observedSearch(
   }
 }
 
-async function retrieveOpenings(
-  adapters: JobProviderAdapter[],
+/**
+ * Tries a tier's providers in order under one shared deadline. Without an
+ * answer it returns the last timeout when every attempt timed out.
+ */
+async function searchTier(
+  tier: JobProviderTier,
   query: JobQuery,
-  usage: JobSearchUsage,
-  signal: AbortSignal,
-) {
-  const outcomes = await Promise.allSettled(
-    adapters.map((adapter) => observedSearch(adapter, query, usage, signal)),
-  );
-  signal.throwIfAborted();
-  const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
-  if (failures.length === outcomes.length) {
-    const timedOut = failures.every(
-      ({ reason }) => reason instanceof UpstreamTimeoutError,
-    );
-    throw timedOut && failures[0]
-      ? failures[0].reason
-      : new JobProvidersFailedError();
+  retrieval: Retrieval,
+): Promise<{ openings: CandidateOpening[] } | { failure: Error }> {
+  const { usage, signal, cooldowns } = retrieval;
+  const deadline = Date.now() + RETRIEVAL_DEADLINE_MS;
+  const failures: unknown[] = [];
+  for (const adapter of tier) {
+    if (Object.hasOwn(cooldowns.active, adapter.provider)) {
+      usage.providers[adapter.provider] = { status: 'cooldown', latencyMs: 0 };
+      continue;
+    }
+    try {
+      const timeLeft = deadline - Date.now();
+      return {
+        openings: await observedSearch(adapter, query, retrieval, timeLeft),
+      };
+    } catch (error) {
+      signal.throwIfAborted();
+      failures.push(error);
+      const until =
+        error instanceof JobProviderError
+          ? adapter.cooldownUntil?.(error, Date.now())
+          : undefined;
+      if (until !== undefined) cooldowns.record(adapter.provider, until);
+    }
   }
-  usage.partialSources = failures.length > 0;
+  const last = failures.at(-1);
+  return {
+    failure:
+      last instanceof UpstreamTimeoutError && failures.every(isTimeout)
+        ? last
+        : new JobProvidersFailedError(),
+  };
+}
+
+async function retrieveOpenings(
+  tiers: JobProviderTier[],
+  query: JobQuery,
+  retrieval: Retrieval,
+) {
+  const outcomes = await Promise.all(
+    tiers.map((tier) => searchTier(tier, query, retrieval)),
+  );
+  retrieval.signal.throwIfAborted();
+  const failures = outcomes.flatMap((outcome) =>
+    'failure' in outcome ? [outcome.failure] : [],
+  );
+  if (failures.length === outcomes.length)
+    throw failures.find((failure) => !isTimeout(failure)) ?? failures[0];
+  retrieval.usage.partialSources = failures.length > 0;
   return outcomes.flatMap((outcome) =>
-    outcome.status === 'fulfilled' ? outcome.value : [],
+    'openings' in outcome ? outcome.openings : [],
   );
 }
 
@@ -131,13 +186,15 @@ async function retrieveOpenings(
 export async function searchJobs(
   request: JobSearchRequest,
   {
-    adapters,
+    tiers,
+    cooldowns,
     model,
     signal,
     usage,
     observeUsage,
   }: {
-    adapters: JobProviderAdapter[];
+    tiers: JobProviderTier[];
+    cooldowns: ProviderCooldowns;
     model: LanguageModel;
     signal: AbortSignal;
     usage: JobSearchUsage;
@@ -146,7 +203,11 @@ export async function searchJobs(
 ): Promise<JobSearchResponse> {
   const searchedAt = new Date();
   const candidates = selectCandidates(
-    await retrieveOpenings(adapters, buildJobQuery(request), usage, signal),
+    await retrieveOpenings(tiers, buildJobQuery(request), {
+      usage,
+      signal,
+      cooldowns,
+    }),
     { ...request, searchedAt },
   );
   usage.dedupedCount = candidates.length;
@@ -155,11 +216,13 @@ export async function searchJobs(
   ): JobSearchResponse => ({
     searchedAt: searchedAt.toISOString(),
     partialSources: usage.partialSources,
-    attributions: adapters.flatMap(({ provider, attribution }) =>
-      attribution && results.some((result) => result.provider === provider)
-        ? [attribution]
-        : [],
-    ),
+    attributions: tiers
+      .flat()
+      .flatMap(({ provider, attribution }) =>
+        attribution && results.some((result) => result.provider === provider)
+          ? [attribution]
+          : [],
+      ),
     results,
   });
   if (candidates.length === 0) return respond([]);

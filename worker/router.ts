@@ -30,6 +30,7 @@ import {
   summaryRequestSchema,
 } from '../shared/schemas/generation.ts';
 import {
+  type JobProvider,
   jobSearchRequestSchema,
   jobSearchTexts,
 } from '../shared/schemas/jobs.ts';
@@ -60,7 +61,7 @@ import {
 import { lazy } from './lib/lazy.ts';
 import { createWorkerKnownAssetsLoader } from './lib/report-assets.ts';
 import { apiError } from './lib/response.ts';
-import { createBudgetGuard } from './middleware/budget.ts';
+import { createBudgetGuard, providerCooldowns } from './middleware/budget.ts';
 import {
   classifyRouteError,
   createRouteErrorMiddleware,
@@ -96,6 +97,7 @@ import {
 } from './services/jobs/search.ts';
 import { resolveModel as defaultResolveModel } from './services/model.ts';
 
+const GENERATION_POOL = 'openai';
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
 // Each previous Suggestion contains two bounded strings and JSON field delimiters.
 const summaryBodyLimit =
@@ -162,7 +164,11 @@ export function createApiRouter(
     path: string,
     schema: z.core.$ZodType<T>,
     maxBodyBytes: number,
-    handler: (payload: T, request: Request) => Promise<Response>,
+    handler: (
+      payload: T,
+      request: Request,
+      context: RequestContext,
+    ) => Promise<Response>,
     errorPolicy: RouteErrorPolicy,
     guards: (
       key: ReturnType<typeof bodyValidation<T>>['key'],
@@ -189,7 +195,7 @@ export function createApiRouter(
         const payload = context.get(body.key);
         if (payload === undefined)
           throw new Error('Missing validated request body');
-        return handler(payload, context.request);
+        return handler(payload, context.request, context);
       },
     });
   }
@@ -303,7 +309,7 @@ export function createApiRouter(
       (key) => [
         createProfanityFilter(key, generationTexts),
         createBudgetGuard(env, path, {
-          pool: 'openai',
+          pool: GENERATION_POOL,
           dailyUnits: 500,
           networkRequestsPerMinute: 100,
           // Reserve the worst case up front, including automatic SDK retries.
@@ -328,6 +334,19 @@ export function createApiRouter(
   );
   generationRoute('Skills', '/api/skills', 6, createSkills);
   generationRoute('Experience', '/api/experience', 20, createExperience);
+  function recordCooldown(provider: JobProvider, until: number) {
+    const write = async () => {
+      try {
+        await (env as Env).REQUEST_BUDGET.getByName(
+          GENERATION_POOL,
+        ).recordProviderCooldown(provider, until);
+      } catch {
+        // oxlint-disable-next-line no-console
+        console.error({ category: 'provider_cooldown_unavailable', provider });
+      }
+    };
+    waitUntil?.(write());
+  }
   const requireJobSearch: Middleware = async (_, next) =>
     (await workerFlags(env)).jobSearchDemo
       ? next()
@@ -336,7 +355,7 @@ export function createApiRouter(
     JOB_SEARCH_PATH,
     jobSearchRequestSchema,
     jobSearchBodyLimit,
-    async (payload, request) => {
+    async (payload, request, context) => {
       const started = Date.now();
       const usage = newJobSearchUsage(payload);
       return Response.json(
@@ -345,7 +364,11 @@ export function createApiRouter(
           request,
           async (observeUsage) =>
             searchJobs(payload, {
-              adapters: createJobProviders(jobs()),
+              tiers: createJobProviders(jobs()),
+              cooldowns: {
+                active: context.get(providerCooldowns),
+                record: recordCooldown,
+              },
               model: jobMatchModel(),
               signal: request.signal,
               usage,
@@ -369,7 +392,7 @@ export function createApiRouter(
     (key) => [
       createProfanityFilter(key, jobSearchTexts, { code: 'filtered' }),
       createBudgetGuard(env, JOB_SEARCH_PATH, () => ({
-        pool: 'openai',
+        pool: GENERATION_POOL,
         bucket: 'jobs',
         dailyUnits: jobs().dailyLimit,
         networkRequestsPerMinute: 20,

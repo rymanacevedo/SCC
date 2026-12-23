@@ -96,6 +96,10 @@ _Avoid_: listing, posting, job result
 A deterministic external source adapter that returns normalized Openings for a Colorado query.
 _Avoid_: scraper, feed client, job API
 
+### Provider cooldown
+The time until which job search skips a Job provider because its quota ran out. The Request budget stores it and reports the active ones with each admitted request.
+_Avoid_: backoff, circuit breaker, lockout
+
 ### Colorado area
 One of the seven closed choices a job search is scoped to: the whole state or one named region. `services/jobs/areas.ts` is the one table of the cities each region covers; every Job provider query and the scope check read it.
 _Avoid_: region, metro, location filter

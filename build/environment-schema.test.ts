@@ -72,6 +72,7 @@ const OPTIONAL_WORKER_KEYS = [
   'USAJOBS_API_KEY',
   'USAJOBS_USER_AGENT',
   'JSEARCH_API_KEY',
+  'JOOBLE_API_KEY',
   'TURNSTILE_SITE_KEY',
   'TURNSTILE_SECRET_KEY',
   'EMAIL_HASH_PEPPER',
@@ -219,12 +220,13 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the twelve credentials as secrets and nothing else', () => {
+test('the environment schema marks the thirteen credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
     'GITHUB_TOKEN',
+    'JOOBLE_API_KEY',
     'JSEARCH_API_KEY',
     'OPENAI_API_KEY',
     'RESEND_API_KEY',

@@ -1,4 +1,4 @@
-import type { ColoradoArea } from '../../../shared/schemas/jobs.ts';
+import type { ColoradoArea, WorkMode } from '../../../shared/schemas/jobs.ts';
 
 export type AreaDefinition = {
   label: string;
@@ -124,3 +124,16 @@ export const AREA_TABLE: Readonly<Record<ColoradoArea, AreaDefinition>> = {
     ],
   },
 };
+
+/** The one place a private-sector search names. A remote search covers the whole state. */
+export function searchPlace({
+  area,
+  workMode,
+}: {
+  area: ColoradoArea;
+  workMode: WorkMode;
+}) {
+  const { hub, radiusKm } =
+    AREA_TABLE[workMode === 'remote' ? 'all-colorado' : area];
+  return { place: hub ? `${hub}, Colorado` : 'Colorado', radiusKm };
+}

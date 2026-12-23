@@ -13,13 +13,16 @@ test('retrieval ends at 6 seconds and keeps what other providers returned', asyn
   const request = jobSearchRequestSchema.parse(jobSearchBody);
   const usage = newJobSearchUsage(request);
   const result = searchJobs(request, {
-    adapters: [
-      {
-        provider: 'usajobs',
-        search: async () => ({ rawCount: 0, openings: [] }),
-      },
-      { provider: 'jsearch', search: () => new Promise(() => {}) },
+    tiers: [
+      [
+        {
+          provider: 'usajobs',
+          search: async () => ({ rawCount: 0, openings: [] }),
+        },
+      ],
+      [{ provider: 'jsearch', search: () => new Promise(() => {}) }],
     ],
+    cooldowns: { active: {}, record: () => {} },
     model: createMockJsonModel({ matches: [] }),
     signal: new AbortController().signal,
     usage,

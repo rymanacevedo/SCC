@@ -1,0 +1,156 @@
+import { z } from 'zod';
+import type { OpeningWorkMode } from '../../../shared/schemas/jobs.ts';
+import { truncateText } from '../../../shared/text.ts';
+import { plainText } from '../../lib/html.ts';
+import { searchPlace } from './areas.ts';
+import {
+  type CandidateOpening,
+  collapseWhitespace,
+  parsePlace,
+  parseSourceDate,
+} from './opening.ts';
+import {
+  type JobProviderAdapter,
+  type JobQuery,
+  optionalField,
+  requestOpenings,
+} from './provider.ts';
+
+export const JOOBLE_BASE_URL = 'https://jooble.org';
+export const JOOBLE_DEADLINE_MS = 4_000;
+const RESULT_LIMIT = 20;
+const SALARY_MAX_LENGTH = 80;
+const WEEKLY_PAY_MIN = 100;
+const DAY_MS = 86_400_000;
+
+const responseSchema = z.object({ jobs: z.array(z.unknown()) });
+const text = optionalField(z.string().trim());
+const jobSchema = z.object({
+  title: z.string().trim().min(1),
+  location: text,
+  snippet: text,
+  salary: text,
+  source: text,
+  link: z.string(),
+  company: text,
+  updated: text,
+});
+type Job = z.infer<typeof jobSchema>;
+
+const searchUrl = (baseUrl: string, apiKey: string) =>
+  `${baseUrl.replace(/\/+$/, '')}/api/${encodeURIComponent(apiKey)}`;
+
+function searchBody(query: JobQuery) {
+  const { role = 'jobs', workMode } = query;
+  const { place, radiusKm } = searchPlace(query);
+  const flexible = workMode === 'remote' || workMode === 'hybrid';
+  return {
+    keywords: flexible ? `${role} ${workMode}` : role,
+    location: place,
+    ...(radiusKm && { radius: String(radiusKm) }),
+    ResultOnPage: RESULT_LIMIT,
+  };
+}
+
+const NEGATED_MODE =
+  /\b(?:not|no|non)[\s-]+(?:(?:an?|fully|currently)\s+)*(?:remote|hybrid|on[- ]?site)\b/gi;
+const HYBRID =
+  /\bhybrid\b(?!\s+(?:vehicle|car|truck|engine|electric|batter|cloud|system|power))/i;
+const REMOTE_HEADLINE =
+  /\bremote\b(?!\s+(?:control|site|area|location|sensing|start))/i;
+const REMOTE_PHRASE =
+  /\b(?:fully|100%)\s+remote\b|\bremote\s+(?:work|position|role|job|opportunit|schedule)|\bwork(?:ing|s)?\s+(?:from\s+home|remotely)\b|\btelecommut|\bwfh\b/i;
+const ONSITE_HEADLINE = /\b(?:on[- ]?site|in[- ]person)\b/i;
+const ONSITE_PHRASE =
+  /\b(?:on[- ]?site|in[- ]person)\s+(?:work|position|role|job|schedule|only)|\bwork(?:ing|s)?\s+(?:on[- ]?site|in[- ]person)\b/i;
+
+function workModeOf(
+  { title, location }: Job,
+  description: string,
+): OpeningWorkMode {
+  const headline = `${title} ${location ?? ''}`.replace(NEGATED_MODE, ' ');
+  const details = description.replace(NEGATED_MODE, ' ');
+  if (HYBRID.test(headline) || HYBRID.test(details)) return 'hybrid';
+  const remote = REMOTE_HEADLINE.test(headline) || REMOTE_PHRASE.test(details);
+  const onsite = ONSITE_HEADLINE.test(headline) || ONSITE_PHRASE.test(details);
+  if (remote === onsite) return 'unknown';
+  return remote ? 'remote' : 'onsite';
+}
+
+const WEEKLY = /\b(?:per|a)\s+week\b|\bweekly\b|\/\s*(?:week|wk)\b/i;
+
+function firstAmount(pay: string) {
+  const [, digits, thousands] =
+    pay.match(/\$\s*(\d[\d,]*(?:\.\d+)?)(k\b)?/i) ??
+    pay.match(/(\d[\d,]*(?:\.\d+)?)(k\b)?/i) ??
+    [];
+  return Number(digits?.replaceAll(',', '')) * (thousands ? 1_000 : 1);
+}
+
+function payOf({ salary }: Job) {
+  const pay = truncateText(
+    collapseWhitespace(salary ?? ''),
+    SALARY_MAX_LENGTH,
+  ).trim();
+  if (!/[1-9]/.test(pay)) return undefined;
+  return WEEKLY.test(pay) && firstAmount(pay) < WEEKLY_PAY_MIN
+    ? undefined
+    : pay;
+}
+
+function toOpenings(item: unknown): CandidateOpening[] {
+  const parsed = jobSchema.safeParse(item);
+  if (!parsed.success) return [];
+  const job = parsed.data;
+  const description = plainText(job.snippet ?? '');
+  return [
+    {
+      title: job.title,
+      employer: job.company ?? '',
+      location: job.location ?? '',
+      workMode: workModeOf(job, description),
+      provider: 'jooble',
+      source: job.source || 'Jooble',
+      sourceUrl: job.link,
+      urlType: 'vendor_redirect',
+      fairChance: 'unknown',
+      compensation: payOf(job),
+      postedAt: parseSourceDate(job.updated),
+      description,
+      places: [parsePlace(job.location ?? '')],
+    },
+  ];
+}
+
+export const createJoobleProvider = ({
+  apiKey,
+  baseUrl = JOOBLE_BASE_URL,
+}: {
+  apiKey: string;
+  baseUrl?: string;
+}): JobProviderAdapter => ({
+  provider: 'jooble',
+  attribution: {
+    provider: 'jooble',
+    label: 'Jooble',
+    url: 'https://jooble.org',
+  },
+  cooldownUntil: ({ status }, now) =>
+    status === 429 ? (Math.floor(now / DAY_MS) + 1) * DAY_MS : undefined,
+  search: (query, signal) =>
+    requestOpenings(
+      'jooble',
+      { timeoutMs: JOOBLE_DEADLINE_MS, signal },
+      (deadline) =>
+        fetch(searchUrl(baseUrl, apiKey), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(searchBody(query)),
+          signal: deadline,
+        }),
+      (body) => {
+        const jobs = responseSchema.parse(body).jobs.slice(0, RESULT_LIMIT);
+        return { rawCount: jobs.length, openings: jobs.flatMap(toOpenings) };
+      },
+    ),
+});
