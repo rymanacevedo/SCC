@@ -106,9 +106,9 @@ function toPlace({
   return {
     city: city || undefined,
     state:
-      CountrySubDivisionCode ||
-      region ||
-      (domestic ? undefined : (CountryCode ?? undefined)),
+      [CountrySubDivisionCode, region].find(
+        (name) => name && !isUnitedStates(name),
+      ) ?? (domestic ? undefined : (CountryCode ?? undefined)),
   };
 }
 

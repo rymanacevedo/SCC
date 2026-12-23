@@ -326,6 +326,25 @@ describe('Opening invariants', () => {
     },
   );
 
+  test.each([
+    'Location Negotiable After Selection',
+    'Location Negotiable After Selection, United States',
+  ])('a remote search keeps a remote Opening at %p', async (place) => {
+    expect(
+      await titlesFor(
+        [
+          {
+            title: 'Remote#',
+            remote: true,
+            display: 'Location Negotiable After Selection',
+            places: [{ city: place }],
+          },
+        ],
+        { workMode: 'remote' },
+      ),
+    ).toEqual(['Remote#']);
+  });
+
   test('collapses copies by link and by employer, title and city, keeping the richer one', async () => {
     const { body, model } = await search({
       items: [
