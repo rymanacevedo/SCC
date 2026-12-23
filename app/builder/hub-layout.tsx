@@ -6,7 +6,6 @@ import {
   type StepId,
   validatedReturnUrl,
 } from '../steps.ts';
-import { ActionIcon } from '../ui/action-icon.tsx';
 import { ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
 import { BuilderLayout, type BuilderPageProps } from './layout.tsx';
@@ -74,7 +73,13 @@ export function HubLayout(handle: Handle<HubLayoutProps>) {
         ))}
       >
         <ButtonLink href={addHref} variant="add" className="w-full">
-          <ActionIcon name="add" />
+          <svg
+            aria-hidden="true"
+            className="size-6 shrink-0 rounded-full bg-blue-600 text-white"
+            viewBox="0 0 24 24"
+          >
+            <path d="M7 12h10M12 7v10" stroke="currentColor" strokeWidth="2" />
+          </svg>
           {addLabel}
         </ButtonLink>
       </BuilderLayout>

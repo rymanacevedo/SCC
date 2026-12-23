@@ -6,7 +6,6 @@ import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { editingPath } from '../steps.ts';
 import { SaveDock } from '../timeline/save-dock.tsx';
-import { ActionIcon } from '../ui/action-icon.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
@@ -43,7 +42,6 @@ export function ResumePage(handle: Handle<ResumeProps>) {
           trailing={
             user && flags.current().jobSearchDemo ? (
               <ButtonLink href={JOBS_PAGE} variant="add">
-                <ActionIcon name="search" />
                 Find matching jobs
               </ButtonLink>
             ) : null
