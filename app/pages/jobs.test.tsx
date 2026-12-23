@@ -609,6 +609,26 @@ test('following an apply link counts its fit level, and a board link counts the 
   ]);
 });
 
+test('opening a link with the middle button counts it once, and a right-click counts nothing', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening({ match: { fitLevel: 'good' } })));
+  const press = async (label: string, button: number) => {
+    link(page.container, label)!.dispatchEvent(
+      new MouseEvent('auxclick', { bubbles: true, cancelable: true, button }),
+    );
+    await page.settle();
+  };
+  for (const label of ['Apply on USAJOBS ↗', 'Honest Jobs ↗']) {
+    await press(label, 2);
+    await press(label, 1);
+  }
+  expect(pinged()).toEqual([
+    { event: 'visit' },
+    { event: 'apply_click', fitLevel: 'good' },
+    { event: 'fair_chance_click', board: 'honest-jobs' },
+  ]);
+});
+
 for (const [name, reply] of [
   ['refused', () => new Response(null, { status: 404 })],
   [
