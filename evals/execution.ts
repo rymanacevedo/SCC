@@ -89,7 +89,7 @@ export async function runWithConcurrency<T, R>(
   const limit = Number.isFinite(concurrency)
     ? Math.max(1, Math.floor(concurrency))
     : 1;
-  const results = new Array<R>(items.length);
+  const results: R[] = Array.from({ length: items.length });
   let nextIndex = 0;
 
   const runner = async () => {
