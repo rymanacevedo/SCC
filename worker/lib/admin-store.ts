@@ -10,6 +10,12 @@ import {
   MAX_COMPLETION_MINUTES,
   MIN_COMPLETION_MINUTES,
 } from '../../shared/exports.ts';
+import {
+  type JobFunnel,
+  type JobFunnelCount,
+  type JobFunnelMetric,
+  jobFunnelMetric,
+} from '../../shared/job-funnel.ts';
 import { diffResume, SECTION_LABELS } from '../../shared/resumeDiff.ts';
 
 const HOUR = 3600000;
@@ -54,6 +60,10 @@ export class AdminStore {
         duration_minutes INTEGER,
         PRIMARY KEY(visitor, fingerprints)
       );
+      CREATE TABLE IF NOT EXISTS job_funnel (
+        hour INTEGER NOT NULL, metric TEXT NOT NULL, count INTEGER NOT NULL,
+        PRIMARY KEY(hour, metric)
+      );
       CREATE INDEX IF NOT EXISTS by_visitor ON export_receipts(visitor, event_id);
     `);
     const columns = this.sql
@@ -74,8 +84,10 @@ export class AdminStore {
     const now = this.clock();
     this.sql.exec('DELETE FROM access WHERE expires <= ?', now);
     this.sql.exec('DELETE FROM events WHERE hour < ?', now - 30 * DAY);
+    this.sql.exec('DELETE FROM job_funnel WHERE hour < ?', now - 30 * DAY);
     if (
       this.sql.exec('SELECT 1 FROM events LIMIT 1').toArray().length ||
+      this.sql.exec('SELECT 1 FROM job_funnel LIMIT 1').toArray().length ||
       this.sql.exec('SELECT 1 FROM access LIMIT 1').toArray().length
     )
       await this.storage.setAlarm(now + DAY);
@@ -187,6 +199,47 @@ export class AdminStore {
     await this.scheduleCleanup();
   }
 
+  async countJobFunnel(count: JobFunnelCount) {
+    this.sql.exec(
+      `INSERT INTO job_funnel(hour,metric,count) VALUES (?,?,1)
+        ON CONFLICT(hour,metric) DO UPDATE SET count=count+1`,
+      Math.floor(this.clock() / HOUR) * HOUR,
+      jobFunnelMetric(count),
+    );
+    await this.scheduleCleanup();
+  }
+
+  private readJobFunnel(since: number): JobFunnel {
+    const counts = new Map(
+      this.sql
+        .exec<{ metric: string; count: number }>(
+          'SELECT metric, SUM(count) AS count FROM job_funnel WHERE hour>=? GROUP BY metric',
+          since,
+        )
+        .toArray()
+        .map(({ metric, count }) => [metric, count]),
+    );
+    const total = (metric: JobFunnelMetric) => counts.get(metric) ?? 0;
+    return {
+      visits: total('visit'),
+      searchesWithResults: total('search_with_results'),
+      shortlistSaves: {
+        strong: total('shortlist_save:strong'),
+        good: total('shortlist_save:good'),
+        stretch: total('shortlist_save:stretch'),
+      },
+      applyClicks: {
+        strong: total('apply_click:strong'),
+        good: total('apply_click:good'),
+        stretch: total('apply_click:stretch'),
+      },
+      fairChanceClicks: {
+        'honest-jobs': total('fair_chance_click:honest-jobs'),
+        'connecting-colorado': total('fair_chance_click:connecting-colorado'),
+      },
+    };
+  }
+
   read(
     session: string,
     { days, filter, before, visitor }: DashboardQuery,
@@ -256,6 +309,7 @@ export class AdminStore {
         medianMinutes: median(durations),
         count: durations.length,
       },
+      jobFunnel: this.readJobFunnel(since),
       events,
       next: more ? events.at(-1)?.id : undefined,
       expires: access.expires,

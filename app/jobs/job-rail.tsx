@@ -24,6 +24,7 @@ import {
   jobSearchFailure,
 } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
+import { countJobFunnel } from './funnel.ts';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
 import {
   EarlierSavedOpenings,
@@ -90,6 +91,10 @@ export function JobRail(handle: Handle<{ user: User }>) {
         attribution: attributions.find(
           ({ provider }) => provider === opening.provider,
         ),
+      });
+      countJobFunnel({
+        event: 'shortlist_save',
+        fitLevel: opening.match.fitLevel,
       });
     }
     shortlist = next;
