@@ -79,7 +79,7 @@ function MatchDetail(handle: Handle<{ opening: MatchedOpening }>) {
           </div>
         ) : (
           <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
-            No gaps spotted between your Resume and what this listing states.
+            No gaps spotted between your Resume and what this opening states.
           </p>
         )}
         <a
@@ -223,7 +223,7 @@ function Attributions(handle: Handle<{ attributions: Attribution[] }>) {
         data-attributions
         className="flex flex-wrap gap-x-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-600"
       >
-        Listings from
+        Openings from
         {attributions.map(({ provider, label, url }) => (
           <TextLink
             key={provider}
