@@ -90,10 +90,6 @@ function parsePlace(text: string): OpeningPlace[] {
     : [{ city: last }];
 }
 
-/**
- * Reads every "City, State" a text names. The United States and words like
- * "Remote" or "Nationwide" name no place.
- */
 function parsePlaces(field: LocationField): OpeningPlace[] {
   const text = locationText(field);
   if (field === UNREADABLE || (text && !hasLetter(text))) return [UNREADABLE];

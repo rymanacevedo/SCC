@@ -165,7 +165,6 @@ function pooled(openings: CandidateOpening[]) {
   return openings.filter((opening) => kept.has(opening));
 }
 
-/** Runs after copies are found, so a cut never makes two Openings look alike. */
 const withinLimits = (opening: CandidateOpening): CandidateOpening => ({
   ...opening,
   title: truncateText(opening.title, OPENING_LIMITS.title),
