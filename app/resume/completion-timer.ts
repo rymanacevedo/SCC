@@ -3,9 +3,8 @@ import {
   MAX_COMPLETION_MINUTES,
   MIN_COMPLETION_MINUTES,
 } from '../../shared/exports.ts';
+import { APP_ROUTE_PATTERNS } from '../../shared/routes.ts';
 import { flags } from '../flags.ts';
-import { JOBS_PAGE } from '../jobs/paths.ts';
-import { steps } from '../steps.ts';
 
 export const COMPLETION_TIMER_KEY = 'scc:completion-timer';
 export const IDLE_CAP_MS = 5 * 60_000;
@@ -14,10 +13,15 @@ export const MAX_ACTIVE_MS = MAX_COMPLETION_MINUTES * MINUTE_MS;
 
 const TIMER_VERSION = 1;
 const USER_STORAGE_KEY = 'scc:user';
-const BUILDER_OR_PREVIEW_PATHS = new Set<string>([
-  ...steps.map((step) => step.path),
-  JOBS_PAGE,
+const NON_BUILDER_PATHS = new Set<string>([
+  '/',
+  '/admin',
+  '/privacy',
+  '/timeline',
 ]);
+const BUILDER_OR_PREVIEW_PATHS = new Set<string>(
+  APP_ROUTE_PATTERNS.filter((path) => !NON_BUILDER_PATHS.has(path)),
+);
 
 type RunningTimerState = {
   version: typeof TIMER_VERSION;
