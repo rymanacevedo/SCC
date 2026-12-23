@@ -364,6 +364,112 @@ describe('Opening invariants', () => {
     },
   );
 
+  const cheyenne = { LocationName: 'Cheyenne, Wyoming', CityName: 'Cheyenne' };
+  const denver = { LocationName: 'Denver, Colorado', CityName: 'Denver' };
+  test.each<[string, Record<string, string>[], string, boolean]>([
+    ['the state in LocationName only', [cheyenne], 'Multiple Locations', false],
+    ['a Colorado LocationName only', [denver], 'Multiple Locations', true],
+    [
+      'the state in CityName only',
+      [{ LocationName: 'Cheyenne', CityName: 'Cheyenne, Wyoming' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'the state in CountrySubDivisionCode only',
+      [{ CityName: 'Cheyenne', CountrySubDivisionCode: 'Wyoming' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'a county between city and state',
+      [{ LocationName: 'Fort Carson, El Paso County, Colorado' }],
+      'Multiple Locations',
+      true,
+    ],
+    [
+      'a country in CountrySubDivisionCode and the state in LocationName',
+      [{ ...cheyenne, CountrySubDivisionCode: 'United States' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'a state alone in LocationName',
+      [{ LocationName: 'Wyoming' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'Colorado alone in LocationName',
+      [{ LocationName: 'Colorado', CityName: 'Denver' }],
+      'Multiple Locations',
+      true,
+    ],
+    [
+      'a city and no state anywhere',
+      [{ LocationName: 'Cheyenne', CityName: 'Cheyenne' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'a city whose state is in the display',
+      [{ LocationName: 'Denver', CityName: 'Denver' }],
+      'Denver, Colorado',
+      true,
+    ],
+    [
+      'an out-of-state location under a Colorado display',
+      [cheyenne],
+      'Denver, Colorado',
+      false,
+    ],
+    [
+      'a foreign country under a Colorado display',
+      [{ CityName: 'Berlin', CountryCode: 'Germany' }],
+      'Denver, Colorado',
+      false,
+    ],
+    [
+      'an out-of-state and a Colorado location',
+      [cheyenne, denver],
+      'Multiple Locations',
+      true,
+    ],
+    [
+      'an out-of-state location and an empty one',
+      [cheyenne, {}],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'an out-of-state location and a nationwide one',
+      [cheyenne, { LocationName: 'Anywhere in the U.S. (remote job)' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'two out-of-state locations',
+      [cheyenne, { LocationName: 'Dallas, Texas', CityName: 'Dallas' }],
+      'Multiple Locations',
+      false,
+    ],
+    [
+      'only a nationwide location',
+      [{ LocationName: 'Nationwide', CityName: 'Nationwide' }],
+      'Multiple Locations',
+      true,
+    ],
+  ])(
+    'a remote Opening with %s (%j, shown at %p) is kept: %p',
+    async (_name, locations, display, kept) => {
+      const item = usaJobsItem({ remote: true, display });
+      item.MatchedObjectDescriptor.PositionLocation = locations as never;
+      expect((await search({ items: [item] })).body.results).toHaveLength(
+        kept ? 1 : 0,
+      );
+    },
+  );
+
   test('a location with no fields falls back to the display location', async () => {
     const item = usaJobsItem({ remote: true, display: 'Cheyenne, Wyoming' });
     item.MatchedObjectDescriptor.PositionLocation = [{} as never];

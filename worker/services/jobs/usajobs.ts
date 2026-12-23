@@ -10,11 +10,9 @@ import {
   type CandidateOpening,
   DESCRIPTION_MAX_LENGTH,
   formatPay,
-  isUnitedStates,
-  type OpeningPlace,
-  parsePlace,
   parseSourceDate,
   type PayPeriod,
+  readPlace,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
@@ -97,31 +95,23 @@ function searchUrl(baseUrl: string, { area, workMode, role }: JobQuery) {
   return url;
 }
 
-function toPlace({
-  LocationName,
-  CityName,
-  CountryCode,
-  CountrySubDivisionCode,
-}: Descriptor['PositionLocation'][number]): OpeningPlace {
-  const [city, region] = (CityName || LocationName || '')
-    .split(',')
-    .map((part) => part.trim());
-  const domestic = !CountryCode || isUnitedStates(CountryCode);
-  return {
-    city: city || undefined,
-    state:
-      [CountrySubDivisionCode, region].find(
-        (name) => name && !isUnitedStates(name),
-      ) ?? (domestic ? undefined : (CountryCode ?? undefined)),
-  };
-}
-
-/** Falls back to the display location when no structured one names a state. */
 function placesOf({ PositionLocation, PositionLocationDisplay }: Descriptor) {
-  const places = PositionLocation.map(toPlace);
-  return places.some(({ state }) => state)
-    ? places
-    : [parsePlace(PositionLocationDisplay)];
+  const locations = PositionLocation.length > 0 ? PositionLocation : [{}];
+  return locations.map(
+    ({
+      LocationName,
+      CityName,
+      CountryCode,
+      CountrySubDivisionCode,
+    }: Partial<Descriptor['PositionLocation'][number]>) =>
+      readPlace({
+        city: CityName,
+        state: CountrySubDivisionCode,
+        country: CountryCode,
+        location: LocationName,
+        display: PositionLocationDisplay,
+      }),
+  );
 }
 
 function describe({ UserArea, QualificationSummary }: Descriptor) {

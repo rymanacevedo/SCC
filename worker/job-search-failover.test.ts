@@ -227,6 +227,13 @@ describe('Jooble normalization', () => {
     [{ location: 'Pueblo, CO' }, false],
     [{ location: 'Austin, TX', title: 'Clerk (Remote)' }, false],
     [{ location: 'Pueblo, CO', title: 'Clerk (Remote)' }, true],
+    [{ location: 'Wyoming', title: 'Clerk (Remote)' }, false],
+    [{ location: 'Cheyenne', title: 'Clerk (Remote)' }, false],
+    [
+      { location: 'Cheyenne, WY, United States', title: 'Clerk (Remote)' },
+      false,
+    ],
+    [{ location: 'Nationwide', title: 'Clerk (Remote)' }, true],
     [{ link: 'http://jooble.org/desc/1' }, false],
     [{ title: ' ' }, false],
     [{ company: null, updated: 'soon', source: null }, true],

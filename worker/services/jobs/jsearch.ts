@@ -10,9 +10,8 @@ import {
   canonicalUrl,
   formatPay,
   isUnitedStates,
-  type OpeningPlace,
-  parsePlace,
   parseSourceDate,
+  readPlace,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
@@ -97,11 +96,6 @@ function linkOf(
   };
 }
 
-function placeOf({ job_city, job_state, job_location }: Job): OpeningPlace {
-  const { city, state } = parsePlace(job_location || job_city || '');
-  return { city: job_city || city, state: job_state || state };
-}
-
 function payOf({
   job_min_salary: min,
   job_max_salary: max,
@@ -133,7 +127,13 @@ function toOpenings(item: unknown): CandidateOpening[] {
       postedAt: parseSourceDate(job.job_posted_at_datetime_utc),
       closesAt: parseSourceDate(job.job_offer_expiration_datetime_utc),
       description: job.job_description ?? '',
-      places: [placeOf(job)],
+      places: [
+        readPlace({
+          city: job.job_city,
+          state: job.job_state,
+          location: job.job_location,
+        }),
+      ],
     },
   ];
 }

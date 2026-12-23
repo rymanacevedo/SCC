@@ -274,6 +274,46 @@ describe('JSearch normalization', () => {
       'any',
       'remote',
     ],
+    [
+      {
+        job_is_remote: true,
+        job_city: 'Cheyenne, WY',
+        job_state: null,
+        job_location: 'Multiple Locations',
+      },
+      'any',
+      undefined,
+    ],
+    [
+      {
+        job_is_remote: true,
+        job_city: 'Cheyenne',
+        job_state: null,
+        job_location: 'Anywhere',
+      },
+      'any',
+      undefined,
+    ],
+    [
+      {
+        job_is_remote: true,
+        job_city: 'Cheyenne',
+        job_state: null,
+        job_location: 'Cheyenne, WY',
+      },
+      'any',
+      undefined,
+    ],
+    [
+      {
+        job_is_remote: true,
+        job_city: 'Denver',
+        job_state: null,
+        job_location: 'Colorado',
+      },
+      'any',
+      'remote',
+    ],
     [{ job_is_remote: true }, 'onsite', undefined],
     [{ job_state: 'Wyoming', job_city: 'Cheyenne' }, 'any', undefined],
     [{ job_is_remote: true, job_state: 'Texas' }, 'any', undefined],

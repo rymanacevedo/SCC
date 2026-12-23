@@ -9,8 +9,8 @@ import { plainText } from '../../lib/html.ts';
 import { searchPlace } from './areas.ts';
 import {
   type CandidateOpening,
-  parsePlace,
   parseSourceDate,
+  readPlace,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
@@ -120,7 +120,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
       compensation: payOf(job),
       postedAt: parseSourceDate(job.updated),
       description,
-      places: [parsePlace(job.location ?? '')],
+      places: [readPlace({ location: job.location })],
     },
   ];
 }

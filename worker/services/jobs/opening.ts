@@ -42,7 +42,7 @@ const NO_PLACE =
   /^(?:anywhere(?: in the (?:US|U\.S\.|United States))?(?: \(remote job\))?|remote|nationwide|multiple locations|location negotiable after selection)$/i;
 
 /** Reads "City, State"; the country and words like "Remote" or "Nationwide" name no place. */
-export function parsePlace(location: string): OpeningPlace {
+function parsePlace(location: string): OpeningPlace {
   const parts = location
     .split(',')
     .map((part) => part.trim())
@@ -50,6 +50,43 @@ export function parsePlace(location: string): OpeningPlace {
   return {
     city: parts.length > 1 ? parts[0] : undefined,
     state: parts.at(-1)?.replace(/\s+\d{5}(?:-\d{4})?$/, ''),
+  };
+}
+
+type Field = string | null | undefined;
+
+/**
+ * Reads one place from every field a source gives it. The state comes from the
+ * state field, then "City, State" in any structured field, then a foreign
+ * country, then the display location. A name with no state beside it counts as an
+ * unknown state, so only an Opening that names no place at all reads as nationwide.
+ */
+export function readPlace(fields: {
+  city?: Field;
+  state?: Field;
+  country?: Field;
+  location?: Field;
+  display?: Field;
+}): OpeningPlace {
+  const read = (field: Field) => parsePlace(field ?? '');
+  const [named, located, shown] = [
+    fields.city,
+    fields.location,
+    fields.display,
+  ].map(read);
+  const besideCity = ({ city, state }: OpeningPlace) => city && state;
+  const country = fields.country?.trim();
+  const city = named.city ?? named.state ?? located.city ?? shown.city;
+  const alone = [located.state, shown.state, named.state].filter(Boolean);
+  return {
+    city,
+    state:
+      read(fields.state).state ||
+      besideCity(located) ||
+      besideCity(named) ||
+      (country && !isUnitedStates(country) ? country : undefined) ||
+      besideCity(shown) ||
+      (alone.find((name) => name !== city) ?? alone[0]),
   };
 }
 
