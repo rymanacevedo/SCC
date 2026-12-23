@@ -10,7 +10,11 @@ Use Node 24 (at least 24.3.0) and Bun 1.4.3. Install from the root with `bun ins
 the repo reads, which are secrets and what each accepts. Local secrets go in `.dev.vars`,
 which git ignores: `OPENAI_API_KEY` and `GITHUB_TOKEN` are required, and
 `ALLOWED_COUNTRIES` and `GITHUB_REPO` come from `wrangler.jsonc`. Sandcastle reads
-`GH_TOKEN` from `.sandcastle/.env`, which git also ignores. Declare a new key
+`GH_TOKEN` from `.sandcastle/.env`, which git also ignores. `@sensitive` keys are
+stored in Bitwarden Secrets Manager and synced locally with `bun run secrets:pull`
+or to Cloudflare with `bun run secrets:sync`
+([ADR-0005](docs/adr/0005-bitwarden-secrets-manager-sync.md),
+[runbook](docs/runbooks/secrets-manager.md)). Declare a new key
 in the environment schema in the PR that first reads it
 ([ADR-0002](docs/adr/0002-varlock-environment-schema.md)).
 
