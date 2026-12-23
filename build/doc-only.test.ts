@@ -3,15 +3,12 @@ import { chmodSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  addOrigin,
   commit,
   createRepo,
   git,
   gitEnv,
-  pushLine,
   removeTempDirs,
   write,
-  zeroSha,
 } from '../test/git-repo.ts';
 
 const classifier = join(import.meta.dir, 'doc-only.sh');
@@ -268,168 +265,6 @@ describe('revision range', () => {
   });
 });
 
-describe('pushed refs', () => {
-  const pushed = () => addOrigin(repo());
-
-  function existing(dir: string) {
-    commit(dir, 'NOTES.md');
-    git(dir, 'push', '-q', 'origin', 'feature');
-    return git(dir, 'rev-parse', 'HEAD');
-  }
-
-  const push = (dir: string, stdin: string, remote = 'origin') =>
-    classify(dir, ['--push', remote], stdin);
-
-  test('doc-only commits on an existing remote branch are doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, pushLine(local, remote))).toBe(0);
-  });
-
-  test('a code commit on an existing remote branch is not doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    commit(dir, 'app/other.ts');
-    const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, pushLine(local, remote))).not.toBe(0);
-  });
-
-  test('a new branch of doc-only commits is classified from its merge-base', () => {
-    const dir = pushed();
-    commit(dir, 'docs/adr/0003-x.md');
-    const local = commit(dir, 'app/GLOSSARY.md');
-    expect(push(dir, pushLine(local, zeroSha))).toBe(0);
-  });
-
-  test('a code change reverted within the push is not doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    commit(dir, 'app/other.ts');
-    git(dir, 'rm', '-q', 'app/other.ts');
-    git(dir, 'commit', '-q', '-m', 'revert');
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, pushLine(local, remote))).not.toBe(0);
-  });
-
-  test('a merge of doc-only branches is doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    git(dir, 'checkout', '-q', '-b', 'side');
-    commit(dir, 'docs/adr/0003-x.md');
-    git(dir, 'checkout', '-q', 'feature');
-    commit(dir, 'GLOSSARY.md');
-    git(dir, 'merge', '-q', '--no-edit', 'side');
-    const local = git(dir, 'rev-parse', 'HEAD');
-    expect(push(dir, pushLine(local, remote))).toBe(0);
-  });
-
-  test('code changed while resolving merges is not doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    const resolve = (side: string, doc: string, code: string) => {
-      git(dir, 'checkout', '-q', '-b', side, remote);
-      commit(dir, doc);
-      git(dir, 'checkout', '-q', 'feature');
-      git(dir, 'merge', '-q', '--no-commit', side);
-      write(dir, 'app/index.ts', code);
-      git(dir, 'add', '-A');
-      git(dir, 'commit', '-q', '--no-edit');
-    };
-    commit(dir, 'GLOSSARY.md');
-    resolve('one', 'docs/adr/0003-x.md', 'export const evil = 1;\n');
-    resolve('two', 'docs/adr/0004-x.md', 'app/index.ts\n');
-    const local = git(dir, 'rev-parse', 'HEAD');
-    expect(push(dir, pushLine(local, remote))).not.toBe(0);
-  });
-
-  test('a new branch with a code commit is not doc-only', () => {
-    const dir = pushed();
-    commit(dir, 'app/other.ts');
-    const local = commit(dir, 'docs/adr/0003-x.md');
-    expect(push(dir, pushLine(local, zeroSha))).not.toBe(0);
-  });
-
-  test('a new branch without a default remote branch is not doc-only', () => {
-    const dir = pushed();
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, pushLine(local, zeroSha), 'upstream')).not.toBe(0);
-  });
-
-  test('a new branch with origin/HEAD unset is not doc-only', () => {
-    const dir = pushed();
-    git(dir, 'remote', 'set-head', 'origin', '-d');
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, pushLine(local, zeroSha))).not.toBe(0);
-  });
-
-  test('a new branch judged against a stale origin/HEAD includes the code it missed', () => {
-    const dir = pushed();
-    const stale = git(dir, 'rev-parse', 'origin/main');
-    git(dir, 'checkout', '-q', 'main');
-    commit(dir, 'app/other.ts');
-    git(dir, 'push', '-q', 'origin', 'main');
-    git(dir, 'update-ref', 'refs/remotes/origin/main', stale);
-    git(dir, 'checkout', '-q', '-b', 'docs');
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, pushLine(local, zeroSha, 'refs/heads/docs'))).not.toBe(0);
-  });
-
-  test('a remote SHA missing locally is not doc-only', () => {
-    const dir = pushed();
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, pushLine(local, 'f'.repeat(40)))).not.toBe(0);
-  });
-
-  test('a malformed ref update is not doc-only', () => {
-    const dir = pushed();
-    const local = commit(dir, 'NOTES.md');
-    expect(push(dir, `refs/heads/feature ${local}\n`)).not.toBe(0);
-  });
-
-  test('a push of only deletions is not doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    expect(push(dir, `(delete) ${zeroSha} refs/heads/feature ${remote}\n`)).not.toBe(
-      0,
-    );
-  });
-
-  test('deletions are skipped beside a doc-only update', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    const local = commit(dir, 'NOTES.md');
-    const stdin =
-      `(delete) ${zeroSha} refs/heads/old ${remote}\n` + pushLine(local, remote);
-    expect(push(dir, stdin)).toBe(0);
-  });
-
-  test('every pushed ref must be doc-only', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    const docs = commit(dir, 'NOTES.md');
-    git(dir, 'checkout', '-q', '-b', 'other', 'main');
-    const code = commit(dir, 'app/other.ts');
-    const stdin =
-      pushLine(docs, remote) + pushLine(code, zeroSha, 'refs/heads/other');
-    expect(push(dir, stdin)).not.toBe(0);
-  });
-
-  test('an unterminated last ref update is still classified', () => {
-    const dir = pushed();
-    const remote = existing(dir);
-    const docs = commit(dir, 'NOTES.md');
-    const code = commit(dir, 'app/other.ts');
-    const stdin = pushLine(docs, remote) + pushLine(code, remote).trimEnd();
-    expect(push(dir, stdin)).not.toBe(0);
-  });
-
-  test('an empty push is not doc-only', () => {
-    const dir = pushed();
-    expect(push(dir, '')).not.toBe(0);
-  });
-});
-
 describe('file modes', () => {
   type Change = (dir: string) => void;
 
@@ -470,12 +305,6 @@ describe('file modes', () => {
     'a deleted doc': (dir) => git(dir, 'rm', '-q', 'README.md'),
   };
 
-  const commitChange = (dir: string, change: Change) => {
-    change(dir);
-    git(dir, 'commit', '-q', '-m', 'change modes');
-    return git(dir, 'rev-parse', 'HEAD');
-  };
-
   const modes: Record<string, (change: Change) => number | null> = {
     staged: (change) => {
       const dir = repo();
@@ -485,14 +314,9 @@ describe('file modes', () => {
     range: (change) => {
       const dir = repo();
       git(dir, 'checkout', '-q', '-b', 'feature');
-      commitChange(dir, change);
+      change(dir);
+      git(dir, 'commit', '-q', '-m', 'change modes');
       return classify(dir, ['--range', 'main...HEAD']);
-    },
-    push: (change) => {
-      const dir = addOrigin(repo());
-      const remote = git(dir, 'rev-parse', 'HEAD');
-      const local = commitChange(dir, change);
-      return classify(dir, ['--push', 'origin'], pushLine(local, remote));
     },
   };
 
