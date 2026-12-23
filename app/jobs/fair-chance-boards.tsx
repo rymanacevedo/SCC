@@ -1,10 +1,16 @@
-import type { Handle } from 'remix/component';
+import { type Handle, on } from 'remix/component';
+import {
+  FAIR_CHANCE_BOARDS,
+  type FairChanceBoard,
+} from '../../shared/job-funnel.ts';
 import { TextLink } from '../ui/link.tsx';
+import { countJobFunnel } from './funnel.ts';
+import { FAIR_CHANCE_BOARD_LABELS } from './labels.ts';
 
-const FAIR_CHANCE_BOARDS = [
-  { label: 'Honest Jobs', url: 'https://www.honestjobs.com' },
-  { label: 'Connecting Colorado', url: 'https://www.connectingcolorado.gov' },
-] as const;
+const BOARD_URLS: Record<FairChanceBoard, string> = {
+  'honest-jobs': 'https://www.honestjobs.com',
+  'connecting-colorado': 'https://www.connectingcolorado.gov',
+};
 
 export function FairChanceBoards(_handle: Handle) {
   return () => (
@@ -15,14 +21,17 @@ export function FairChanceBoards(_handle: Handle) {
       </p>
       <p className="flex flex-wrap gap-x-3">
         More places to look:
-        {FAIR_CHANCE_BOARDS.map(({ label, url }) => (
+        {FAIR_CHANCE_BOARDS.map((board) => (
           <TextLink
-            key={url}
-            href={url}
+            key={board}
+            href={BOARD_URLS[board]}
             target="_blank"
             rel="noopener noreferrer"
+            mix={on('click', () =>
+              countJobFunnel({ event: 'fair_chance_click', board }),
+            )}
           >
-            {label} ↗
+            {FAIR_CHANCE_BOARD_LABELS[board]} ↗
           </TextLink>
         ))}
       </p>

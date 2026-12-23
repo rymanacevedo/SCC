@@ -4,7 +4,10 @@ import {
   type Dashboard,
   type DashboardQuery,
 } from '../../shared/admin.ts';
+import { FAIR_CHANCE_BOARDS } from '../../shared/job-funnel.ts';
 import { ADMIN_PATHS } from '../../shared/routes.ts';
+import { FIT_LEVELS } from '../../shared/schemas/jobs.ts';
+import { FAIR_CHANCE_BOARD_LABELS, FIT_LABELS } from '../jobs/labels.ts';
 import { Button } from '../ui/button.tsx';
 import { emailCodeFetch } from '../visitor.ts';
 import { NotFoundPage } from './error.tsx';
@@ -104,6 +107,60 @@ function overview({ totals, completion }: Dashboard) {
         ) : null}
       </section>
     </div>
+  );
+}
+
+function breakdown<K extends string>(
+  keys: readonly K[],
+  labels: Record<K, string>,
+  counts: Record<K, number>,
+) {
+  return {
+    total: keys.reduce((sum, key) => sum + counts[key], 0),
+    detail: keys
+      .map((key) => `${labels[key]} ${count(counts[key])}`)
+      .join(' · '),
+  };
+}
+
+function jobFunnel({ jobFunnel: funnel }: Dashboard) {
+  const rows: { label: string; total: number; detail?: string }[] = [
+    { label: 'Visits to /jobs', total: funnel.visits },
+    { label: 'Searches with a match', total: funnel.searchesWithResults },
+    {
+      label: 'Shortlist saves',
+      ...breakdown(FIT_LEVELS, FIT_LABELS, funnel.shortlistSaves),
+    },
+    {
+      label: 'Apply clicks',
+      ...breakdown(FIT_LEVELS, FIT_LABELS, funnel.applyClicks),
+    },
+    {
+      label: 'Fair-chance board clicks',
+      ...breakdown(
+        FAIR_CHANCE_BOARDS,
+        FAIR_CHANCE_BOARD_LABELS,
+        funnel.fairChanceClicks,
+      ),
+    },
+  ];
+  return (
+    <section className="rounded-xl border p-5">
+      <h2 className="text-lg font-semibold">Job search funnel</h2>
+      <dl className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {rows.map(({ label, total, detail }) => (
+          <div key={label}>
+            <dt className="text-sm text-slate-600">{label}</dt>
+            <dd className="my-1 text-2xl font-semibold tabular-nums">
+              {count(total)}
+            </dd>
+            {detail ? (
+              <dd className="text-xs text-slate-600">{detail}</dd>
+            ) : null}
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -292,6 +349,7 @@ export function AdminPage(handle: Handle) {
           <span className="text-sm text-slate-600">UTC · Includes today</span>
         </div>
         {overview(data)}
+        {jobFunnel(data)}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold">Activity log</h2>

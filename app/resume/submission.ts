@@ -4,6 +4,7 @@ import {
 } from '../../shared/exports.ts';
 import { hmacHex } from '../../shared/hash.ts';
 import { EXPORT_PATH } from '../../shared/routes.ts';
+import { sendReport } from '../report.ts';
 import { syncStorage } from '../timeline/sync-state.ts';
 import type { Outline } from './outline.ts';
 
@@ -64,15 +65,7 @@ export async function reportExport(
     );
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const response = await fetch(EXPORT_PATH, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          body,
-          keepalive: true,
-          signal: AbortSignal.timeout(5000),
-        });
+        const response = await sendReport(EXPORT_PATH, body);
         if (response.status < 500) return;
       } catch {
         /* A retry uses the exact same report. */
