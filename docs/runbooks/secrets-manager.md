@@ -51,6 +51,7 @@ Only `@sensitive` keys from the **Environment schema** (`.env.schema`) belong in
 | `GH_TOKEN` | Optional (Sandcastle) | **Blocked** | **Blocked** | Routed exclusively to `.sandcastle/.env` (`0600`), never `.dev.vars`. |
 | `SCC_E2E_WEBHOOK_SECRET` | Not stored | **Blocked** | **Blocked** | Generated dynamically by the **Flow test** runner. |
 | `BWS_ACCESS_TOKEN` | Not stored | Not stored | Not stored | Shell environment only; never write to `.dev.vars` or git. |
+| `CLOUDFLARE_API_TOKEN` | Not stored | Not stored | Not stored | Optional shell-only read-only token for `bun run preview:check`; never store in `.dev.vars`, Bitwarden, or git. |
 
 ## Daily commands
 
@@ -205,8 +206,11 @@ Only use this flag for an intentional, approved rotation or fresh environment re
 - **Checking secret names on Cloudflare** (never reveals values):
 
   ```sh
+  bun run preview:check
   bunx wrangler deployments status --json
   bunx wrangler secret list --format json
   bunx wrangler preview base-config secret list
   bunx wrangler preview secret list --name <branch>
   ```
+
+  See [the Worker Previews runbook](./worker-previews.md) for `bun run preview:check` flags and optional read-only `CLOUDFLARE_API_TOKEN` permissions.

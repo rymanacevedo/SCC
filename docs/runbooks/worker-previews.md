@@ -57,10 +57,12 @@ to `--target production` only.
    - `EMAIL_HASH_PEPPER`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`: omitted by
      default so previews cannot send **Verification code** emails.
 
-Verify secret names on Previews Base:
+Verify secret names on Previews Base (or run `bun run preview:check` to
+audit Production, Previews Base, and any named preview side-by-side):
 
 ```sh
 bunx wrangler preview base-config secret list
+bun run preview:check --branch main
 ```
 
 ### Optional: enabling Personal history email testing
@@ -111,6 +113,23 @@ You can still deploy a Worker Preview manually from any branch with:
 bun run build && npx wrangler preview
 ```
 
+Verify active Workers Builds triggers, watch-path excludes, `BUN_VERSION`, and
+whether your branch will trigger a build before pushing with the read-only audit:
+
+```sh
+CLOUDFLARE_API_TOKEN=<read-only-token> bun run preview:check --branch <branch>
+```
+
+Pass a shell-only `CLOUDFLARE_API_TOKEN` with `Workers CI: Read` (or
+`Workers Metadata Read-Only`) and `Workers Scripts: Read` (never store it in
+`.dev.vars` or Bitwarden); `CLOUDFLARE_ACCOUNT_ID` is optional and
+auto-discovered when omitted. Without a token, `bun run preview:check` falls
+back to read-only Wrangler list commands and reports trigger checks and the
+pre-push prediction as `UNKNOWN` (`unavailable`, exit `2`). Useful flags:
+`--local-only` (offline check of `wrangler.jsonc` and `package.json`),
+`--paths <csv>`, `--ignore-paths`, `--base <ref>`, `--preview-name <name>`, and
+`--json`.
+
 ## 5. Verify and clean up
 
 1. Push a `preview/smoke-check` branch (or run
@@ -125,6 +144,9 @@ bun run build && npx wrangler preview
    - `POST /api/admin/link` returns `403` with
      `{"error":"Use the configured admin origin"}`.
    - `POST /api/errors` does not create a GitHub issue in `rymanacevedo/SCC`.
+   - Run `bun run preview:check --preview-name smoke-check` to confirm binding
+     isolation, secret/var names, Named Preview vs. Previews Base differences,
+     and Flagship flag state.
 3. Clean up the smoke-check preview:
 
    ```sh

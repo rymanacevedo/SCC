@@ -33,6 +33,10 @@ secret. Clear stray keys out of `.env.local` before running `bun run env:check`.
   from `.dev.vars` therefore passes, although the local Worker would not get it.
   A Worker key that is set to an empty string fails the check, because the Worker
   rejects it: leave an optional key such as `OPENAI_BASE_URL` out instead.
+- `bun run preview:check`: read-only audit of Worker Preview build triggers,
+  watch paths, pre-push build prediction, binding/secret isolation across
+  Production, Previews Base, and a Named Preview, and Flagship feature flags;
+  see [docs/runbooks/worker-previews.md](docs/runbooks/worker-previews.md).
 - `bun run test`: deterministic Tests, with one shared happy-dom preload.
 - `bun run test:e2e`: Flow tests in Chrome against loopback stubs; see
   [e2e/README.md](e2e/README.md).

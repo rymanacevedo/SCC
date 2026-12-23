@@ -19,6 +19,7 @@
     "env:check": "bun build/environment-check.ts",
     "secrets:pull": "bun build/secrets.ts pull",
     "secrets:sync": "bun build/secrets.ts sync",
+    "preview:check": "bun build/preview-check.ts",
     "check": "bun fmt --no-script --check && bun lint --no-script --type-aware && bun run lint:boundaries",
     "lint": "bun lint --no-script --type-aware",
     "lint:boundaries": "depcruise app worker shared packages build test e2e evals",

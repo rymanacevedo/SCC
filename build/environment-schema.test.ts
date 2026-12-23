@@ -225,9 +225,10 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the fourteen credentials as secrets and nothing else', () => {
+test('the environment schema marks the fifteen credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
     'BWS_ACCESS_TOKEN',
+    'CLOUDFLARE_API_TOKEN',
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
@@ -245,7 +246,11 @@ test('the environment schema marks the fourteen credentials as secrets and nothi
 }, SPAWN_TIMEOUT);
 
 test('every secret can be synced from Bitwarden or is never stored there', () => {
-  const neverStored = ['BWS_ACCESS_TOKEN', 'SCC_E2E_WEBHOOK_SECRET'];
+  const neverStored = [
+    'BWS_ACCESS_TOKEN',
+    'CLOUDFLARE_API_TOKEN',
+    'SCC_E2E_WEBHOOK_SECRET',
+  ];
   const synced = new Set(Object.values(TARGET_ALLOWLIST).flat());
 
   expect([...synced, ...neverStored].sort()).toEqual(loadedSchema().secretKeys);
