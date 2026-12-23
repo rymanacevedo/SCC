@@ -16,6 +16,7 @@ import { createFinishUpController } from './builder/finish-up.tsx';
 import { skillsFormSchema } from './builder/skills.ts';
 import { isNotFoundResponse, reportErrorTelemetry } from './error-reporting.ts';
 import { flags } from './flags.ts';
+import { createJobsController } from './jobs/controller.tsx';
 import { ErrorPage, NotFoundPage } from './pages/error.tsx';
 import { HomePage } from './pages/home.tsx';
 import { InfoPage } from './pages/info.tsx';
@@ -72,7 +73,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
   const routes = route({
     home: get('/'),
     admin: get('/admin'),
-    jobs: get('/jobs'),
     privacy: get('/privacy'),
     timeline: get(TIMELINE_PAGE),
   });
@@ -91,9 +91,6 @@ export function createAppRouter(storage: UserStorage = userStorage) {
         },
         home({ render }) {
           return render(<HomePage />);
-        },
-        jobs({ render }) {
-          return render(<NotFoundPage />, { status: 404 });
         },
         privacy({ render }) {
           return render(<PrivacyPage />);
@@ -122,7 +119,9 @@ export function createAppRouter(storage: UserStorage = userStorage) {
   });
   const finishUp = createFinishUpController(storage);
   const resume = createResumeController(storage);
+  const jobs = createJobsController(storage);
   router.map(resume.routes, resume.controller);
+  router.map(jobs.routes, jobs.controller);
   router.map(skills.routes, skills.controller);
   router.map(finishUp.routes, finishUp.controller);
   const summary = createBuilderController({

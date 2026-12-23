@@ -74,7 +74,7 @@ Anything that turns the Outline into a surface: the Preview, the PDF Export, the
 _Avoid_: formatter, generator, exporter
 
 **Preview**:
-The read-only on-screen rendering of the Outline on the resume page, with a link from each Section back to its Builder page.
+The read-only on-screen rendering of the Outline on the resume page and in the Split Workbench, with a link from each Section back to its Builder page.
 _Avoid_: editor, resume editor, rich-text editor
 
 **Export**:
@@ -118,7 +118,7 @@ _Avoid_: session id, epoch
 ## API
 
 **API client**:
-The one browser module through which every builder page talks to the Worker's `/api/*` routes: three generators, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
+The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
 _Avoid_: fetcher, proxy, resource route, service
 
 ## Reporting
@@ -129,6 +129,10 @@ _Avoid_: fetcher, proxy, resource route, service
 
 ## Job matching
 
+**Split Workbench**:
+The `/jobs` page, reached from the Preview: the Preview and Export controls beside a rail where the user sets search preferences, picks the Sections to match using, and reads Matched openings. It never changes the Resume.
+_Avoid_: job board, job research page, variant A
+
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
 - **Match analysis**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#match-analysis).
-- **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Variant A split workbench renders Matched openings alongside the Preview without mutating the Resume.
+- **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Split Workbench shows them beside the Preview.

@@ -5,6 +5,7 @@ import {
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
+import { fetchPage } from '../test/page-html.ts';
 import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { flags } from './flags.ts';
@@ -234,10 +235,90 @@ test('the Resume timeline page renders for any tab and never redirects on local 
   expect(mock.getItem(STORAGE_KEY)).toBeNull();
 });
 
-test('the job search page is not found', async () => {
-  const { router } = setup();
-  expect((await router.fetch(builderRequest('/jobs'))).status).toBe(404);
+function rollOutJobSearch(jobSearchDemo: boolean) {
+  const rollout = {
+    adminDashboard: false,
+    jobSearchDemo,
+    personalHistory: false,
+  };
+  const load = spyOn(flags, 'load').mockResolvedValue(rollout);
+  const current = spyOn(flags, 'current').mockReturnValue(rollout);
+  return () => {
+    load.mockRestore();
+    current.mockRestore();
+  };
+}
+const linksTo = (page: Document, href: string) =>
+  [...page.querySelectorAll('a')]
+    .filter((link) => link.getAttribute('href') === href)
+    .map((link) => link.textContent);
+
+test('while job search is off, the Split Workbench is not found and the Preview does not offer it', async () => {
+  const { storage, router } = setup();
+  storage.replace(summaryUser);
+  const restore = rollOutJobSearch(false);
+  try {
+    const jobs = await fetchPage(router, builderRequest('/jobs'));
+    expect(jobs.status).toBe(404);
+    expect(jobs.document.body.textContent).not.toContain('Ada Lovelace');
+    const preview = await fetchPage(router, builderRequest('/resume'));
+    expect(preview.status).toBe(200);
+    expect(linksTo(preview.document, '/jobs')).toEqual([]);
+  } finally {
+    restore();
+  }
 });
+
+test('while job search is on, the Preview alone leads to the Split Workbench', async () => {
+  const { mock, storage, router } = setup();
+  storage.replace(summaryUser);
+  const before = mock.getItem(STORAGE_KEY);
+  const restore = rollOutJobSearch(true);
+  try {
+    const preview = await fetchPage(router, builderRequest('/resume'));
+    expect(linksTo(preview.document, '/jobs')).toEqual(['Find matching jobs']);
+    const home = await fetchPage(router, builderRequest('/'));
+    expect(linksTo(home.document, '/jobs')).toEqual([]);
+
+    const jobs = await fetchPage(router, builderRequest('/jobs'));
+    expect(jobs.status).toBe(200);
+    expect(
+      jobs.document.querySelector('[aria-label="Resume Preview"]')?.textContent,
+    ).toContain('Ada Lovelace');
+    expect(linksTo(jobs.document, '/resume')).toEqual(['← Preview']);
+    const buttons = [...jobs.document.querySelectorAll('button')].map(
+      (button) => button.textContent,
+    );
+    expect(buttons).toEqual(
+      expect.arrayContaining(['Export PDF', 'Export DOCX']),
+    );
+    expect(mock.getItem(STORAGE_KEY)).toBe(before);
+  } finally {
+    restore();
+  }
+});
+
+for (const [name, user, next] of [
+  ['an empty User', {}, '/info'],
+  ['a User with only Info', { info }, '/experience'],
+] as const) {
+  test(`the Split Workbench guides ${name} back to the builder`, async () => {
+    const { storage, router } = setup();
+    storage.replace(user);
+    const restore = rollOutJobSearch(true);
+    try {
+      const jobs = await fetchPage(router, builderRequest('/jobs'));
+      expect(jobs.status).toBe(200);
+      expect(linksTo(jobs.document, next)).toHaveLength(1);
+      expect(jobs.document.querySelector('select')).toBeNull();
+      expect(
+        jobs.document.querySelector('[aria-label="Resume Preview"]'),
+      ).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+}
 
 test('the admin route checks the current rollout independently of Personal history', async () => {
   const { router } = setup();
