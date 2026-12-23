@@ -28,6 +28,41 @@ export type CloudflareTarget = 'preview' | 'production';
 export interface SecretsConfig {
   organizationId: string;
   projects: Record<SecretTarget, string | null>;
+  excludedKeys?: Partial<Record<SecretTarget, string[]>>;
+}
+
+export type SyncOutcome =
+  | 'unchanged'
+  | 'upload-accepted'
+  | 'verified'
+  | 'inconclusive';
+
+export interface DeploymentVersion {
+  version_id: string;
+  percentage: number;
+}
+
+export interface DeploymentSnapshot {
+  id: string;
+  created_on: string;
+  versions: DeploymentVersion[];
+}
+
+export interface VerificationOptions {
+  maxAttempts?: number;
+  intervalMs?: number;
+  timeoutMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => void;
+}
+
+export interface VerificationResult {
+  attempts: number;
+  reason: string;
+  beforeDeployment?: DeploymentSnapshot;
+  afterDeployment?: DeploymentSnapshot;
+  missingUploadedKeys?: string[];
+  remainingDeletedKeys?: string[];
 }
 
 export interface SyncPlan {
@@ -109,15 +144,77 @@ const LOCAL_DEV_MANAGED_KEYS = new Set(
 );
 const SANDCASTLE_MANAGED_KEYS = new Set([GH_TOKEN_KEY]);
 const MAX_BULK_SECRETS = 100;
+const DEFAULT_VERIFY_MAX_ATTEMPTS = 5;
+const DEFAULT_VERIFY_INTERVAL_MS = 2_000;
+const DEFAULT_VERIFY_TIMEOUT_MS = 30_000;
+const NO_SECRET_CHANGE_PATTERN = /No secrets were created or deleted/i;
+const ALL_TARGETS: readonly SecretTarget[] = ['local', 'preview', 'production'];
 
-const secretsConfigSchema = z.object({
-  organizationId: z.string().min(1),
-  projects: z.object({
-    local: z.string().min(1).nullable(),
-    preview: z.string().min(1).nullable(),
-    production: z.string().min(1).nullable(),
-  }),
-});
+function findExcludedKeyErrors(
+  excludedKeys: readonly string[],
+  target?: SecretTarget,
+): string[] {
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  const allowlist = target ? new Set(TARGET_ALLOWLIST[target]) : undefined;
+  const scope = target ? ` for target "${target}"` : '';
+
+  for (const key of excludedKeys) {
+    if (key.length === 0) {
+      errors.push(`Excluded key name${scope} must not be empty.`);
+      continue;
+    }
+
+    if (seen.has(key)) {
+      errors.push(`Duplicate excluded key "${key}"${scope}.`);
+      continue;
+    }
+    seen.add(key);
+
+    if (key === PEPPER_KEY) {
+      errors.push(`Cannot exclude protected secret "${PEPPER_KEY}"${scope}.`);
+    } else if (allowlist?.has(key)) {
+      errors.push(`Cannot exclude allowlisted key "${key}"${scope}.`);
+    }
+  }
+
+  return errors;
+}
+
+const secretsConfigSchema = z
+  .object({
+    organizationId: z.string().min(1),
+    projects: z.object({
+      local: z.string().min(1).nullable(),
+      preview: z.string().min(1).nullable(),
+      production: z.string().min(1).nullable(),
+    }),
+    excludedKeys: z
+      .object({
+        local: z.array(z.string()).optional(),
+        preview: z.array(z.string()).optional(),
+        production: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (!config.excludedKeys) return;
+
+    for (const target of ALL_TARGETS) {
+      const keys = config.excludedKeys[target];
+      if (!keys) continue;
+
+      for (const message of findExcludedKeyErrors(keys, target)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['excludedKeys', target],
+          message,
+        });
+      }
+    }
+  });
 
 const bwsSecretListSchema = z.array(
   z.object({
@@ -131,6 +228,19 @@ const wranglerSecretListSchema = z.array(
     name: z.string().min(1),
   }),
 );
+
+const wranglerDeploymentSchema = z.object({
+  id: z.string().min(1),
+  created_on: z.string().min(1),
+  versions: z
+    .array(
+      z.object({
+        version_id: z.string().min(1),
+        percentage: z.number(),
+      }),
+    )
+    .min(1),
+});
 
 function defaultRunCommand(request: CommandRequest): CommandResult {
   const run = spawnSync(request.command, request.args, {
@@ -155,8 +265,12 @@ function defaultRunCommand(request: CommandRequest): CommandResult {
   };
 }
 
-function redactValues(text: string, secrets: Record<string, string>): string {
-  const values = Object.values(secrets)
+function redactValues(
+  text: string,
+  secrets: Record<string, string>,
+  extraValues: readonly string[] = [],
+): string {
+  const values = [...new Set([...Object.values(secrets), ...extraValues])]
     .filter((value) => value.length >= 3)
     .sort((left, right) => right.length - left.length);
   let output = text;
@@ -166,6 +280,262 @@ function redactValues(text: string, secrets: Record<string, string>): string {
   }
 
   return output;
+}
+
+function defaultSleep(ms: number): void {
+  if (ms > 0) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  }
+}
+
+function deploymentVersionSignature(
+  versions: readonly DeploymentVersion[],
+): string {
+  return versions
+    .map((version) => `${version.version_id}:${version.percentage}`)
+    .sort()
+    .join(',');
+}
+
+function isSameDeployment(
+  before: DeploymentSnapshot,
+  after: DeploymentSnapshot,
+): boolean {
+  return (
+    before.id === after.id &&
+    before.created_on === after.created_on &&
+    deploymentVersionSignature(before.versions) ===
+      deploymentVersionSignature(after.versions)
+  );
+}
+
+function parseWranglerDeployment(raw: string): DeploymentSnapshot {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(
+      `Wrangler deployments status did not return valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  const validated = wranglerDeploymentSchema.safeParse(parsed);
+
+  if (!validated.success) {
+    throw new Error(
+      'Wrangler deployments status returned an unexpected JSON shape.',
+    );
+  }
+
+  return validated.data;
+}
+
+function fetchProductionDeploymentStatus(options: {
+  directory: string;
+  env: Record<string, string | undefined>;
+  runCommand: CommandRunner;
+  secrets: Record<string, string>;
+  redactionValues: readonly string[];
+}): DeploymentSnapshot {
+  const result = options.runCommand({
+    command: WRANGLER_BIN,
+    args: ['deployments', 'status', '--json'],
+    cwd: options.directory,
+    env: options.env,
+  });
+
+  if (result.status !== 0) {
+    const detail = redactValues(
+      (result.stderr || result.stdout).trim(),
+      options.secrets,
+      options.redactionValues,
+    );
+    throw new Error(
+      detail
+        ? `Wrangler deployments status failed: ${detail}`
+        : `Wrangler deployments status failed with exit code ${result.status}.`,
+    );
+  }
+
+  return parseWranglerDeployment(result.stdout);
+}
+
+function verifyProductionDeployment(options: {
+  directory: string;
+  env: Record<string, string | undefined>;
+  runCommand: CommandRunner;
+  secrets: Record<string, string>;
+  redactionValues: readonly string[];
+  plan: SyncPlan;
+  existingSet: ReadonlySet<string>;
+  beforeDeployment: DeploymentSnapshot;
+  bulkReportedNoChange: boolean;
+  verification?: VerificationOptions;
+}): { outcome: 'verified' | 'unchanged' | 'inconclusive'; verification: VerificationResult } {
+  const maxAttempts =
+    options.verification?.maxAttempts ?? DEFAULT_VERIFY_MAX_ATTEMPTS;
+  const intervalMs =
+    options.verification?.intervalMs ?? DEFAULT_VERIFY_INTERVAL_MS;
+  const timeoutMs =
+    options.verification?.timeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS;
+  const now = options.verification?.now ?? Date.now;
+  const sleep = options.verification?.sleep ?? defaultSleep;
+
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+    throw new Error('Verification maxAttempts must be a positive integer.');
+  }
+  if (!Number.isFinite(intervalMs) || intervalMs < 0) {
+    throw new Error('Verification intervalMs must be non-negative.');
+  }
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+    throw new Error('Verification timeoutMs must be non-negative.');
+  }
+
+  const hasStructuralChange =
+    options.plan.toDelete.length > 0 ||
+    options.plan.toUpload.some((key) => !options.existingSet.has(key));
+  const startedAt = now();
+  let attempts = 0;
+  let lastReason = 'Verification did not complete.';
+  let lastAfterDeployment: DeploymentSnapshot | undefined;
+  let lastMissingUploadedKeys: string[] | undefined;
+  let lastRemainingDeletedKeys: string[] | undefined;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (attempt > 1 && now() - startedAt >= timeoutMs) {
+      lastReason = `Verification timed out after ${now() - startedAt}ms.`;
+      break;
+    }
+
+    attempts = attempt;
+
+    try {
+      const afterDeployment = fetchProductionDeploymentStatus({
+        directory: options.directory,
+        env: options.env,
+        runCommand: options.runCommand,
+        secrets: options.secrets,
+        redactionValues: options.redactionValues,
+      });
+      lastAfterDeployment = afterDeployment;
+
+      const listResult = options.runCommand({
+        command: WRANGLER_BIN,
+        args: wranglerListArgs('production'),
+        cwd: options.directory,
+        env: options.env,
+      });
+
+      if (listResult.status !== 0) {
+        const detail = redactValues(
+          (listResult.stderr || listResult.stdout).trim(),
+          options.secrets,
+          options.redactionValues,
+        );
+        throw new Error(
+          detail
+            ? `Wrangler secret list failed: ${detail}`
+            : `Wrangler secret list failed with exit code ${listResult.status}.`,
+        );
+      }
+
+      const afterSecretSet = new Set(parseWranglerSecretNames(listResult.stdout));
+      const missingUploadedKeys = options.plan.toUpload.filter(
+        (key) => !afterSecretSet.has(key),
+      );
+      const remainingDeletedKeys = options.plan.toDelete.filter((key) =>
+        afterSecretSet.has(key),
+      );
+      lastMissingUploadedKeys = missingUploadedKeys;
+      lastRemainingDeletedKeys = remainingDeletedKeys;
+
+      const deploymentChanged = !isSameDeployment(
+        options.beforeDeployment,
+        afterDeployment,
+      );
+      const secretsConfirmed =
+        missingUploadedKeys.length === 0 && remainingDeletedKeys.length === 0;
+
+      if (deploymentChanged && secretsConfirmed) {
+        return {
+          outcome: 'verified',
+          verification: {
+            attempts,
+            reason: `Active deployment updated (${options.beforeDeployment.id} -> ${afterDeployment.id}) and secret names confirmed.`,
+            beforeDeployment: options.beforeDeployment,
+            afterDeployment,
+            missingUploadedKeys: [],
+            remainingDeletedKeys: [],
+          },
+        };
+      }
+
+      if (
+        !deploymentChanged &&
+        secretsConfirmed &&
+        !hasStructuralChange &&
+        options.bulkReportedNoChange
+      ) {
+        return {
+          outcome: 'unchanged',
+          verification: {
+            attempts,
+            reason: `Cloudflare reported no secret changes and active deployment remained ${afterDeployment.id}.`,
+            beforeDeployment: options.beforeDeployment,
+            afterDeployment,
+            missingUploadedKeys: [],
+            remainingDeletedKeys: [],
+          },
+        };
+      }
+
+      const reasons: string[] = [];
+      if (!deploymentChanged) {
+        reasons.push(
+          `active deployment remained ${afterDeployment.id}`,
+        );
+      }
+      if (missingUploadedKeys.length > 0) {
+        reasons.push(
+          `missing uploaded keys: ${missingUploadedKeys.join(', ')}`,
+        );
+      }
+      if (remainingDeletedKeys.length > 0) {
+        reasons.push(
+          `deleted keys still present: ${remainingDeletedKeys.join(', ')}`,
+        );
+      }
+      lastReason = reasons.join('; ');
+    } catch (error) {
+      lastReason = redactValues(
+        error instanceof Error ? error.message : String(error),
+        options.secrets,
+        options.redactionValues,
+      );
+    }
+
+    if (attempt < maxAttempts) {
+      const remaining = timeoutMs - (now() - startedAt);
+      if (remaining <= 0) {
+        lastReason = `Verification timed out after ${now() - startedAt}ms (${lastReason}).`;
+        break;
+      }
+      sleep(Math.min(intervalMs, remaining));
+    }
+  }
+
+  return {
+    outcome: 'inconclusive',
+    verification: {
+      attempts,
+      reason: lastReason,
+      beforeDeployment: options.beforeDeployment,
+      afterDeployment: lastAfterDeployment,
+      missingUploadedKeys: lastMissingUploadedKeys,
+      remainingDeletedKeys: lastRemainingDeletedKeys,
+    },
+  };
 }
 
 function resolveBwsBinary(
@@ -253,11 +623,17 @@ function writeFileAtomic(filePath: string, content: string): void {
 
 function fetchBwsSecrets(options: {
   directory: string;
+  target: SecretTarget;
   projectId: string;
+  excludedKeys: readonly string[];
   accessToken: string;
   processEnvironment: Record<string, string | undefined>;
   runCommand: CommandRunner;
-}): Record<string, string> {
+}): {
+  secrets: Record<string, string>;
+  excludedKeys: string[];
+  excludedValues: string[];
+} {
   const bws = resolveBwsBinary(options.processEnvironment);
   const result = options.runCommand({
     command: bws,
@@ -278,7 +654,10 @@ function fetchBwsSecrets(options: {
     );
   }
 
-  return parseBwsSecretsJson(result.stdout);
+  return parseBwsSecrets(result.stdout, {
+    target: options.target,
+    excludedKeys: options.excludedKeys,
+  });
 }
 
 function wranglerEnvironment(
@@ -345,7 +724,24 @@ export function readSecretsConfig(directory: string): SecretsConfig {
   return secretsConfigSchema.parse(parsed);
 }
 
-export function parseBwsSecretsJson(raw: string): Record<string, string> {
+function parseBwsSecrets(
+  raw: string,
+  options?: { target?: SecretTarget; excludedKeys?: readonly string[] },
+): {
+  secrets: Record<string, string>;
+  excludedKeys: string[];
+  excludedValues: string[];
+} {
+  const configuredExclusions = options?.excludedKeys ?? [];
+  const exclusionErrors = findExcludedKeyErrors(
+    configuredExclusions,
+    options?.target,
+  );
+
+  if (exclusionErrors.length > 0) {
+    throw new Error(exclusionErrors.join('\n'));
+  }
+
   let parsed: unknown;
 
   try {
@@ -364,9 +760,18 @@ export function parseBwsSecretsJson(raw: string): Record<string, string> {
     );
   }
 
+  const excludedSet = new Set(configuredExclusions);
+  const matchedExcluded = new Set<string>();
+  const excludedValues: string[] = [];
   const result: Record<string, string> = {};
 
   for (const entry of validated.data) {
+    if (excludedSet.has(entry.key)) {
+      matchedExcluded.add(entry.key);
+      excludedValues.push(entry.value);
+      continue;
+    }
+
     if (!SECRET_KEY_PATTERN.test(entry.key)) {
       throw new Error(`Invalid secret key name "${entry.key}".`);
     }
@@ -388,7 +793,18 @@ export function parseBwsSecretsJson(raw: string): Record<string, string> {
     result[entry.key] = entry.value;
   }
 
-  return result;
+  return {
+    secrets: result,
+    excludedKeys: [...matchedExcluded].sort(),
+    excludedValues,
+  };
+}
+
+export function parseBwsSecretsJson(
+  raw: string,
+  options?: { target?: SecretTarget; excludedKeys?: readonly string[] },
+): Record<string, string> {
+  return parseBwsSecrets(raw, options).secrets;
 }
 
 export function validateTargetSecrets(
@@ -396,13 +812,43 @@ export function validateTargetSecrets(
   secrets: Record<string, string>,
   directory: string,
   processEnvironment: Record<string, string | undefined>,
-): { ok: true } | { ok: false; errors: string[] } {
+  options?: { excludedKeys?: readonly string[] },
+):
+  | { ok: true; excludedKeys?: string[] }
+  | { ok: false; errors: string[]; excludedKeys?: string[] } {
+  const hasExclusionOption = options?.excludedKeys !== undefined;
+  const configuredExclusions = options?.excludedKeys ?? [];
+  const exclusionErrors = findExcludedKeyErrors(configuredExclusions, target);
+
+  if (exclusionErrors.length > 0) {
+    return {
+      ok: false,
+      errors: exclusionErrors,
+      ...(hasExclusionOption ? { excludedKeys: [] } : {}),
+    };
+  }
+
+  const excludedSet = new Set(configuredExclusions);
+  const activeSecrets: Record<string, string> = {};
+  const matchedExcluded: string[] = [];
+  const excludedValues: string[] = [];
+
+  for (const [key, value] of Object.entries(secrets)) {
+    if (excludedSet.has(key)) {
+      matchedExcluded.push(key);
+      excludedValues.push(value);
+    } else {
+      activeSecrets[key] = value;
+    }
+  }
+  matchedExcluded.sort();
+
   const allowed = new Set(TARGET_ALLOWLIST[target]);
   const errors: string[] = [];
   const disallowedKeys: string[] = [];
   const workerShape: Record<string, z.ZodType> = environmentSchema.shape;
 
-  for (const [key, value] of Object.entries(secrets).sort(([a], [b]) =>
+  for (const [key, value] of Object.entries(activeSecrets).sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
     if (!allowed.has(key)) {
@@ -434,18 +880,24 @@ export function validateTargetSecrets(
             ...wranglerPreviewVars(directory),
             GITHUB_TOKEN: 'preview-omitted-stub',
           }),
-      ...secrets,
+      ...activeSecrets,
     };
     const check = checkValues(directory, cleanEnvironment);
 
     if (check.status !== 0) {
       errors.push(
-        `Environment check failed for target "${target}":\n${redactValues(check.output.trim(), secrets)}`,
+        `Environment check failed for target "${target}":\n${redactValues(check.output.trim(), activeSecrets, excludedValues)}`,
       );
     }
   }
 
-  return errors.length === 0 ? { ok: true } : { ok: false, errors };
+  const excludedField = hasExclusionOption
+    ? { excludedKeys: matchedExcluded }
+    : {};
+
+  return errors.length === 0
+    ? { ok: true, ...excludedField }
+    : { ok: false, errors, ...excludedField };
 }
 
 export function mergeDotEnvFile(
@@ -525,7 +977,11 @@ export function planCloudflareSync(input: {
 export function formatSyncPlan(
   target: CloudflareTarget,
   plan: SyncPlan,
-  options: { dryRun: boolean; previewName?: string },
+  options: {
+    dryRun: boolean;
+    previewName?: string;
+    excludedKeys?: readonly string[];
+  },
 ): string {
   const destination =
     target === 'preview' && options.previewName
@@ -555,6 +1011,13 @@ export function formatSyncPlan(
     );
   }
 
+  const excludedKeys = options.excludedKeys ?? [];
+  if (excludedKeys.length > 0) {
+    lines.push(
+      `  Excluded (reviewed) (${excludedKeys.length}): ${excludedKeys.join(', ')}`,
+    );
+  }
+
   return lines.join('\n');
 }
 
@@ -568,6 +1031,7 @@ export function pullLocalSecrets(options: {
 }): {
   devVarsKeys: string[];
   sandcastleKeys: string[];
+  excludedKeys: string[];
   summary: string;
 } {
   const runCommand = options.runCommand ?? defaultRunCommand;
@@ -576,9 +1040,12 @@ export function pullLocalSecrets(options: {
     ((message: string) => process.stdout.write(`${message}\n`));
   const config = readSecretsConfig(options.directory);
   const projectId = requireProjectId(config, 'local');
-  const secrets = fetchBwsSecrets({
+  const configuredExclusions = config.excludedKeys?.local ?? [];
+  const { secrets, excludedKeys, excludedValues } = fetchBwsSecrets({
     directory: options.directory,
+    target: 'local',
     projectId,
+    excludedKeys: configuredExclusions,
     accessToken: options.accessToken,
     processEnvironment: options.processEnvironment,
     runCommand,
@@ -588,6 +1055,7 @@ export function pullLocalSecrets(options: {
     secrets,
     options.directory,
     options.processEnvironment,
+    { excludedKeys: configuredExclusions },
   );
 
   if (!validation.ok) {
@@ -631,6 +1099,12 @@ export function pullLocalSecrets(options: {
     );
   }
 
+  if (excludedKeys.length > 0) {
+    lines.push(
+      `  Excluded (reviewed) (${excludedKeys.length}): ${excludedKeys.join(', ')}`,
+    );
+  }
+
   if (!dryRun) {
     const nextDevVars = mergeDotEnvFile(
       existingDevVars,
@@ -655,7 +1129,7 @@ export function pullLocalSecrets(options: {
 
     if (check.status !== 0) {
       throw new Error(
-        `Environment check failed after pulling local secrets:\n${redactValues(check.output.trim(), secrets)}`,
+        `Environment check failed after pulling local secrets:\n${redactValues(check.output.trim(), secrets, excludedValues)}`,
       );
     }
   }
@@ -663,7 +1137,7 @@ export function pullLocalSecrets(options: {
   const summary = lines.join('\n');
   write(summary);
 
-  return { devVarsKeys, sandcastleKeys, summary };
+  return { devVarsKeys, sandcastleKeys, excludedKeys, summary };
 }
 
 export function syncCloudflareSecrets(options: {
@@ -675,18 +1149,29 @@ export function syncCloudflareSecrets(options: {
   dryRun?: boolean;
   prune?: boolean;
   allowPepperRotation?: boolean;
+  verification?: VerificationOptions;
   runCommand?: CommandRunner;
   write?: (message: string) => void;
-}): { plan: SyncPlan; summary: string } {
+}): {
+  plan: SyncPlan;
+  summary: string;
+  outcome: SyncOutcome;
+  uploadAccepted: boolean;
+  excludedKeys: string[];
+  verification?: VerificationResult;
+} {
   const runCommand = options.runCommand ?? defaultRunCommand;
   const write =
     options.write ??
     ((message: string) => process.stdout.write(`${message}\n`));
   const config = readSecretsConfig(options.directory);
   const projectId = requireProjectId(config, options.target);
-  const secrets = fetchBwsSecrets({
+  const configuredExclusions = config.excludedKeys?.[options.target] ?? [];
+  const { secrets, excludedKeys, excludedValues } = fetchBwsSecrets({
     directory: options.directory,
+    target: options.target,
     projectId,
+    excludedKeys: configuredExclusions,
     accessToken: options.accessToken,
     processEnvironment: options.processEnvironment,
     runCommand,
@@ -696,6 +1181,7 @@ export function syncCloudflareSecrets(options: {
     secrets,
     options.directory,
     options.processEnvironment,
+    { excludedKeys: configuredExclusions },
   );
 
   if (!validation.ok) {
@@ -714,6 +1200,7 @@ export function syncCloudflareSecrets(options: {
     const detail = redactValues(
       (listResult.stderr || listResult.stdout).trim(),
       secrets,
+      excludedValues,
     );
     throw new Error(
       detail
@@ -723,6 +1210,7 @@ export function syncCloudflareSecrets(options: {
   }
 
   const existingNames = parseWranglerSecretNames(listResult.stdout);
+  const existingSet = new Set(existingNames);
   const dryRun = options.dryRun === true;
   const prune = options.prune === true;
   const allowPepperRotation = options.allowPepperRotation === true;
@@ -733,52 +1221,147 @@ export function syncCloudflareSecrets(options: {
     prune,
     allowPepperRotation,
   });
-  const summary = formatSyncPlan(options.target, plan, {
+  const planSummary = formatSyncPlan(options.target, plan, {
     dryRun,
     previewName: options.previewName,
+    excludedKeys,
   });
+  const outputLines: string[] = [];
+  const emit = (message: string) => {
+    outputLines.push(message);
+    write(message);
+  };
 
-  write(summary);
+  emit(planSummary);
 
-  if (!dryRun && (plan.toUpload.length > 0 || plan.toDelete.length > 0)) {
-    const payload: Record<string, string | null> = {};
+  const hasChanges = plan.toUpload.length > 0 || plan.toDelete.length > 0;
 
-    for (const key of plan.toUpload) {
-      payload[key] = secrets[key];
-    }
-
-    for (const key of plan.toDelete) {
-      payload[key] = null;
-    }
-
-    if (Object.keys(payload).length > MAX_BULK_SECRETS) {
-      throw new Error(
-        `Refusing to sync ${Object.keys(payload).length} secrets in one request (limit is ${MAX_BULK_SECRETS}).`,
-      );
-    }
-
-    const bulkResult = runCommand({
-      command: WRANGLER_BIN,
-      args: wranglerBulkArgs(options.target, options.previewName),
-      cwd: options.directory,
-      env: cfEnvironment,
-      input: JSON.stringify(payload),
-    });
-
-    if (bulkResult.status !== 0) {
-      const detail = redactValues(
-        (bulkResult.stderr || bulkResult.stdout).trim(),
-        secrets,
-      );
-      throw new Error(
-        detail
-          ? `Wrangler secret bulk failed: ${detail}`
-          : `Wrangler secret bulk failed with exit code ${bulkResult.status}.`,
-      );
-    }
+  if (dryRun || !hasChanges) {
+    emit(
+      dryRun
+        ? 'Outcome: unchanged state (dry-run; no upload performed).'
+        : 'Outcome: unchanged state (no secret changes were planned).',
+    );
+    return {
+      plan,
+      summary: outputLines.join('\n'),
+      outcome: 'unchanged',
+      uploadAccepted: false,
+      excludedKeys,
+    };
   }
 
-  return { plan, summary };
+  const payload: Record<string, string | null> = {};
+
+  for (const key of plan.toUpload) {
+    payload[key] = secrets[key];
+  }
+
+  for (const key of plan.toDelete) {
+    payload[key] = null;
+  }
+
+  if (Object.keys(payload).length > MAX_BULK_SECRETS) {
+    throw new Error(
+      `Refusing to sync ${Object.keys(payload).length} secrets in one request (limit is ${MAX_BULK_SECRETS}).`,
+    );
+  }
+
+  const beforeDeployment =
+    options.target === 'production'
+      ? fetchProductionDeploymentStatus({
+          directory: options.directory,
+          env: cfEnvironment,
+          runCommand,
+          secrets,
+          redactionValues: excludedValues,
+        })
+      : undefined;
+
+  const bulkResult = runCommand({
+    command: WRANGLER_BIN,
+    args: wranglerBulkArgs(options.target, options.previewName),
+    cwd: options.directory,
+    env: cfEnvironment,
+    input: JSON.stringify(payload),
+  });
+
+  if (bulkResult.status !== 0) {
+    const detail = redactValues(
+      (bulkResult.stderr || bulkResult.stdout).trim(),
+      secrets,
+      excludedValues,
+    );
+    throw new Error(
+      detail
+        ? `Wrangler secret bulk failed: ${detail}`
+        : `Wrangler secret bulk failed with exit code ${bulkResult.status}.`,
+    );
+  }
+
+  emit('Upload accepted: Cloudflare accepted the bulk secret update.');
+
+  if (options.target === 'preview' || beforeDeployment === undefined) {
+    emit(
+      'Outcome: upload accepted (deployment verification is scoped to production only).',
+    );
+    return {
+      plan,
+      summary: outputLines.join('\n'),
+      outcome: 'upload-accepted',
+      uploadAccepted: true,
+      excludedKeys,
+    };
+  }
+
+  const bulkReportedNoChange = NO_SECRET_CHANGE_PATTERN.test(bulkResult.stdout);
+  const { outcome, verification } = verifyProductionDeployment({
+    directory: options.directory,
+    env: cfEnvironment,
+    runCommand,
+    secrets,
+    redactionValues: excludedValues,
+    plan,
+    existingSet,
+    beforeDeployment,
+    bulkReportedNoChange,
+    verification: options.verification,
+  });
+
+  if (outcome === 'verified') {
+    emit(
+      redactValues(
+        `Outcome: verified deployment (${verification.reason})`,
+        secrets,
+        excludedValues,
+      ),
+    );
+  } else if (outcome === 'unchanged') {
+    emit(
+      redactValues(
+        `Outcome: unchanged state (${verification.reason})`,
+        secrets,
+        excludedValues,
+      ),
+    );
+  } else {
+    emit(
+      redactValues(
+        `Outcome: inconclusive verification after ${verification.attempts} attempt(s): ${verification.reason}\nDo not rotate or revoke upstream keys until verification succeeds. See docs/runbooks/secrets-manager.md.`,
+        secrets,
+        excludedValues,
+      ),
+    );
+  }
+
+  return {
+    plan,
+    summary: outputLines.join('\n'),
+    outcome,
+    uploadAccepted: true,
+    excludedKeys,
+    verification,
+  };
 }
 
 type ParsedCliArgs =
@@ -884,7 +1467,7 @@ if (import.meta.main) {
         dryRun: parsed.dryRun,
       });
     } else {
-      syncCloudflareSecrets({
+      const result = syncCloudflareSecrets({
         target: parsed.target,
         directory: process.cwd(),
         processEnvironment: process.env,
@@ -894,6 +1477,10 @@ if (import.meta.main) {
         prune: parsed.prune,
         allowPepperRotation: parsed.allowPepperRotation,
       });
+
+      if (result.outcome === 'inconclusive') {
+        process.exit(1);
+      }
     }
   } catch (error) {
     process.stderr.write(

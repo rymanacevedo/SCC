@@ -112,15 +112,17 @@ Vars (`ALLOWED_COUNTRIES`, `GITHUB_REPO`) come from `wrangler.jsonc` and are alr
 1.1. Secrets are set once and survive every later deploy and version upload
 ([#182](https://github.com/rymanacevedo/SCC/issues/182)).
 
+Add `OPENAI_API_KEY` and `GITHUB_TOKEN` to Bitwarden's `scc-production` project and sync them via
+the reviewed CLI path instead of ad-hoc `wrangler secret put` commands (see
+[the Secrets Manager runbook](./secrets-manager.md)):
+
 ```bash
-bunx wrangler secret put OPENAI_API_KEY --name scc
-bunx wrangler secret put GITHUB_TOKEN --name scc
-# optional, only if production should override the defaults:
-# bunx wrangler secret put OPENAI_BASE_URL --name scc
-# bunx wrangler secret put OPENAI_MODEL --name scc
+BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production --dry-run
+BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production
 bunx wrangler secret list --name scc
 ```
 
+Optional plain-text overrides (`OPENAI_BASE_URL`, `OPENAI_MODEL`) stay outside Bitwarden.
 Do **not** set `ALLOWED_ORIGIN`, `VITE_HONO_BACKEND_URL`, or `GEMINI_API_KEY`: the first two no
 longer exist ([#193](https://github.com/rymanacevedo/SCC/issues/193)), the third is eval-only.
 

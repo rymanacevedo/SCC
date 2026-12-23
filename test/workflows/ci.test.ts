@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import {
   commit,
@@ -118,6 +124,29 @@ describe('ci workflow contract', () => {
     expect(pkg.devDependencies?.oxlint).toBeUndefined();
     expect(pkg.devDependencies?.oxfmt).toBeUndefined();
     expect(pkg.devDependencies?.['lint-staged']).toBeUndefined();
+  });
+
+  test('workflow files contain no production secret-write commands', () => {
+    const workflowsDir = join(repoRoot, '.github/workflows');
+    const workflowFiles = readdirSync(workflowsDir).filter((file) =>
+      /\.ya?ml$/u.test(file),
+    );
+    expect(workflowFiles.length).toBeGreaterThan(0);
+
+    const forbiddenPatterns = [
+      /\bwrangler\s+(?:preview\s+(?:base-config\s+)?)?secret\b/iu,
+      /\bsecrets:(?:sync|pull)\b/iu,
+      /\bbuild\/secrets\.ts\b/iu,
+      /\bbws\s+secret\b/iu,
+      /\bBWS_ACCESS_TOKEN\b/u,
+    ];
+
+    for (const file of workflowFiles) {
+      const content = readFileSync(join(workflowsDir, file), 'utf8');
+      for (const pattern of forbiddenPatterns) {
+        expect(content, `${file} matched ${pattern}`).not.toMatch(pattern);
+      }
+    }
   });
 });
 
