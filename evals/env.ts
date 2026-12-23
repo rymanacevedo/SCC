@@ -11,6 +11,11 @@ export const evalEnvironmentSchema = z.object({
 
 export type EvalEnvironment = z.infer<typeof evalEnvironmentSchema>;
 
+export type EvalCredentialNeed = {
+  openai?: boolean;
+  gemini?: boolean;
+};
+
 function parseEvalEnvironmentFile(contents: string): Record<string, string> {
   const entries = contents
     .split(/\r?\n/u)
@@ -32,19 +37,44 @@ function parseEvalEnvironmentFile(contents: string): Record<string, string> {
   return Object.fromEntries(entries);
 }
 
+async function readEvalEnvironmentFile(
+  backendDirectory: string,
+): Promise<Record<string, string>> {
+  const envPath = join(backendDirectory, evalEnvironmentFileName);
+  const contents = await readFile(envPath, 'utf8');
+  return parseEvalEnvironmentFile(contents);
+}
+
 export function readEvalEnvironment(
   environmentSource: Record<string, string | undefined>,
 ): EvalEnvironment {
   return evalEnvironmentSchema.parse(environmentSource);
 }
 
+export async function loadEvalCredentials(
+  backendDirectory: string,
+  need: EvalCredentialNeed,
+): Promise<Partial<EvalEnvironment>> {
+  const source = await readEvalEnvironmentFile(backendDirectory);
+  const schema = z.object({
+    ...(need.openai ? { OPENAI_API_KEY: z.string().min(1) } : {}),
+    ...(need.gemini ? { GEMINI_API_KEY: z.string().min(1) } : {}),
+  });
+  const parsed = schema.parse(source);
+  const credentials: Partial<EvalEnvironment> = {};
+  if (typeof parsed.OPENAI_API_KEY === 'string') {
+    credentials.OPENAI_API_KEY = parsed.OPENAI_API_KEY;
+  }
+  if (typeof parsed.GEMINI_API_KEY === 'string') {
+    credentials.GEMINI_API_KEY = parsed.GEMINI_API_KEY;
+  }
+  return credentials;
+}
+
 export async function loadEvalEnvironment(
   backendDirectory: string,
 ): Promise<EvalEnvironment> {
-  const envPath = join(backendDirectory, evalEnvironmentFileName);
-  const contents = await readFile(envPath, 'utf8');
-
-  return readEvalEnvironment(parseEvalEnvironmentFile(contents));
+  return readEvalEnvironment(await readEvalEnvironmentFile(backendDirectory));
 }
 
 export async function applyEvalEnvironment(

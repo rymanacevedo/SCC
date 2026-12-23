@@ -8,31 +8,47 @@ invented; the text lengths and fields follow the live smoke test in #398.
 
 ## Run
 
-A run calls paid models: 30 generations and 30 judgements. It is never part of Tests.
+A full run makes up to 30 generations and up to 30 judgements (fewer when a
+sample fails generation or deterministic checks). It is never part of Tests.
 
-1. Put `OPENAI_API_KEY` and `GEMINI_API_KEY` in `.dev.vars` at the root of the
-   checkout, without quotes.
-2. Run `bun run evals job-match --judge <Gemini model id>`.
+1. Put `OPENAI_API_KEY` (and `GEMINI_API_KEY` for judged runs) in `.dev.vars` at
+   the root of the checkout, without quotes. Use a separate Free tier Gemini
+   project for synthetic fixtures; retired `gemini-2.5-flash` resolves to
+   `gemini-3.5-flash-lite` before checking `judge !== generator`.
+2. Run `bun run evals job-match --judge gemini-3.5-flash-lite`.
 
-| Option    | Meaning                                                                  |
-| --------- | ------------------------------------------------------------------------ |
-| `--judge` | Required. The judge, called with `GEMINI_API_KEY`. Not the generator.    |
-| `--model` | The generator, from [roster.ts](roster.ts). Defaults to `gpt-6-luna`.    |
-| `--run`   | The name of the run. Defaults to the start time. Reuse a name to resume. |
+| Option                | Meaning                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `--judge`             | Required unless `--smoke`. Gemini judge called with `GEMINI_API_KEY` (not generator). |
+| `--model`             | The generator, from [roster.ts](roster.ts). Defaults to `gpt-6-luna`.               |
+| `--run`               | The name of the run. Defaults to the start time. Reuse a name to resume.            |
+| `--smoke`             | Runs only the 4 `smoke: true` fixtures without requiring a judge or `GEMINI_API_KEY`. |
+| `--max-cost`          | Upper bound in USD for pre-run cost guardrails. Defaults to `0.25`.                 |
+| `--judge-concurrency` | Max parallel judge calls in Phase 2. Defaults to `1`.                               |
+| `--allow-paid-judge`  | Explicit opt-in required to run non-free-tier judge calls.                          |
 
-Results and `report.md` go to `.cache/evals/job-match/<run>/`, which Git ignores.
-The exit code is 0 for a pass, 1 for a fail and 2 for an inconclusive run or a
-setup error.
+Results and `report.md` go to `<common-repo-root>/.cache/evals/job-match/<run>/`,
+shared across local worktrees and ignored by Git. The exit code is 0 for a pass,
+1 for a fail and 2 for an inconclusive run or a setup error.
 
-Samples run one at a time so that they do not slow each other down. Each finished
-step is saved at once. A call that never produced an answer, such as a rate limit
-or a rejected key, leaves the run inconclusive: run the same command with the same
-`--run` to repeat only those calls. A run cannot be resumed with other models, or
-after the prompt, schema, fixtures or judge instructions changed.
+Runs execute in two phases to maximize prompt caching and keep latency bars
+uncontended:
+
+1. **Phase 1 (Generations):** all samples run one at a time in fixture-major
+   order (`f1 rep1, f1 rep2, f2 rep1, f2 rep2`), saving after each call.
+2. **Phase 2 (Judgements):** only completed samples that passed deterministic
+   checks are judged, using `--judge-concurrency` (default `1`), a `4000`-token
+   output cap (`2` SDK retries), and polite backoff on HTTP `429` responses.
+
+Each finished step is saved at once. A call that never produced an answer, such
+as a rate limit or a rejected key, leaves the run inconclusive: run the same
+command with the same `--run` to repeat only those calls. A run cannot be
+resumed with other models, or after the prompt, schema, fixtures or judge
+instructions changed.
 
 A generation that hits the token limit, breaks the schema or its limits, or passes
-the 15 second deadline is the model's own failure. It is not repeated, fails the
-first bar and scores 0% on the second.
+the 15 second deadline is the model's own failure. It is not repeated, is not
+sent to the judge, fails the first bar and scores 0% on the second.
 
 ## Pass bars
 
@@ -50,8 +66,10 @@ Bars apply to the raw output, before the Worker sorts, trims or drops anything.
    - `edge-blacklist` never returns or mentions the blacklisted role.
 2. Judge: at least 90% overall, and at least 80% for each fixture's two runs. The
    percentage is the sum of the four scores times five.
-3. Cost: mean and p95 below $0.01 per search, aiming for $0.005 or less. Every
-   input token is charged at the full published rate, cached or not.
+3. Cost: **Worst-case production cost bar** — mean and p95 below $0.01 per
+   search, aiming for $0.005 or less. Every input token is charged at the full
+   uncached published rate. Reports also show **Actual eval spend** separately,
+   reflecting prompt-cache discounts and free-tier judge calls.
 4. Latency: p50 at most 7 seconds and p95 at most 12 seconds.
 
 p50 and p95 use the nearest rank: the 15th and 29th of 30 values.

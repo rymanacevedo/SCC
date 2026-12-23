@@ -1,41 +1,44 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import {
-  APICallError,
-  type LanguageModel,
-  NoObjectGeneratedError,
-  NoOutputGeneratedError,
-  Output,
-  RetryError,
-} from 'ai';
+import { APICallError, type LanguageModel, Output, RetryError } from 'ai';
 import { z } from 'zod';
 import { sha256Hex } from '../shared/hash.ts';
-import { UpstreamTimeoutError } from '../worker/lib/deadline.ts';
-import {
-  GeneratedOutputLimitError,
-  generateStructured,
-  OutputTokenLimitError,
-} from '../worker/services/generation.ts';
+import { generateStructured } from '../worker/services/generation.ts';
 import {
   analyzeMatches,
   promptCandidates,
 } from '../worker/services/job-match.ts';
+import { extractUsage } from './cost.ts';
+import {
+  classifyGenerationFailure,
+  runWithConcurrency,
+  withRateLimitBackoff,
+} from './execution.ts';
 import type { JobMatchFixture } from './fixtures/job-match.ts';
 import {
-  type FailureReason,
+  failedChecks,
   isSample,
   judgementSchema,
+  REPETITIONS,
   type Sample,
   sampleIds,
   sampleSchema,
 } from './job-match.ts';
-import { type BakeOffModelId, modelRoster } from './roster.ts';
+import {
+  assertGeminiJudgeModel,
+  type BakeOffModelId,
+  findModelEntry,
+  modelRoster,
+  resolveModelId,
+} from './roster.ts';
 
 const SOLO_BASELINE: BakeOffModelId = 'gpt-6-luna';
 const JUDGE_DEADLINE_MS = 180_000;
-const JUDGE_MAX_RETRIES = 2;
-const JUDGE_MAX_OUTPUT_TOKENS = 16_000;
+export const JUDGE_MAX_RETRIES = 2;
+export const JUDGE_MAX_OUTPUT_TOKENS = 4_000;
+export const DEFAULT_MAX_COST_USD = 0.25;
+export const DEFAULT_JUDGE_CONCURRENCY = 1;
 
 const REPOSITORY = join(import.meta.dir, '..');
 const MEASURED_FILES = [
@@ -66,18 +69,6 @@ export async function measurementFingerprint(instructions: string) {
   );
 }
 
-function failureReason(error: unknown): FailureReason | undefined {
-  if (error instanceof OutputTokenLimitError) return 'token_limit';
-  if (error instanceof GeneratedOutputLimitError) return 'over_limit';
-  if (error instanceof UpstreamTimeoutError) return 'timeout';
-  if (
-    NoObjectGeneratedError.isInstance(error) ||
-    NoOutputGeneratedError.isInstance(error)
-  )
-    return 'invalid_output';
-  return undefined;
-}
-
 function errorLabel(error: unknown): string {
   if (RetryError.isInstance(error)) return errorLabel(error.lastError);
   if (APICallError.isInstance(error))
@@ -94,18 +85,12 @@ async function generate(
   let generation: Sample['generation'];
   const startedAt = performance.now();
   try {
-    const analysis = await analyzeMatches(
-      input,
-      model,
-      undefined,
-      ({ inputTokens, outputTokens }) => {
-        if (inputTokens !== undefined && outputTokens !== undefined)
-          usage = { inputTokens, outputTokens };
-      },
-    );
+    const analysis = await analyzeMatches(input, model, undefined, (raw) => {
+      usage = extractUsage(raw);
+    });
     generation = { status: 'completed', analysis };
   } catch (error) {
-    const reason = failureReason(error);
+    const reason = classifyGenerationFailure(error);
     generation = reason
       ? { status: 'failed', reason }
       : { status: 'error', error: errorLabel(error) };
@@ -137,24 +122,49 @@ async function judgeMatches(
   matches: unknown,
   model: LanguageModel,
   instructions: string,
-): Promise<Sample['judgement']> {
+  rateLimitBackoff?: {
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<{
+  judgement: Sample['judgement'];
+  judgeUsage?: Sample['judgeUsage'];
+}> {
+  let judgeUsage: Sample['judgeUsage'];
   try {
-    const scores = await generateStructured({
-      model,
-      instructions,
-      prompt: judgePrompt(fixture, matches),
-      output: Output.object({ schema: judgementSchema }),
-      maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
-      deadlineMs: JUDGE_DEADLINE_MS,
-      maxRetries: JUDGE_MAX_RETRIES,
-    });
-    return { status: 'completed', scores };
+    const scores = await withRateLimitBackoff(
+      () =>
+        generateStructured({
+          model,
+          instructions,
+          prompt: judgePrompt(fixture, matches),
+          output: Output.object({ schema: judgementSchema }),
+          observeUsage: (raw) => {
+            judgeUsage = extractUsage(raw);
+          },
+          maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
+          deadlineMs: JUDGE_DEADLINE_MS,
+          maxRetries: JUDGE_MAX_RETRIES,
+        }),
+      rateLimitBackoff,
+    );
+    return { judgement: { status: 'completed', scores }, judgeUsage };
   } catch (error) {
-    return { status: 'error', error: errorLabel(error) };
+    return {
+      judgement: { status: 'error', error: errorLabel(error) },
+      judgeUsage,
+    };
   }
 }
 
-/** Completes `samples`, one call at a time, saving after each call. */
+/**
+ * Phase-split runner:
+ * - Phase 1 runs ALL generations sequentially (1 in flight) in fixture-major
+ *   order, saving after each call so p50/p95 latency bars stay uncontended.
+ * - Phase 2 runs judge calls ONLY for completed samples that passed
+ *   deterministic checks, using bounded `judgeConcurrency` and 429 backoff.
+ */
 export async function runJobMatchEval({
   generator,
   judge,
@@ -162,42 +172,88 @@ export async function runJobMatchEval({
   fixtures,
   samples: saved,
   save,
+  repetitions = REPETITIONS,
+  skipJudge = false,
+  judgeConcurrency = DEFAULT_JUDGE_CONCURRENCY,
+  rateLimitBackoff,
 }: {
   generator: LanguageModel;
-  judge: LanguageModel;
+  judge?: LanguageModel;
   instructions: string;
   fixtures: JobMatchFixture[];
   samples: Sample[];
   save: (samples: Sample[]) => Promise<void>;
+  repetitions?: number;
+  skipJudge?: boolean;
+  judgeConcurrency?: number;
+  rateLimitBackoff?: {
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  };
 }): Promise<Sample[]> {
   let samples = saved;
-  const store = async (sample: Sample) => {
-    const others = samples.filter((other) => !isSample(sample)(other));
-    samples = [...others, sample];
-    await save(samples);
+  let saveQueue: Promise<void> = Promise.resolve();
+  const store = (sample: Sample) => {
+    const write = saveQueue.then(async () => {
+      const others = samples.filter((other) => !isSample(sample)(other));
+      samples = [...others, sample];
+      await save(samples);
+    });
+    saveQueue = write.catch(() => {});
+    return write;
   };
-  for (const id of sampleIds(fixtures)) {
-    const fixture = fixtures.find(({ label }) => label === id.fixture);
+
+  const ids = sampleIds(fixtures, repetitions);
+  const fixtureByLabel = new Map(
+    fixtures.map((fixture) => [fixture.label, fixture]),
+  );
+
+  // Phase 1: sequential generations in fixture-major order.
+  for (const id of ids) {
+    const fixture = fixtureByLabel.get(id.fixture);
     if (!fixture) continue;
-    let sample = samples.find(isSample(id));
-    if (!sample || sample.generation.status === 'error') {
-      sample = await generate(fixture, id.repetition, generator);
-      await store(sample);
-    }
-    if (
-      sample.generation.status === 'completed' &&
-      sample.judgement?.status !== 'completed'
-    ) {
-      const { matches } = sample.generation.analysis;
-      const judgement = await judgeMatches(
-        fixture,
-        matches,
-        judge,
-        instructions,
-      );
-      await store({ ...sample, judgement });
+    const existing = samples.find(isSample(id));
+    if (!existing || existing.generation.status === 'error') {
+      const generated = await generate(fixture, id.repetition, generator);
+      await store(generated);
     }
   }
+
+  // Phase 2: judge only completed samples that passed deterministic checks.
+  if (!skipJudge && judge) {
+    const pendingJudgements = ids.flatMap((id) => {
+      const fixture = fixtureByLabel.get(id.fixture);
+      const sample = samples.find(isSample(id));
+      if (!fixture || !sample) return [];
+      if (sample.generation.status !== 'completed') return [];
+      if (failedChecks(sample, fixture).length > 0) return [];
+      if (sample.judgement?.status === 'completed') return [];
+      return [{ sample, fixture }];
+    });
+
+    await runWithConcurrency(
+      pendingJudgements,
+      judgeConcurrency,
+      async ({ sample, fixture }) => {
+        if (sample.generation.status !== 'completed') return;
+        const { matches } = sample.generation.analysis;
+        const { judgement, judgeUsage } = await judgeMatches(
+          fixture,
+          matches,
+          judge,
+          instructions,
+          rateLimitBackoff,
+        );
+        await store({
+          ...sample,
+          judgement,
+          ...(judgeUsage ? { judgeUsage } : {}),
+        });
+      },
+    );
+  }
+
   return samples;
 }
 
@@ -255,22 +311,53 @@ export function parseRunOptions(args: string[], now: Date) {
         type: 'string',
         default: now.toISOString().slice(0, 19).replaceAll(':', '-'),
       },
+      smoke: { type: 'boolean', default: false },
+      'max-cost': { type: 'string', default: String(DEFAULT_MAX_COST_USD) },
+      'judge-concurrency': {
+        type: 'string',
+        default: String(DEFAULT_JUDGE_CONCURRENCY),
+      },
+      'allow-paid-judge': { type: 'boolean', default: false },
     },
   });
-  const { judge, model, run } = values;
+  const {
+    judge,
+    model,
+    run,
+    smoke,
+    'max-cost': maxCostRaw,
+    'judge-concurrency': judgeConcurrencyRaw,
+    'allow-paid-judge': allowPaidJudge,
+  } = values;
   if (positionals.join(' ') !== 'job-match')
     throw new Error(
-      'Usage: bun run evals job-match --judge <Gemini model id> [--model <roster model id>] [--run <name>]. Other Evals wait for the runner in #319.',
+      'Usage: bun run evals job-match [--judge <Gemini model id>] [--model <roster model id>] [--run <name>] [--smoke] [--max-cost <usd>] [--judge-concurrency <n>] [--allow-paid-judge]. Other Evals wait for the runner in #319.',
     );
-  if (!judge) throw new Error('Name the judge model with --judge.');
-  const entry = modelRoster.find(({ modelId }) => modelId === model);
+  if (!smoke && !judge) throw new Error('Name the judge model with --judge.');
+  const entry = findModelEntry(model);
   if (!entry)
     throw new Error(
       `--model must be one of: ${modelRoster.map(({ modelId }) => modelId).join(', ')}.`,
     );
-  if (judge === model)
+  const resolvedJudge = judge ? resolveModelId(judge) : 'skipped';
+  if (judge && resolvedJudge === entry.modelId)
     throw new Error('The judge must differ from the generator.');
+  if (judge) assertGeminiJudgeModel(resolvedJudge);
   if (!/^[\w-]+$/.test(run))
     throw new Error('--run may hold only letters, digits, "-" and "_".');
-  return { generator: entry.modelId, judge, run };
+  const maxCostUsd = Number(maxCostRaw);
+  if (!Number.isFinite(maxCostUsd) || maxCostUsd < 0)
+    throw new Error('--max-cost must be a non-negative number.');
+  const judgeConcurrency = Number(judgeConcurrencyRaw);
+  if (!Number.isInteger(judgeConcurrency) || judgeConcurrency < 1)
+    throw new Error('--judge-concurrency must be a positive integer.');
+  return {
+    generator: entry.modelId,
+    judge: resolvedJudge,
+    run,
+    smoke,
+    maxCostUsd,
+    judgeConcurrency,
+    allowPaidJudge,
+  };
 }

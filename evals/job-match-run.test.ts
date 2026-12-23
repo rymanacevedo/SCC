@@ -7,6 +7,8 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { jobMatchFixtures } from './fixtures/job-match.ts';
 import {
+  JUDGE_MAX_OUTPUT_TOKENS,
+  JUDGE_MAX_RETRIES,
   openRun,
   parseRunOptions,
   readJudgeInstructions,
@@ -67,6 +69,7 @@ function run(
     fixtures: jobMatchFixtures,
     samples: [],
     save: async () => {},
+    rateLimitBackoff: { sleep: async () => {} },
     ...options,
   });
 }
@@ -250,7 +253,7 @@ describe('runJobMatchEval', () => {
     ).toMatchObject({ fixture: samples[1]?.fixture });
   });
 
-  test('saves after every generation and every judgement', async () => {
+  test('saves after every generation in phase 1, then every judgement in phase 2', async () => {
     const saves: Sample[][] = [];
 
     await run({
@@ -262,7 +265,168 @@ describe('runJobMatchEval', () => {
     expect(saves).toHaveLength(60);
     expect(saves[0]).toHaveLength(1);
     expect(saves[0]?.[0]?.judgement).toBeUndefined();
-    expect(saves[1]?.[0]?.judgement?.status).toBe('completed');
+    expect(saves[29]).toHaveLength(30);
+    expect(saves[29]?.every((entry) => entry.judgement === undefined)).toBe(
+      true,
+    );
+    expect(
+      saves[30]?.filter((entry) => entry.judgement?.status === 'completed'),
+    ).toHaveLength(1);
+    expect(saves[59]).toHaveLength(30);
+    expect(
+      saves[59]?.every((entry) => entry.judgement?.status === 'completed'),
+    ).toBe(true);
+  });
+
+  test('skips judge calls for samples that fail deterministic checks and records judge usage', async () => {
+    const zeroFit = jobMatchFixtures.find(
+      ({ label }) => label === 'edge-zero-fit',
+    );
+    if (!zeroFit) throw new Error('missing edge-zero-fit fixture');
+
+    const badZeroFit = {
+      matches: [
+        {
+          candidateId: '0',
+          fitLevel: 'good',
+          whyItFits: 'Fits.',
+          matchedSkills: [],
+          qualificationGaps: [],
+          gapActionSection: null,
+        },
+      ],
+    };
+    const judge = createMockJsonModel(topScores);
+
+    const samples = await run({
+      fixtures: [zeroFit],
+      repetitions: 1,
+      generator: createMockJsonModel(badZeroFit),
+      judge,
+    });
+
+    expect(judge.doGenerateCalls).toHaveLength(0);
+    expect(samples[0]?.judgement).toBeUndefined();
+
+    const passingJudge = createMockJsonModel(topScores);
+    const judgedSamples = await run({
+      fixtures: [zeroFit],
+      repetitions: 1,
+      generator: createMockJsonModel(noMatches),
+      judge: passingJudge,
+    });
+    expect(passingJudge.doGenerateCalls).toHaveLength(1);
+    expect(passingJudge.doGenerateCalls[0]?.maxOutputTokens).toBe(
+      JUDGE_MAX_OUTPUT_TOKENS,
+    );
+    expect(JUDGE_MAX_OUTPUT_TOKENS).toBe(4_000);
+    expect(JUDGE_MAX_RETRIES).toBe(2);
+    expect(judgedSamples[0]?.judgeUsage).toEqual({
+      inputTokens: 10,
+      outputTokens: 20,
+    });
+  });
+
+  test('supports skipJudge for smoke runs and retries 429 judge responses', async () => {
+    const subset = jobMatchFixtures.slice(0, 2);
+    const judge = createMockJsonModel(topScores);
+
+    const smokeSamples = await run({
+      fixtures: subset,
+      repetitions: 1,
+      skipJudge: true,
+      judge,
+    });
+
+    expect(smokeSamples).toHaveLength(2);
+    expect(judge.doGenerateCalls).toHaveLength(0);
+
+    let judgeCalls = 0;
+    const flakyJudge = new MockLanguageModelV4({
+      doGenerate: async () => {
+        judgeCalls += 1;
+        if (judgeCalls === 1) {
+          throw new APICallError({
+            message: 'Too many requests',
+            url: 'https://api.example.com',
+            requestBodyValues: {},
+            statusCode: 429,
+            isRetryable: false,
+          });
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(topScores) }],
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage: {
+            inputTokens: {
+              total: 100,
+              noCache: 100,
+              cacheRead: undefined,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 50, text: 50, reasoning: undefined },
+          },
+          warnings: [],
+        };
+      },
+    });
+    const sleeps: number[] = [];
+
+    const retried = await run({
+      fixtures: subset.slice(0, 1),
+      repetitions: 1,
+      judge: flakyJudge,
+      rateLimitBackoff: {
+        maxAttempts: 2,
+        baseDelayMs: 50,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      },
+    });
+
+    expect(judgeCalls).toBe(2);
+    expect(sleeps).toEqual([50]);
+    expect(retried[0]?.judgement?.status).toBe('completed');
+    expect(retried[0]?.judgeUsage).toEqual({
+      inputTokens: 100,
+      outputTokens: 50,
+    });
+  });
+
+  test('runs phase 1 fixture-major so repetitions share prompt cache', async () => {
+    const subset = jobMatchFixtures.slice(0, 2);
+    const seenResumes: string[] = [];
+    const generator = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        seenResumes.push(JSON.stringify(options.prompt));
+        return {
+          content: [{ type: 'text', text: JSON.stringify(noMatches) }],
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage: {
+            inputTokens: {
+              total: 100,
+              noCache: 40,
+              cacheRead: 60,
+              cacheWrite: undefined,
+            },
+            outputTokens: { total: 20, text: 20, reasoning: undefined },
+          },
+          warnings: [],
+        };
+      },
+    });
+
+    const samples = await run({ fixtures: subset, generator, repetitions: 2 });
+
+    expect(seenResumes[0]).toBe(seenResumes[1]);
+    expect(seenResumes[2]).toBe(seenResumes[3]);
+    expect(seenResumes[0]).not.toBe(seenResumes[2]);
+    expect(samples[0]?.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 20,
+      cachedInputTokens: 60,
+    });
   });
 });
 
@@ -308,6 +472,10 @@ describe('parseRunOptions', () => {
       generator: 'gpt-6-luna',
       judge: 'judge-x',
       run: '2027-01-02T03-04-05',
+      smoke: false,
+      maxCostUsd: 0.25,
+      judgeConcurrency: 1,
+      allowPaidJudge: false,
     });
     expect(
       parseRunOptions(
@@ -316,13 +484,29 @@ describe('parseRunOptions', () => {
           '--judge=judge-x',
           '--model=gemini-2.5-flash',
           '--run=retry_1',
+          '--max-cost=0.5',
+          '--judge-concurrency=2',
+          '--allow-paid-judge',
         ],
         now,
       ),
     ).toEqual({
-      generator: 'gemini-2.5-flash',
+      generator: 'gemini-3.5-flash-lite',
       judge: 'judge-x',
       run: 'retry_1',
+      smoke: false,
+      maxCostUsd: 0.5,
+      judgeConcurrency: 2,
+      allowPaidJudge: true,
+    });
+    expect(parseRunOptions(['job-match', '--smoke'], now)).toEqual({
+      generator: 'gpt-6-luna',
+      judge: 'skipped',
+      run: '2027-01-02T03-04-05',
+      smoke: true,
+      maxCostUsd: 0.25,
+      judgeConcurrency: 1,
+      allowPaidJudge: false,
     });
   });
 
@@ -332,7 +516,37 @@ describe('parseRunOptions', () => {
     [['job-match'], '--judge'],
     [['job-match', '--judge=judge-x', '--model=unknown'], '--model'],
     [['job-match', '--judge=gpt-6-luna'], 'differ'],
+    [
+      [
+        'job-match',
+        '--model=gemini-3.5-flash-lite',
+        '--judge=gpt-6-luna',
+        '--allow-paid-judge',
+      ],
+      'Gemini',
+    ],
+    [
+      [
+        'job-match',
+        '--model=gemini-3.5-flash-lite',
+        '--judge=gemini-2.5-flash',
+      ],
+      'differ',
+    ],
+    [
+      [
+        'job-match',
+        '--model=gemini-2.5-flash',
+        '--judge=gemini-3.5-flash-lite',
+      ],
+      'differ',
+    ],
     [['job-match', '--judge=judge-x', '--run=../up'], '--run'],
+    [['job-match', '--judge=judge-x', '--max-cost=-1'], '--max-cost'],
+    [
+      ['job-match', '--judge=judge-x', '--judge-concurrency=0'],
+      '--judge-concurrency',
+    ],
   ])('refuses %j', (args, message) => {
     expect(() => parseRunOptions(args, now)).toThrow(message);
   });

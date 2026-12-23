@@ -4,6 +4,7 @@ import {
   gradeRun,
   isSample,
   qualityPercent,
+  REPETITIONS,
   type Sample,
   sampleIds,
 } from './job-match.ts';
@@ -34,12 +35,20 @@ function problem(sample: Sample | undefined) {
     : 'not judged';
 }
 
+function formatUsage(usage: Sample['usage']) {
+  if (!usage) return 'usage not reported';
+  const cached = usage.cachedInputTokens
+    ? ` (${usage.cachedInputTokens} cached)`
+    : '';
+  return `${usage.inputTokens} input${cached} and ${usage.outputTokens} output tokens`;
+}
+
 function renderSample(sample: Sample | undefined, repetition: number) {
   if (!sample) return `#### Run ${repetition}\n\nMissing.`;
   const { generation, judgement, latencyMs, usage } = sample;
   return [
     `#### Run ${repetition}`,
-    `Judge ${percent(qualityPercent(sample))}, ${seconds(latencyMs)}, ${usage ? `${usage.inputTokens} input and ${usage.outputTokens} output tokens` : 'usage not reported'}.`,
+    `Judge ${percent(qualityPercent(sample))}, ${seconds(latencyMs)}, ${formatUsage(usage)}.`,
     'Raw output:',
     json(generation.status === 'completed' ? generation.analysis : generation),
     'Judgement:',
@@ -56,16 +65,28 @@ export function renderReport({
   samples,
   fixtures,
   pricing,
+  repetitions = REPETITIONS,
+  skipJudge = false,
+  judgePricing,
+  judgeFreeTier = false,
 }: {
   identity: RunIdentity;
   samples: Sample[];
   fixtures: JobMatchFixture[];
   pricing?: ModelPricing;
+  repetitions?: number;
+  skipJudge?: boolean;
+  judgePricing?: ModelPricing;
+  judgeFreeTier?: boolean;
 }) {
-  const { verdict, bars, incomplete } = gradeRun({
+  const { verdict, bars, incomplete, actualCost } = gradeRun({
     samples,
     fixtures,
     pricing,
+    repetitions,
+    skipJudge,
+    judgePricing,
+    judgeFreeTier,
   });
   const { deterministic, quality, cost, latency } = bars;
   const rows = [
@@ -86,13 +107,23 @@ export function renderReport({
       `p50 ${seconds(latency.p50)}, p95 ${seconds(latency.p95)}`,
     ],
   ];
+  const ratesSummary = pricing
+    ? `$${pricing.input} input${pricing.cachedInput !== undefined ? ` ($${pricing.cachedInput} cached)` : ''}, $${pricing.output} output`
+    : 'not recorded';
+  const judgeSpendLabel = skipJudge
+    ? '$0.00000 (skipped)'
+    : actualCost.judgeFreeTier
+      ? '$0.00000 (free tier)'
+      : dollars(actualCost.judgeUsd);
   return `${[
     '# Match analysis Eval report',
     list([
       `Generator: \`${identity.generator}\``,
       `Judge: \`${identity.judge}\``,
       `Measurement fingerprint: \`${identity.fingerprint}\``,
-      `Published rates per 1M tokens: ${pricing ? `$${pricing.input} input, $${pricing.output} output` : 'not recorded'}`,
+      `Published rates per 1M tokens: ${ratesSummary}`,
+      `Worst-case production cost bar (uncached): mean ${dollars(cost.mean)}, p95 ${dollars(cost.p95)}`,
+      `Actual eval spend: ${dollars(actualCost.totalUsd)} (generation ${dollars(actualCost.generationUsd)}, judge ${judgeSpendLabel}, ${actualCost.cachedInputTokens} cached input tokens)`,
     ]),
     `Automated verdict: **${verdict.toUpperCase()}**`,
     [
@@ -146,7 +177,7 @@ export function renderReport({
             }),
           ),
         ),
-        ...sampleIds([fixture]).map((id) =>
+        ...sampleIds([fixture], repetitions).map((id) =>
           renderSample(samples.find(isSample(id)), id.repetition),
         ),
       ];
