@@ -13,9 +13,7 @@ function revisitLink(section: (typeof ENRICHING_SECTIONS)[number], user: User) {
   const first = steps.find(({ path }) => path === unmet)?.section;
   return {
     href: hrefWithReturn(unmet ?? stepPath(section), JOBS_PAGE),
-    label: first
-      ? `Add ${SECTION_LABELS[first]}, then ${SECTION_LABELS[section]}`
-      : `Add ${SECTION_LABELS[section]}`,
+    label: `Add ${SECTION_LABELS[first ?? section]}`,
   };
 }
 

@@ -492,7 +492,7 @@ for (const [name, missing, links] of [
   [
     'Skills while Education is unanswered',
     { skills: undefined, education: undefined },
-    [['Add Education, then Skills', '/education-level?returnUrl=%2Fjobs']],
+    [['Add Education', '/education-level?returnUrl=%2Fjobs']],
   ],
 ] as const) {
   test(`a Resume missing ${name} gets a hint with Revisit links, and can still search`, async () => {
