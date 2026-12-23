@@ -94,3 +94,48 @@ covers.
     - every cache key is exact, with no `restore-keys`;
     - `ci.yml` is the only workflow file in `.github/workflows/`, and no
       other workflow restores these caches.
+- **Shared per-network verify-code limit exhaustion** (#373).
+  - **Accepted:** `POST /api/auth/verify-code` charges the per-network limit
+    (`30` attempts per 15 minutes in `RequestBudget`) before checking
+    whether the named `Verification challenge` exists, so an unauthenticated
+    caller on a shared IP can exhaust that window for other users on the
+    same IP until it resets.
+  - **Covers:** availability findings where unauthenticated `verify-code`
+    requests exhaust the shared per-network verify window on one IP.
+  - **Does not cover:** bypassing the per-challenge 5-attempt limit;
+    exhausting verify limits across other networks or globally; waking or
+    writing arbitrary `ResumeTimeline` Durable Objects ahead of a network
+    limit; or leaking whether a `Sign-in email` has a `Resume timeline` or
+    pending `Verification challenge`.
+  - **Bounds:**
+    - the per-network `verify-code` limit is `30` attempts in a sliding
+      15-minute window and is checked before calling `ResumeTimeline`;
+    - per-challenge failed attempts remain capped at `5`, after which the
+      `Verification challenge` is deleted;
+    - `cancel-code` keeps its own separate per-network window (`30` /
+      15 min) so cancellations cannot spend verify attempts.
+- **Code requests replacing another user's pending Verification challenge**
+  (#373).
+  - **Accepted:** `POST /api/auth/request-code` stores a single pending
+    `Verification challenge` per `Owner key` and replaces it on each
+    accepted request without proving control of the `Sign-in email`, so a
+    caller who knows the address and passes Turnstile can invalidate a
+    `Verification code` the owner is typing and consume the address's hourly
+    (`5`) and daily (`10`) send limits.
+  - **Covers:** availability/griefing findings where a Turnstile-verified
+    caller who knows a `Sign-in email` replaces a pending
+    `Verification challenge` or consumes that address's send quota.
+  - **Does not cover:** sending codes without a fresh `email-code` Turnstile
+    token; bypassing the 60-second cooldown, per-address, per-network, or
+    global daily send limits; revealing whether a `Sign-in email` has an
+    existing `Resume timeline` or pending challenge; or granting an
+    `Owner session` without the 6-digit `Verification code`.
+  - **Bounds:**
+    - every `request-code` requires a fresh Turnstile token scoped to action
+      `email-code` and fails closed (`503`) on Turnstile outages;
+    - per-address limits (60 s default cooldown, 5/hour, 10/24-hour sliding
+      window), per-network limits (10/min, 60/hour), and global
+      `EMAIL_DAILY_LIMIT` (default 100/UTC day; 10 in previews) remain
+      enforced before creating a challenge or sending email;
+    - unverified `request-code` responses reveal nothing about whether the
+      address has an existing `Resume timeline` or pending challenge.
