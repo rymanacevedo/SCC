@@ -43,12 +43,12 @@ function summarySchema(bounded = false) {
       z.object({
         title: text(z.string()).check(
           z.describe(
-            'A short transferable strength heading (e.g., Communication, Reliability, Organization).',
+            'A short transferable strength heading that frames the summary arc (e.g., Communication, Reliability, Organization).',
           ),
         ),
         text: text(z.string()).check(
           z.describe(
-            'One or two short, plain-language sentences in implied first person showing the strength through actions drawn only from the supplied experience. Omit personal pronouns, job titles, employers, duty lists, buzzwords, and unsupported claims.',
+            'A cohesive 2–3 sentence transferable Professional Summary arc in implied first person: open with broad transferable positioning, highlight grounded value or impact drawn only from supplied experience (citing years, scale, or metrics only when supplied), and convey transferable focus areas for how this helps teams, customers, or operations. Use a conservative 2-sentence draft for sparse title-only inputs. Omit personal pronouns, specific past job titles, employers, duty lists, tools, buzzwords, and unsupported claims.',
           ),
         ),
       }),
