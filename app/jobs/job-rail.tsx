@@ -144,6 +144,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
     const roleId = `${handle.id}-role`;
+    const roleHelpId = `${handle.id}-role-help`;
     const guidanceId = `${handle.id}-guidance`;
     return (
       <section aria-labelledby={headingId} className="space-y-4">
@@ -197,11 +198,17 @@ export function JobRail(handle: Handle<{ user: User }>) {
                 maxLength={TARGET_ROLE_MAX_LENGTH}
                 value={preferences.targetRole}
                 placeholder={roleExample(user)}
+                aria-describedby={roleHelpId}
                 className={controlClass}
                 mix={on('input', (event) =>
                   prefer({ targetRole: event.currentTarget.value }),
                 )}
               />
+              <p id={roleHelpId} className="mt-1 text-sm text-slate-600">
+                We send this to job boards as your search term. If you leave it
+                blank, we send a job title, skill or degree from your Resume
+                instead.
+              </p>
             </div>
           </div>
           <fieldset>

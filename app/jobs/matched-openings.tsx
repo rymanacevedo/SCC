@@ -261,7 +261,7 @@ export function MatchedOpenings(handle: Handle<MatchedOpeningsProps>) {
         </h2>
         {partialSources ? (
           <p className="border-b border-slate-200 px-4 py-2 text-sm text-slate-600">
-            Some job sources didn't respond, so this list may be missing
+            Some job sources couldn't be searched, so this list may be missing
             openings.
           </p>
         ) : null}

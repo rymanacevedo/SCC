@@ -86,6 +86,12 @@ test('a search sends the chosen preferences and only the submitted Sections, wit
   const role = page.field<HTMLInputElement>('Role focus (optional)');
   expect(role.maxLength).toBe(120);
   expect(role.placeholder).toBe('e.g. Developer');
+  const described = page.container.querySelector(
+    `#${role.getAttribute('aria-describedby')}`,
+  );
+  expect(described?.textContent).toBe(
+    'We send this to job boards as your search term. If you leave it blank, we send a job title, skill or degree from your Resume instead.',
+  );
 
   await page.fill('Colorado area', 'pueblo');
   await page.fill('Role focus (optional)', '  Records Clerk ');
@@ -409,7 +415,7 @@ test('gaps without a Section to edit get no link, and no gaps is said plainly', 
 });
 
 test('missing sources are noted beside the results, only when some are missing', async () => {
-  const notice = "Some job sources didn't respond";
+  const notice = "Some job sources couldn't be searched";
   const page = openWorkbench();
   await page.search(found(matchedOpening()));
   expect(page.text()).not.toContain(notice);
