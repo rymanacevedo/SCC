@@ -63,13 +63,14 @@ The pass bars have not been measured. See gate 3.
 - **Fair-chance links.** Open `https://www.honestjobs.com` and
   `https://www.connectingcolorado.gov` from `/jobs`. The addresses have not been
   checked.
-- **Hybrid and telework behavior.** Decide whether these are acceptable:
+- **Hybrid behavior.** Decide whether these are acceptable:
   - JSearch reports remote work only, so a **Hybrid** search skips it and calls
     Jooble directly. Without a Jooble key, it shows USAJOBS Openings only and
     reports `partialSources: true`.
-  - A telework-eligible USAJOBS Opening counts as hybrid, so an **On-site** search
-    leaves it out.
   - An Opening with no stated work arrangement appears under **Any** and **On-site**.
+- **Telework (decided).** A telework-eligible USAJOBS Opening is shown as "Telework
+  eligible", not "Hybrid". It appears in **Any**, **On-site** and **Hybrid** searches
+  and not in **Remote**. A USAJOBS Opening marked remote stays remote.
 - **JSearch quota.** The default 100 searches a day can use 200 monthly requests in
   two days. After that Jooble carries private-sector results. Lower
   `JOB_SEARCH_DAILY_LIMIT` or accept this.

@@ -3,6 +3,7 @@ import type {
   ColoradoArea,
   JobSearchRequest,
   Opening,
+  OpeningWorkMode,
   WorkMode,
 } from '../../../shared/schemas/jobs.ts';
 import {
@@ -176,13 +177,18 @@ function inScope(
   );
 }
 
-function fitsWorkMode(opening: CandidateOpening, workMode: WorkMode) {
-  return (
-    workMode === 'any' ||
-    opening.workMode === workMode ||
-    (workMode === 'onsite' && opening.workMode === 'unknown')
-  );
-}
+/** The work modes an Opening can have to appear in a search for each arrangement. */
+const FITTING_WORK_MODES: Record<
+  Exclude<WorkMode, 'any'>,
+  readonly OpeningWorkMode[]
+> = {
+  remote: ['remote'],
+  hybrid: ['hybrid', 'telework'],
+  onsite: ['onsite', 'telework', 'unknown'],
+};
+
+const fitsWorkMode = (opening: CandidateOpening, workMode: WorkMode) =>
+  workMode === 'any' || FITTING_WORK_MODES[workMode].includes(opening.workMode);
 
 function preferred(left: CandidateOpening, right: CandidateOpening) {
   const direct = ({ urlType }: CandidateOpening) =>

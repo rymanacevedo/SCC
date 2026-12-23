@@ -314,7 +314,7 @@ test('a card shows pay, dates and work mode only when the Opening states them, w
   expect(stated.textContent).toContain('Posted Dec 1, 2026');
   expect(stated.textContent).toContain('Closes Jan 20, 2027');
   expect(bare.textContent).not.toMatch(
-    /On-site|Remote|Hybrid|unknown|Posted|Closes|undefined/i,
+    /On-site|Remote|Hybrid|Telework|unknown|Posted|Closes|undefined/i,
   );
 });
 
@@ -342,6 +342,14 @@ for (const [provider, urlType, label] of [
     expect(link.rel).toContain('noopener');
   });
 }
+
+test('a telework-eligible Opening says so and is not called hybrid', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening({ workMode: 'telework' })));
+  expect(page.openings()[0].textContent).toContain('Telework eligible');
+  expect(page.openings()[0].textContent).not.toContain('Hybrid');
+  expect(page.button('Telework eligible')).toBeUndefined();
+});
 
 test('contributing Job providers are credited with a link', async () => {
   const page = openWorkbench();

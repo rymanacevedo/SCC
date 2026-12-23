@@ -28,6 +28,7 @@ export type WorkMode = (typeof WORK_MODES)[number];
 export const OPENING_WORK_MODES = [
   'remote',
   'hybrid',
+  'telework',
   'onsite',
   'unknown',
 ] as const;

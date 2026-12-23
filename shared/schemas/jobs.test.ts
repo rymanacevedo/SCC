@@ -93,6 +93,7 @@ describe('job search request', () => {
     expect(accepts({ ...request, email: 'a@example.com' })).toBe(false);
     expect(accepts({ ...request, area: 'colorado-statewide' })).toBe(false);
     expect(accepts({ ...request, workMode: 'unknown' })).toBe(false);
+    expect(accepts({ ...request, workMode: 'telework' })).toBe(false);
   });
 
   test.each([

@@ -150,7 +150,7 @@ function workModeOf({ UserArea }: Descriptor): OpeningWorkMode {
   const { RemoteIndicator, TeleworkEligible } = UserArea?.Details ?? {};
   if (RemoteIndicator) return 'remote';
   if (typeof TeleworkEligible !== 'boolean') return 'unknown';
-  return TeleworkEligible ? 'hybrid' : 'onsite';
+  return TeleworkEligible ? 'telework' : 'onsite';
 }
 
 function toOpenings(item: unknown): CandidateOpening[] {

@@ -71,6 +71,8 @@ describe('Match analysis corpus', () => {
       expect(from('usajobs').length).toBeLessThanOrEqual(10);
       for (const { workMode } of from('jsearch'))
         expect(['remote', 'unknown']).toContain(workMode);
+      for (const { workMode } of from('usajobs'))
+        expect(['remote', 'telework', 'onsite', 'unknown']).toContain(workMode);
       expect(from('jsearch').length * from('jooble').length).toBe(0);
       for (const { description } of [...from('jsearch'), ...from('usajobs')]) {
         expect(description.length).toBeGreaterThanOrEqual(599);

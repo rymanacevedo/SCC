@@ -92,6 +92,10 @@ _Avoid_: user id, account id
 A real, externally retrieved Colorado job opportunity whose factual fields come verbatim from its source.
 _Avoid_: listing, posting, job result
 
+### Telework eligible
+The work mode of a USAJOBS Opening whose holder may telework but which is not remote. It promises no hybrid schedule, so it is its own value: it appears in Any, On-site and Hybrid searches, never Remote, and is not a search option.
+_Avoid_: hybrid, partly remote
+
 ### Job provider
 A deterministic external source adapter that returns normalized Openings for a Colorado query. The query holds the area, the work arrangement and the role focus, and nothing else from the Resume. There are three: USAJOBS for federal Openings, and JSearch then Jooble for private-sector ones. Each gets one attempt under its own deadline (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 _Avoid_: scraper, feed client, job API

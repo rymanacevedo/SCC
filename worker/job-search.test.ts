@@ -262,9 +262,9 @@ describe('Opening invariants', () => {
   );
 
   test.each([
-    ['any', ['Unknown#', 'Onsite#', 'Hybrid#', 'Remote#']],
-    ['onsite', ['Unknown#', 'Onsite#']],
-    ['hybrid', ['Hybrid#']],
+    ['any', ['Unknown#', 'Onsite#', 'Telework#', 'Remote#']],
+    ['onsite', ['Unknown#', 'Onsite#', 'Telework#']],
+    ['hybrid', ['Telework#']],
     ['remote', ['Remote#']],
   ])('the %s work arrangement keeps %p', async (workMode, expected) => {
     expect(
@@ -272,7 +272,7 @@ describe('Opening invariants', () => {
         [
           { title: 'Unknown#' },
           { title: 'Onsite#', telework: false },
-          { title: 'Hybrid#', telework: true },
+          { title: 'Telework#', telework: true },
           { title: 'Remote#', remote: true, telework: true },
         ],
         { workMode },
@@ -520,6 +520,16 @@ describe('USAJOBS hygiene', () => {
         { title: 'Short#', duties: 'd'.repeat(60), summary: 'q'.repeat(60) },
       ]),
     ).toEqual(['Short#']);
+  });
+
+  test.each([
+    [{ telework: true }, 'telework'],
+    [{ telework: true, remote: true }, 'remote'],
+    [{ telework: false }, 'onsite'],
+    [{}, 'unknown'],
+  ])('reads the work mode of %p as %p', async (options, workMode) => {
+    const { body } = await search({ items: [usaJobsItem(options)] });
+    expect(body.results[0].workMode).toBe(workMode);
   });
 
   test.each([

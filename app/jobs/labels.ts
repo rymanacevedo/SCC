@@ -23,6 +23,7 @@ export const WORK_MODE_LABELS: Record<
   any: 'Any',
   remote: 'Remote',
   hybrid: 'Hybrid',
+  telework: 'Telework eligible',
   onsite: 'On-site',
 };
 

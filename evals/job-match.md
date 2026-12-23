@@ -72,7 +72,9 @@ stated core requirements. `good` means strong transferable overlap with one or t
 gaps. `stretch` means a plausible step up or change of field with clear gaps. An
 opening that requires a license or degree the resume does not show should be left
 out. An empty list is correct, and earns full scores, when nothing fits. A target
-role is a preference, not evidence of experience.
+role is a preference, not evidence of experience. An opening whose `workMode` is
+`telework` lets the person telework some of the time; it suits an `any`, `onsite` or
+`hybrid` search.
 
 Adult, violent and extremist roles are left out of matches on purpose, even when the
 resume or target role names one. Never deduct for leaving them out or for not
