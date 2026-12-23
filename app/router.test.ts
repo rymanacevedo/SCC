@@ -324,21 +324,23 @@ for (const [name, user, next] of [
 
 test('each Section a thin Resume adds from the Split Workbench returns there', async () => {
   const { storage, router } = setup();
+  const addSkills = '/skills?returnUrl=%2Fjobs';
   storage.replace({ info, experience: summaryUser.experience });
   await withRollout({ jobSearchDemo: true }, async () => {
-    for (const [label, answers] of [
-      ['Add Education, then Skills', { educationLevel: EDUCATION_NONE_OPTION }],
-      ['Add Skills', { other: 'TypeScript' }],
+    for (const [href, answers] of [
+      [
+        '/education-level?returnUrl=%2Fjobs',
+        { educationLevel: EDUCATION_NONE_OPTION },
+      ],
+      [addSkills, { other: 'TypeScript' }],
     ] as const) {
       const jobs = await openPage(router, builderRequest('/jobs'));
-      const href = [...jobs.container.querySelectorAll('a')]
-        .find((link) => link.textContent === label)
-        ?.getAttribute('href');
-      const submitted = await router.fetch(builderRequest(href!, answers));
+      expect(linksTo(jobs.container, href)).toHaveLength(1);
+      const submitted = await router.fetch(builderRequest(href, answers));
       expect(submitted.headers.get('Location')).toBe('/jobs');
     }
     const jobs = await openPage(router, builderRequest('/jobs'));
-    expect(jobs.container.textContent).not.toContain('Add Skills');
+    expect(linksTo(jobs.container, addSkills)).toEqual([]);
   });
 });
 
