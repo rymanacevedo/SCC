@@ -4,6 +4,7 @@ import {
   checkEnvironment,
   localWorkerValues,
   runVarlock,
+  wranglerPreviewVars,
   wranglerVars,
 } from './environment-check.ts';
 import {
@@ -28,6 +29,20 @@ test('Wrangler vars are the vars in wrangler.jsonc as text, without .dev.vars', 
     RETRIES: '3',
     REGIONS: '["us","ca"]',
   });
+});
+
+test('Wrangler preview vars are previews.vars as text, and empty when omitted', () => {
+  const withPreviews = project({
+    previewVars: { ...WRANGLER_VARS, RETRIES: 3, REGIONS: ['us', 'ca'] },
+  });
+  const withoutPreviews = project();
+
+  expect(wranglerPreviewVars(withPreviews.directory)).toEqual({
+    ...WRANGLER_VARS,
+    RETRIES: '3',
+    REGIONS: '["us","ca"]',
+  });
+  expect(wranglerPreviewVars(withoutPreviews.directory)).toEqual({});
 });
 
 test('local Worker values are the Wrangler vars with .dev.vars laid over them', () => {

@@ -9,6 +9,7 @@ import { createApiRouter } from './router.ts';
 
 function setup(
   getBooleanValue = async (key: string) => key === 'adminDashboard',
+  envOverrides: Partial<Env> = {},
 ) {
   const db = new Database(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
@@ -41,6 +42,7 @@ function setup(
       ALLOWED_COUNTRIES: 'US',
       REQUEST_BUDGET: unlimitedBudget,
       OPENAI_API_KEY: 'stub',
+      ...envOverrides,
     },
     {
       waitUntil: (task) => tasks.push(task),
@@ -259,5 +261,26 @@ test('exports count distinct versions per user across both formats and concurren
     expect(db.query('SELECT * FROM export_receipts').all()).toEqual([]);
   } finally {
     db.close();
+  }
+});
+
+test('admin link requests fail with 403 when ADMIN_ORIGIN is unset or mismatched', async () => {
+  const unset = setup();
+  const mismatched = setup(undefined, {
+    ADMIN_ORIGIN: 'https://scc.ryan-avocado-6a07yrtc.workers.dev',
+  });
+  try {
+    for (const instance of [unset, mismatched]) {
+      const response = await instance.post(ADMIN_PATHS.link, {
+        email: 'user@example.org',
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error: 'Use the configured admin origin',
+      });
+    }
+  } finally {
+    unset.db.close();
+    mismatched.db.close();
   }
 });
