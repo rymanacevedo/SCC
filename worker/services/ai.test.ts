@@ -167,9 +167,7 @@ const callUserText = (model: ReturnType<typeof createMockJsonModel>) => {
     (part) => part.role === 'user',
   )?.content;
   return Array.isArray(content)
-    ? content
-        .map((part) => (part.type === 'text' ? part.text : ''))
-        .join('')
+    ? content.map((part) => (part.type === 'text' ? part.text : '')).join('')
     : '';
 };
 
@@ -197,9 +195,13 @@ test('createSummaries requests a 2–3 sentence transferable arc and preserves {
   expect(system).toContain('Experience as a whole');
   expect(system).toContain('without attributing one job');
   expect(system).toContain('three distinct standalone Suggestions');
-  expect(system).toContain('2–3 sentence transferable Professional Summary arc');
+  expect(system).toContain(
+    '2–3 sentence transferable Professional Summary arc',
+  );
   expect(system).toContain('broad, transferable positioning or archetype');
-  expect(system).toContain('Cite years, scale, or metrics only when explicitly supplied');
+  expect(system).toContain(
+    'Cite years, scale, or metrics only when explicitly supplied',
+  );
   expect(system).toContain('transferable focus areas');
   expect(system).toContain('implied first person');
   expect(system).toContain('I, me, my, mine, myself, we, us, our, ours');

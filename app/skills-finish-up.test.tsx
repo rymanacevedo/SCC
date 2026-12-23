@@ -1,13 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
 import { renderToString } from 'remix/component/server';
 import { render } from 'remix/component/test';
+import { submittedSections } from '../shared/resumeDiff.ts';
 import {
   builderRequest,
   info,
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
-import { submittedSections } from '../shared/resumeDiff.ts';
 import { requestBodyText } from '../test/request-text.ts';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { completedSections } from './builder/finish-up.tsx';

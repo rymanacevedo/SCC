@@ -310,28 +310,52 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
     const fourth = { visitor: 'd'.repeat(64), format: 'pdf', sections };
 
     // Empty window has no timed completions.
-    expect(store.read('session', { days: 7, filter: 'All' })?.completion).toEqual(
-      { medianMinutes: null, count: 0 },
-    );
+    expect(
+      store.read('session', { days: 7, filter: 'All' })?.completion,
+    ).toEqual({ medianMinutes: null, count: 0 });
 
     // First export for visitor a records 10 minutes; duplicate, format switch, and revision cannot replace or add completion.
-    expect((await post(EXPORT_PATH, { ...first, durationMinutes: 10 })).status).toBe(200);
-    expect((await post(EXPORT_PATH, { ...first, durationMinutes: 25 })).status).toBe(200);
     expect(
-      (await post(EXPORT_PATH, { ...first, format: 'docx', durationMinutes: 30 })).status,
+      (await post(EXPORT_PATH, { ...first, durationMinutes: 10 })).status,
     ).toBe(200);
     expect(
-      (await post(EXPORT_PATH, { ...first, sections: revised, durationMinutes: 40 })).status,
+      (await post(EXPORT_PATH, { ...first, durationMinutes: 25 })).status,
+    ).toBe(200);
+    expect(
+      (
+        await post(EXPORT_PATH, {
+          ...first,
+          format: 'docx',
+          durationMinutes: 30,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await post(EXPORT_PATH, {
+          ...first,
+          sections: revised,
+          durationMinutes: 40,
+        })
+      ).status,
     ).toBe(200);
 
     // Visitor b has an untimed first export; its revision must still have null duration.
     expect((await post(EXPORT_PATH, second)).status).toBe(200);
     expect(
-      (await post(EXPORT_PATH, { ...second, sections: revised, durationMinutes: 5 })).status,
+      (
+        await post(EXPORT_PATH, {
+          ...second,
+          sections: revised,
+          durationMinutes: 5,
+        })
+      ).status,
     ).toBe(200);
 
     // Visitor c exports 20 min today; visitor d exported 100 min 10 days ago.
-    expect((await post(EXPORT_PATH, { ...third, durationMinutes: 20 })).status).toBe(200);
+    expect(
+      (await post(EXPORT_PATH, { ...third, durationMinutes: 20 })).status,
+    ).toBe(200);
     const tenDaysAgo = Date.UTC(2026, 0, 1, 12) - 10 * 86400000;
     db.run(
       "INSERT INTO events(hour,activity,status,sections) VALUES (?, 'Export', 200, 'Info, Summary')",
@@ -399,14 +423,14 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
     ).toEqual({ medianMinutes: 15, count: 2 });
 
     // 30-day window includes the 10-day-old completion: [10, 20, 100] -> median 20.
-    expect(store.read('session', { days: 30, filter: 'All' })?.completion).toEqual(
-      { medianMinutes: 20, count: 3 },
-    );
+    expect(
+      store.read('session', { days: 30, filter: 'All' })?.completion,
+    ).toEqual({ medianMinutes: 20, count: 3 });
 
     // 1-day window only sees today's completions: [10, 20] -> median 15.
-    expect(store.read('session', { days: 1, filter: 'All' })?.completion).toEqual(
-      { medianMinutes: 15, count: 2 },
-    );
+    expect(
+      store.read('session', { days: 1, filter: 'All' })?.completion,
+    ).toEqual({ medianMinutes: 15, count: 2 });
 
     // Retention removes events and receipts after 30 days.
     advance(31 * 86400000);
