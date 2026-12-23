@@ -155,31 +155,29 @@ describe('RequestBudget', () => {
     expect(verified.status).toBe(200);
   });
 
-  test('allows ten requests per visitor a day and leaves the job search limit untouched', async () => {
+  test('allows ten requests per visitor a day, counted apart from job searches', async () => {
     stubUsaJobs(() => Response.json(usaJobsBody([])));
-    const budget = createMemoryRequestBudget();
     const { send, fetch } = setUp({
-      env: { REQUEST_BUDGET: budget, JOB_SEARCH_DAILY_LIMIT: '1' },
+      env: {
+        REQUEST_BUDGET: createMemoryRequestBudget(),
+        JOB_SEARCH_DAILY_LIMIT: '1',
+      },
     });
     const first = await send();
     const cookie = first.headers.get('Set-Cookie')?.split(';')[0] ?? '';
     const headers = { Cookie: cookie };
-    for (let index = 1; index < 10; index += 1)
-      expect((await send(body, { headers })).status).toBe(200);
-    const refused = await send(body, { headers });
+    const ideas = () => send(body, { headers });
+    const search = () => fetch(jobSearchRequest(jobSearchBody, { headers }));
+    for (let index = 1; index < 9; index += 1)
+      expect((await ideas()).status).toBe(200);
+
+    expect((await search()).status).toBe(200);
+    expect((await search()).status).toBe(429);
+
+    expect((await ideas()).status).toBe(200);
+    const refused = await ideas();
     expect(refused.status).toBe(429);
     expect(refused.headers.get('Retry-After')).toBe(String(12 * 3600));
-    expect(budget.entries.get('used:role-ideas')).toBe(10);
-    expect(budget.entries.has('used:jobs')).toBe(false);
-    expect(budget.entries.has('used')).toBe(false);
-
-    const search = () =>
-      fetch(jobSearchRequest(jobSearchBody, { headers })).then(
-        ({ status }) => status,
-      );
-    expect(await search()).toBe(200);
-    expect(await search()).toBe(429);
-    expect(budget.entries.get('used:role-ideas')).toBe(10);
   });
 });
 
