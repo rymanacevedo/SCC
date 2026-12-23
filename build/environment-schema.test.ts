@@ -223,8 +223,9 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the thirteen credentials as secrets and nothing else', () => {
+test('the environment schema marks the fourteen credentials as secrets and nothing else', () => {
   expect(loadedSchema().secretKeys).toEqual([
+    'BWS_ACCESS_TOKEN',
     'EMAIL_HASH_PEPPER',
     'GEMINI_API_KEY',
     'GH_TOKEN',
