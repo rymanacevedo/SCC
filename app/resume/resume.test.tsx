@@ -356,13 +356,19 @@ test('ExportControls stops the completion timer on first click even if rendering
     const exportDocx = Array.from(view.$$('button')).find(
       (node) => node.textContent === 'Export DOCX',
     ) as HTMLButtonElement;
+    const waitForBodies = async (count: number) => {
+      const deadline = Date.now() + 1_000;
+      while (bodies.length < count && Date.now() < deadline) {
+        await new Promise((done) => setTimeout(done, 5));
+      }
+    };
     await view.act(async () => {
       exportPdf.click();
-      await new Promise((done) => setTimeout(done, 20));
+      await waitForBodies(1);
     });
     await view.act(async () => {
       exportDocx.click();
-      await new Promise((done) => setTimeout(done, 20));
+      await waitForBodies(2);
     });
     expect(bodies).toHaveLength(2);
     expect(JSON.parse(bodies[0]!).durationMinutes).toBe(4);
