@@ -1,10 +1,10 @@
-import { type Handle, on } from 'remix/component';
+import type { Handle } from 'remix/component';
 import {
   FAIR_CHANCE_BOARDS,
   type FairChanceBoard,
 } from '../../shared/job-funnel.ts';
 import { TextLink } from '../ui/link.tsx';
-import { countJobFunnel } from './funnel.ts';
+import { countLinkOpened } from './funnel.ts';
 import { FAIR_CHANCE_BOARD_LABELS } from './labels.ts';
 
 const BOARD_URLS: Record<FairChanceBoard, string> = {
@@ -27,9 +27,7 @@ export function FairChanceBoards(_handle: Handle) {
             href={BOARD_URLS[board]}
             target="_blank"
             rel="noopener noreferrer"
-            mix={on('click', () =>
-              countJobFunnel({ event: 'fair_chance_click', board }),
-            )}
+            mix={countLinkOpened({ event: 'fair_chance_click', board })}
           >
             {FAIR_CHANCE_BOARD_LABELS[board]} ↗
           </TextLink>

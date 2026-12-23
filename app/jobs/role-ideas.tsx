@@ -8,9 +8,9 @@ import { brainstormRoleIdeas } from '../api.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import {
-  canRetryJobSearch,
-  type JobSearchFailure,
-  jobSearchFailure,
+  canRetryJobRequest,
+  type JobRequestFailure,
+  jobRequestFailure,
   ROLE_IDEAS_FAILURE_MESSAGES,
 } from './failure.ts';
 
@@ -37,7 +37,7 @@ interface BrainstormRoleIdeasProps {
 /** Owns only the request in flight, so a brainstorm never touches a search. */
 export function BrainstormRoleIdeas(handle: Handle<BrainstormRoleIdeasProps>) {
   let generating = false;
-  let failure: JobSearchFailure | undefined;
+  let failure: JobRequestFailure | undefined;
 
   async function generate() {
     const { resume, brainstorm } = handle.props;
@@ -52,7 +52,7 @@ export function BrainstormRoleIdeas(handle: Handle<BrainstormRoleIdeasProps>) {
     if (handle.signal.aborted) return;
     generating = false;
     if (result.ok) handle.props.onChange({ ideas: result.value.ideas });
-    else failure = jobSearchFailure(result);
+    else failure = jobRequestFailure(result);
     void handle.update();
   }
 
@@ -105,7 +105,6 @@ export function BrainstormRoleIdeas(handle: Handle<BrainstormRoleIdeasProps>) {
                     on('input', (event) =>
                       onChange({ interests: event.currentTarget.value }),
                     ),
-                    // Enter would otherwise submit the search form around it.
                     on('keydown', (event) => {
                       if (event.key !== 'Enter' || event.isComposing) return;
                       event.preventDefault();
@@ -125,7 +124,7 @@ export function BrainstormRoleIdeas(handle: Handle<BrainstormRoleIdeasProps>) {
               {failure ? (
                 <Alert tone="error">
                   <p>{ROLE_IDEAS_FAILURE_MESSAGES[failure]}</p>
-                  {canRetryJobSearch(failure) ? (
+                  {canRetryJobRequest(failure) ? (
                     <Button
                       variant="outline"
                       className="mt-3 bg-white"

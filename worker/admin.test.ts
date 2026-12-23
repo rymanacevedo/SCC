@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import type { Dashboard } from '../shared/admin.ts';
 import { ADMIN_PATHS, EXPORT_PATH, JOB_FUNNEL_PATH } from '../shared/routes.ts';
 import { CHALLENGE_HEADER, EMAIL_CODE_ACTION } from '../shared/visitor.ts';
 import { createMemoryAdminStore } from '../test/admin-store.ts';
@@ -9,6 +8,7 @@ import {
   createMemoryEmailSuppression,
   unlimitedBudget,
 } from '../test/contract-request.ts';
+import { emptyFunnel } from '../test/job-funnel.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { sha256Hex } from './lib/hash.ts';
 import { createApiRouter } from './router.ts';
@@ -500,13 +500,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
 });
 
 const DAY = 86400000;
-const emptyFunnel: Dashboard['jobFunnel'] = {
-  visits: 0,
-  searchesWithResults: 0,
-  shortlistSaves: { strong: 0, good: 0, stretch: 0 },
-  applyClicks: { strong: 0, good: 0, stretch: 0 },
-  fairChanceClicks: { 'honest-jobs': 0, 'connecting-colorado': 0 },
-};
 
 test('the job-search funnel counts hourly aggregates across 1, 7 and 30 UTC days, then expires them', async () => {
   const { store, post, db, advance } = setup();
@@ -559,7 +552,6 @@ test('the job-search funnel counts hourly aggregates across 1, 7 and 30 UTC days
       visits: 5,
       shortlistSaves: { strong: 1, good: 1, stretch: 0 },
     });
-    // Two visits in one hour share one row that holds a count and nothing else.
     expect(
       db
         .query("SELECT * FROM job_funnel WHERE metric='visit' ORDER BY hour")

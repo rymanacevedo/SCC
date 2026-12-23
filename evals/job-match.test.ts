@@ -3,12 +3,12 @@ import type { JobMatchAnalysis } from '../shared/schemas/jobs.ts';
 import { jobMatchFixtures } from './fixtures/job-match.ts';
 import {
   gradeRun,
-  isComplete,
+  jobMatchGrading,
   JUDGE_DIMENSIONS,
   type Judgement,
   type Sample,
-  sampleIds,
 } from './job-match.ts';
+import { isComplete, sampleIds } from './judged-eval.ts';
 
 const LUNA = { input: 0.1, output: 0.5 };
 
@@ -427,11 +427,15 @@ describe('incomplete runs', () => {
       judgement: undefined,
     });
 
-    expect(isComplete(deterministicFailed, zeroFit)).toBe(true);
-    expect(isComplete(smokeUnjudged, undefined, { skipJudge: true })).toBe(
+    expect(isComplete(jobMatchGrading, deterministicFailed, zeroFit)).toBe(
       true,
     );
-    expect(isComplete(smokeUnjudged)).toBe(false);
+    expect(
+      isComplete(jobMatchGrading, smokeUnjudged, undefined, {
+        skipJudge: true,
+      }),
+    ).toBe(true);
+    expect(isComplete(jobMatchGrading, smokeUnjudged)).toBe(false);
   });
 });
 

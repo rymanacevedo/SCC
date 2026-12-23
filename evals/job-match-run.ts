@@ -13,15 +13,8 @@ import {
   fingerprintFiles,
   type JudgedRunInput,
   openJudgedRun,
-  parseJudgedRunOptions,
   readGuideJudgeInstructions,
   runJudgedEval,
-  type RunIdentity,
-} from './judged-run.ts';
-
-export {
-  JUDGE_MAX_OUTPUT_TOKENS,
-  JUDGE_MAX_RETRIES,
   type RunIdentity,
 } from './judged-run.ts';
 
@@ -67,6 +60,3 @@ export const runJobMatchEval = (
 
 export const openRun = (directory: string, identity: RunIdentity) =>
   openJudgedRun(sampleSchema, directory, identity);
-
-export const parseRunOptions = (args: string[], now: Date) =>
-  parseJudgedRunOptions('job-match', args, now);

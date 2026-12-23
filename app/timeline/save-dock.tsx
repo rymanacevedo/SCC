@@ -88,6 +88,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
       if (result.kind === 'switched')
         await (handle.props.navigate ?? navigateTo)(TIMELINE_PAGE);
       else if (result.kind === 'new') syncRunner.trigger();
+      else handle.props.onSaved?.();
     },
     () => handle.props.clock,
   );

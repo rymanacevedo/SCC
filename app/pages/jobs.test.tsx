@@ -588,7 +588,6 @@ test('following an apply link counts its fit level, and a board link counts the 
     const target = link(page.container, label)!;
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     let prevented = true;
-    // Runs after the page's own handlers; happy-dom must not really navigate.
     const stop = (event: Event) => {
       prevented = event.defaultPrevented;
       event.preventDefault();
@@ -606,6 +605,26 @@ test('following an apply link counts its fit level, and a board link counts the 
     { event: 'apply_click', fitLevel: 'good' },
     { event: 'fair_chance_click', board: 'honest-jobs' },
     { event: 'fair_chance_click', board: 'connecting-colorado' },
+  ]);
+});
+
+test('opening a link with the middle button counts it once, and a right-click counts nothing', async () => {
+  const page = openWorkbench();
+  await page.search(found(matchedOpening({ match: { fitLevel: 'good' } })));
+  const press = async (label: string, button: number) => {
+    link(page.container, label)!.dispatchEvent(
+      new MouseEvent('auxclick', { bubbles: true, cancelable: true, button }),
+    );
+    await page.settle();
+  };
+  for (const label of ['Apply on USAJOBS ↗', 'Honest Jobs ↗']) {
+    await press(label, 2);
+    await press(label, 1);
+  }
+  expect(pinged()).toEqual([
+    { event: 'visit' },
+    { event: 'apply_click', fitLevel: 'good' },
+    { event: 'fair_chance_click', board: 'honest-jobs' },
   ]);
 });
 
@@ -1139,7 +1158,6 @@ test('a Revisit restores the search preferences, Role ideas and Shortlist, but n
 
   await back.press(saveButton(saved.querySelector('li')!));
   await back.search(found(second));
-  // happy-dom misreports a select whose options mount already selected.
   expect(api.calls[2].body).toMatchObject({
     area: 'pueblo',
     workMode: 'hybrid',

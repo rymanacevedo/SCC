@@ -7,14 +7,16 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { jobMatchFixtures } from './fixtures/job-match.ts';
 import {
-  JUDGE_MAX_OUTPUT_TOKENS,
-  JUDGE_MAX_RETRIES,
   openRun,
-  parseRunOptions,
   readJudgeInstructions,
   runJobMatchEval,
 } from './job-match-run.ts';
 import type { Sample } from './job-match.ts';
+import {
+  JUDGE_MAX_OUTPUT_TOKENS,
+  JUDGE_MAX_RETRIES,
+  parseJudgedRunOptions,
+} from './judged-run.ts';
 
 const tempDirs: string[] = [];
 const originalFetch = globalThis.fetch;
@@ -464,11 +466,13 @@ describe('openRun', () => {
   );
 });
 
-describe('parseRunOptions', () => {
+describe('parseJudgedRunOptions', () => {
   const now = new Date('2027-01-02T03:04:05.678Z');
+  const parse = (args: string[]) =>
+    parseJudgedRunOptions('job-match', args, now);
 
   test('runs the solo baseline unless told otherwise', () => {
-    expect(parseRunOptions(['job-match', '--judge', 'judge-x'], now)).toEqual({
+    expect(parse(['job-match', '--judge', 'judge-x'])).toEqual({
       generator: 'gpt-6-luna',
       judge: 'judge-x',
       run: '2027-01-02T03-04-05',
@@ -478,18 +482,15 @@ describe('parseRunOptions', () => {
       allowPaidJudge: false,
     });
     expect(
-      parseRunOptions(
-        [
-          'job-match',
-          '--judge=judge-x',
-          '--model=gemini-2.5-flash',
-          '--run=retry_1',
-          '--max-cost=0.5',
-          '--judge-concurrency=2',
-          '--allow-paid-judge',
-        ],
-        now,
-      ),
+      parse([
+        'job-match',
+        '--judge=judge-x',
+        '--model=gemini-2.5-flash',
+        '--run=retry_1',
+        '--max-cost=0.5',
+        '--judge-concurrency=2',
+        '--allow-paid-judge',
+      ]),
     ).toEqual({
       generator: 'gemini-3.5-flash-lite',
       judge: 'judge-x',
@@ -499,7 +500,7 @@ describe('parseRunOptions', () => {
       judgeConcurrency: 2,
       allowPaidJudge: true,
     });
-    expect(parseRunOptions(['job-match', '--smoke'], now)).toEqual({
+    expect(parse(['job-match', '--smoke'])).toEqual({
       generator: 'gpt-6-luna',
       judge: 'skipped',
       run: '2027-01-02T03-04-05',
@@ -548,7 +549,7 @@ describe('parseRunOptions', () => {
       '--judge-concurrency',
     ],
   ])('refuses %j', (args, message) => {
-    expect(() => parseRunOptions(args, now)).toThrow(message);
+    expect(() => parse(args)).toThrow(message);
   });
 });
 

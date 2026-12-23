@@ -71,7 +71,6 @@ export async function brainstormRoleIdeas(
   });
   const { ideas } = boundGeneratedOutput(BoundedRoleIdeasSchema, output);
   return {
-    // The user sees the exact term a search would send.
     ideas: ideas.map(({ title, whyItTransfers }) => ({
       title: searchTerm(title) ?? title,
       whyItTransfers,

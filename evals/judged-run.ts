@@ -217,7 +217,6 @@ export async function runJudgedEval<
     fixtures.map((fixture) => [fixture.label, fixture]),
   );
 
-  // Phase 1: sequential generations in fixture-major order.
   for (const id of ids) {
     const fixture = fixtureByLabel.get(id.fixture);
     if (!fixture) continue;
@@ -233,7 +232,6 @@ export async function runJudgedEval<
     }
   }
 
-  // Phase 2: judge only completed samples that passed deterministic checks.
   if (!skipJudge && judge) {
     const pendingJudgements = ids.flatMap((id) => {
       const fixture = fixtureByLabel.get(id.fixture);

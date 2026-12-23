@@ -39,6 +39,7 @@ test('the Privacy page says what job search sends, where its links lead and what
     'never send them your resume text, personal details or IP address',
     'role ideas',
     'resume sections you select, without your contact details, to our AI provider',
+    'job search choices, saved openings and role ideas only in this browser tab, until you close it, sign out or open a saved resume',
   ])
     expect(searching).toContain(text);
   const links = topic('Opening job and job board links');
@@ -50,12 +51,13 @@ test('the Privacy page says what job search sends, where its links lead and what
     expect(links).toContain(text);
   const counts = topic('Counting job search activity');
   for (const text of [
-    'When monitoring is enabled',
     'anonymous totals',
     'resume text, web addresses, employer names, emails or anything that identifies you',
     '30 days',
   ])
     expect(counts).toContain(text);
+  for (const text of [topic('Monitoring the service'), counts])
+    expect(text).not.toContain('When monitoring is enabled');
   view.cleanup();
 });
 

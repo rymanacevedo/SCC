@@ -179,6 +179,28 @@ test('saving the first Resume version reveals the callout once, and dismissing i
   expect(page.jobLinks()).toEqual(['Find matching jobs']);
 });
 
+test('saving this tab as the latest version of an existing Resume timeline reveals the callout', async () => {
+  const page = openPreview();
+  api.replies['/api/auth/request-code'] = [
+    jsonReply({ challengeId: 'challenge-1' }),
+  ];
+  api.replies['/api/auth/verify-code'] = [
+    jsonReply({ latest: version, owner: OWNER_TAG }),
+  ];
+  api.replies['/api/timeline/versions'] = [
+    jsonReply({ latest: { ...version, id: 'version-2' } }, 201),
+  ];
+  await page.click('Save my progress');
+  await page.submit('form[data-save-email]', 'email');
+  await page.submit('dialog form', 'code', '123456');
+  expect(page.jobLinks()).toEqual(['Find matching jobs']);
+
+  await page.click('Save this resume as my latest version');
+  await page.settle();
+  expect(page.text()).toContain('Saved');
+  expect(page.jobLinks()).toEqual(OFFERED);
+});
+
 test('a Resume version that fails to save reveals no callout until its Retry succeeds', async () => {
   const page = openPreview();
   await saveFirstVersion(page, jsonReply({ error: 'Unavailable' }, 503));

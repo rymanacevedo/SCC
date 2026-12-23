@@ -18,7 +18,7 @@ import { Spinner } from '../ui/spinner.tsx';
 import type { User } from '../user.ts';
 import { EmptyMatches } from './empty-matches.tsx';
 import { FailedSearch } from './failed-search.tsx';
-import { type JobSearchFailure, jobSearchFailure } from './failure.ts';
+import { type JobRequestFailure, jobRequestFailure } from './failure.ts';
 import { FairChanceBoards } from './fair-chance-boards.tsx';
 import { countJobFunnel } from './funnel.ts';
 import { AREA_LABELS, WORK_MODE_LABELS } from './labels.ts';
@@ -37,7 +37,7 @@ import { openJobSearchTab } from './tab-state.ts';
 type Search =
   | { state: 'idle' }
   | { state: 'searching'; request: JobSearchRequest }
-  | { state: 'failed'; request: JobSearchRequest; failure: JobSearchFailure }
+  | { state: 'failed'; request: JobSearchRequest; failure: JobRequestFailure }
   | { state: 'done'; request: JobSearchRequest; response: JobSearchResponse };
 
 const panelClass = 'rounded-xl border border-slate-200 bg-white p-6';
@@ -117,7 +117,6 @@ export function JobRail(handle: Handle<{ user: User }>) {
   const build = () =>
     buildJobSearch(handle.props.user, preferences, includedSections());
 
-  /** The failed search's preferences with the Sections selected now (#422). */
   const buildRetry = ({ area, workMode, targetRole = '' }: JobSearchRequest) =>
     buildJobSearch(
       handle.props.user,
@@ -145,7 +144,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
     if (signal.aborted) return;
     search = result.ok
       ? { state: 'done', request, response: result.value }
-      : { state: 'failed', request, failure: jobSearchFailure(result) };
+      : { state: 'failed', request, failure: jobRequestFailure(result) };
     void handle.update();
   }
   function retrySearch() {

@@ -7,14 +7,14 @@ import {
 
 type FailedResult = Extract<Result<unknown>, { ok: false }>;
 
-export type JobSearchFailure =
+export type JobRequestFailure =
   | SuggestionFailure
   | 'unverified'
   | 'filtered'
   | 'rejected';
 
 const UNAFFECTED = "Your Resume and Exports aren't affected.";
-export const JOB_SEARCH_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
+export const JOB_SEARCH_FAILURE_MESSAGES: Record<JobRequestFailure, string> = {
   region: `Job search isn't available in your region. ${UNAFFECTED}`,
   offline: `The job search couldn't connect. Check your internet connection and try again. ${UNAFFECTED}`,
   'rate-limited': `Job search limit reached. Please try again later. ${UNAFFECTED}`,
@@ -24,7 +24,7 @@ export const JOB_SEARCH_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
   rejected: `This search couldn't be sent. Check your search options and Sections, then search again. ${UNAFFECTED}`,
 };
 
-export const ROLE_IDEAS_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
+export const ROLE_IDEAS_FAILURE_MESSAGES: Record<JobRequestFailure, string> = {
   region: `Role ideas aren't available in your region. ${UNAFFECTED}`,
   offline: `Role ideas couldn't load. Check your internet connection and try again. ${UNAFFECTED}`,
   'rate-limited': `Role idea limit reached. You can still type a role and search. ${UNAFFECTED}`,
@@ -34,17 +34,17 @@ export const ROLE_IDEAS_FAILURE_MESSAGES: Record<JobSearchFailure, string> = {
   rejected: `This request couldn't be sent. Check your interests and Sections, then try again. ${UNAFFECTED}`,
 };
 
-export function jobSearchFailure({
+export function jobRequestFailure({
   error,
   status,
   code,
-}: FailedResult): JobSearchFailure {
+}: FailedResult): JobRequestFailure {
   if (status === 401) return 'unverified';
   if (status === 400) return code === 'filtered' ? 'filtered' : 'rejected';
   return suggestionFailure(error);
 }
 
-export const canRetryJobSearch = (failure: JobSearchFailure) =>
+export const canRetryJobRequest = (failure: JobRequestFailure) =>
   failure === 'unverified' ||
   (failure !== 'filtered' &&
     failure !== 'rejected' &&

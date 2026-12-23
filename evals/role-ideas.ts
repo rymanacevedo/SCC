@@ -6,13 +6,11 @@ import {
 import type { RoleIdeaFixture } from './fixtures/role-ideas.ts';
 import {
   dimensionSchema,
-  errorSchema,
-  failedGenerationSchema,
   type GradeInput,
   gradeJudgedRun,
   type Grading,
   type JudgedSample,
-  sampleFields,
+  judgedSampleSchema,
 } from './judged-eval.ts';
 
 export const ROLE_IDEAS_JUDGE_DIMENSIONS = [
@@ -34,28 +32,15 @@ export type RoleIdeasJudgement = z.infer<typeof roleIdeasJudgementSchema>;
 export type RoleIdeasGeneration = { status: 'completed' } & RoleIdeas;
 export type RoleIdeasSample = JudgedSample<RoleIdeasGeneration, Dimension>;
 
-export const roleIdeasSampleSchema: z.ZodType<RoleIdeasSample> = z.object({
-  ...sampleFields,
-  generation: z.discriminatedUnion('status', [
-    z.object({
-      status: z.literal('completed'),
+export const roleIdeasSampleSchema: z.ZodType<RoleIdeasSample> =
+  judgedSampleSchema(
+    {
       ideas: z.array(
         z.object({ title: z.string(), whyItTransfers: z.string() }),
       ),
-    }),
-    failedGenerationSchema,
-    errorSchema,
-  ]),
-  judgement: z
-    .discriminatedUnion('status', [
-      z.object({
-        status: z.literal('completed'),
-        scores: roleIdeasJudgementSchema,
-      }),
-      errorSchema,
-    ])
-    .optional(),
-});
+    },
+    roleIdeasJudgementSchema,
+  );
 
 /**
  * Titles of jobs that need a license, and titles that name a credential. Jobs
@@ -109,7 +94,6 @@ export function failedRoleIdeasChecks(
   if (generation.status === 'error') return [];
   if (generation.status === 'failed') return [generation.reason];
   const output = { ideas: generation.ideas };
-  // Also holds the count to 3-5 ideas, or none.
   if (!BoundedRoleIdeasSchema.safeParse(output).success) return ['schema'];
   const checks = {
     'idea-count': (output.ideas.length === 0) === (expected.noIdeas ?? false),

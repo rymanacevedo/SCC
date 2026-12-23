@@ -19,7 +19,6 @@ beforeEach(() => {
   stubOrigin = `http://127.0.0.1:${stub.port}`;
   requestedOrigins = new Set();
   const realFetch = globalThis.fetch;
-  // Bun's fetch refuses the AbortSignal that happy-dom installs for Tests.
   globalThis.fetch = mock(
     (
       input: RequestInfo | URL,
