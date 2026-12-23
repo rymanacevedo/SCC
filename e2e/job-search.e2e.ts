@@ -61,7 +61,8 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
     await waitPath(page, '/jobs');
     await waitText(page, 'Colorado job matching');
 
-    expect(await roleValue(page)).toBe('Warehouse Associate');
+    expect(await roleValue(page)).toBe('');
+    await replaceRole(page, 'Warehouse Associate');
     await page.select(AREA, 'denver-metro');
     await clickLabel(page, 'Find matching jobs');
     await waitText(page, '3 matching openings');
@@ -102,6 +103,7 @@ test('User goes from Preview to Colorado Matched openings, a gap Revisit, a shor
 
     await page.waitForSelector(AREA);
     await page.select(AREA, 'denver-metro');
+    await replaceRole(page, 'Warehouse Associate');
     await clickLabel(page, 'Find matching jobs');
     await waitText(page, '3 matching openings');
     expect(await savedCount(page)).toBe('');

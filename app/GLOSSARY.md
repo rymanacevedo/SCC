@@ -118,7 +118,7 @@ _Avoid_: session id, epoch
 ## API
 
 **API client**:
-The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
+The one browser module through which every page talks to the Worker's `/api/*` routes: three generators, job search, Role ideas, Error telemetry, User reports (sanitized before sending). It returns results, never throws, and can be aborted on navigation.
 _Avoid_: fetcher, proxy, resource route, service
 
 ## Reporting

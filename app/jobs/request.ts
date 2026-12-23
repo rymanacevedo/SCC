@@ -1,13 +1,11 @@
 import { submittedSections } from '../../shared/resumeDiff.ts';
 import {
-  TARGET_ROLE_MAX_LENGTH,
   type ColoradoArea,
   type JobSearchRequest,
   type JobSearchResume,
   jobSearchRequestSchema,
   type WorkMode,
 } from '../../shared/schemas/jobs.ts';
-import { fitSearchTerm, searchTerm } from '../../shared/search-term.ts';
 import type { User } from '../user.ts';
 
 export type MatchSection = keyof JobSearchResume;
@@ -43,30 +41,6 @@ const sectionContent: {
     education?.map(({ educationId: _educationId, ...entry }) => entry),
   summary: ({ summary }) => summary,
 };
-
-/**
- * The role the chosen Sections suggest: the current job title, then other job
- * titles, skills and degrees. It is already in the form job boards are sent.
- */
-export function suggestedRole(user: User, sections: readonly MatchSection[]) {
-  const chosen = <K extends MatchSection>(section: K) =>
-    sections.includes(section) ? user[section] : undefined;
-  const experience = chosen('experience') ?? [];
-  const skills = chosen('skills');
-  const term = [
-    ...experience.filter(({ currentlyEmployed }) => currentlyEmployed),
-    ...experience,
-  ]
-    .map(({ jobTitle }) => jobTitle)
-    .concat(
-      skills?.expertRecommended ?? [],
-      skills?.other ?? [],
-      (chosen('education') ?? []).map(({ degree }) => degree ?? ''),
-    )
-    .map(searchTerm)
-    .find(Boolean);
-  return fitSearchTerm(term ?? '', TARGET_ROLE_MAX_LENGTH);
-}
 
 export type BuiltJobSearch =
   | { ok: true; request: JobSearchRequest }
