@@ -26,6 +26,10 @@ export type Dashboard = {
     output: number;
     missing: number;
   }[];
+  completion: {
+    medianMinutes: number | null;
+    count: number;
+  };
   events: {
     id: number;
     hour: number;
@@ -37,6 +41,7 @@ export type Dashboard = {
     visitor: string | null;
     revision: number | null;
     changes: string | null;
+    durationMinutes: number | null;
   }[];
   next?: number;
   expires: number;

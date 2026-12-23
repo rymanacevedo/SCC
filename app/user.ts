@@ -14,6 +14,7 @@ import {
 } from '../shared/schemas/user.ts';
 import { z } from '../shared/zod.ts';
 import { reportError } from './api.ts';
+import { clearCompletionTimer } from './resume/completion-timer.ts';
 
 export type { Drafts, Section, User } from '../shared/schemas/user.ts';
 export const STORAGE_KEY = 'scc:user';
@@ -208,12 +209,19 @@ export function createUserStorage(
   function replace(user: User): Result<Envelope> {
     const parsed = UserSchema.safeParse(user);
     if (!parsed.success) return { ok: false, error: 'validation' };
-    return save({ ...createEnvelope(), user: parsed.data });
+    const saved = save({ ...createEnvelope(), user: parsed.data });
+    if (saved.ok) {
+      try {
+        clearCompletionTimer(storage(), false);
+      } catch {}
+    }
+    return saved;
   }
   function clear() {
     try {
       storage().removeItem(STORAGE_KEY);
       storage().removeItem(BACKUP_KEY);
+      clearCompletionTimer(storage());
     } catch {}
   }
   return {

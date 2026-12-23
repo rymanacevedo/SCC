@@ -2,6 +2,7 @@ import { run } from 'remix/spa';
 import { installErrorReporting } from './error-runtime.tsx';
 import { flags } from './flags.ts';
 import './app.css';
+import { completionTimer } from './resume/completion-timer.ts';
 import { builderPageIds, router } from './router.tsx';
 import { guardInitialUrl } from './steps.ts';
 import { cleanTabRefresh } from './timeline/clean-tab-refresh.ts';
@@ -26,6 +27,7 @@ function start() {
   }
 
   formEdits.start();
+  completionTimer.start();
   syncRunner.start();
   cleanTabRefresh.start();
   const app = run(router, { fallback: <p role="status">Loading…</p> });

@@ -109,6 +109,7 @@ export function SuggestionGroups(handle: Handle<SuggestionGroupsProps>) {
               <button
                 key={text}
                 type="button"
+                data-suggestion-pick
                 disabled={disabled(text)}
                 className="block w-full cursor-pointer rounded-md border px-4 py-2 text-left text-sm text-gray-800 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                 mix={on('click', () => group.pick(text))}

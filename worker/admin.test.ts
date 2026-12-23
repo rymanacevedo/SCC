@@ -19,9 +19,15 @@ function setup(
     {
       sql: {
         exec(sql: string, ...params: (string | number | null)[]) {
-          if (sql.includes('CREATE TABLE')) return db.exec(sql);
+          if (sql.includes('CREATE TABLE') || sql.includes('ALTER TABLE'))
+            return db.exec(sql);
           const statement = db.query(sql);
-          if (sql.trim().startsWith('SELECT') || sql.includes('RETURNING id'))
+          const trimmed = sql.trim();
+          if (
+            trimmed.startsWith('SELECT') ||
+            trimmed.startsWith('PRAGMA') ||
+            sql.includes('RETURNING id')
+          )
             return { toArray: () => statement.all(...params) };
           return { rowsWritten: statement.run(...params).changes };
         },
@@ -156,6 +162,7 @@ test('admin activity contains only section and usage metadata and pages without 
         changes: null,
         visitor: null,
         revision: null,
+        durationMinutes: null,
       },
     ]);
     for (let i = 0; i < 25; i++)
@@ -222,6 +229,11 @@ test('exports count distinct versions per user across both formats and concurren
       { ...report, email: 'private@example.com' },
       { ...report, sections: {} },
       { ...report, sections: { summary: 'private' } },
+      { ...report, durationMinutes: 0 },
+      { ...report, durationMinutes: 481 },
+      { ...report, durationMinutes: 1.5 },
+      { ...report, durationMinutes: '10' },
+      { ...report, durationMinutes: null },
     ]) {
       expect((await post(EXPORT_PATH, invalid)).status).toBe(400);
     }
@@ -282,5 +294,191 @@ test('admin link requests fail with 403 when ADMIN_ORIGIN is unset or mismatched
   } finally {
     unset.db.close();
     mismatched.db.close();
+  }
+});
+
+test('completion time records once per visitor, ignores revisions/duplicates/format switches, and aggregates median by UTC window', async () => {
+  const { store, post, db, advance } = setup();
+  try {
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const sections = { info: '1'.repeat(64), summary: '2'.repeat(64) };
+    const revised = { info: '1'.repeat(64), summary: '3'.repeat(64) };
+    const first = { visitor: 'a'.repeat(64), format: 'pdf', sections };
+    const second = { visitor: 'b'.repeat(64), format: 'pdf', sections };
+    const third = { visitor: 'c'.repeat(64), format: 'docx', sections };
+    const fourth = { visitor: 'd'.repeat(64), format: 'pdf', sections };
+
+    // Empty window has no timed completions.
+    expect(store.read('session', { days: 7, filter: 'All' })?.completion).toEqual(
+      { medianMinutes: null, count: 0 },
+    );
+
+    // First export for visitor a records 10 minutes; duplicate, format switch, and revision cannot replace or add completion.
+    expect((await post(EXPORT_PATH, { ...first, durationMinutes: 10 })).status).toBe(200);
+    expect((await post(EXPORT_PATH, { ...first, durationMinutes: 25 })).status).toBe(200);
+    expect(
+      (await post(EXPORT_PATH, { ...first, format: 'docx', durationMinutes: 30 })).status,
+    ).toBe(200);
+    expect(
+      (await post(EXPORT_PATH, { ...first, sections: revised, durationMinutes: 40 })).status,
+    ).toBe(200);
+
+    // Visitor b has an untimed first export; its revision must still have null duration.
+    expect((await post(EXPORT_PATH, second)).status).toBe(200);
+    expect(
+      (await post(EXPORT_PATH, { ...second, sections: revised, durationMinutes: 5 })).status,
+    ).toBe(200);
+
+    // Visitor c exports 20 min today; visitor d exported 100 min 10 days ago.
+    expect((await post(EXPORT_PATH, { ...third, durationMinutes: 20 })).status).toBe(200);
+    const tenDaysAgo = Date.UTC(2026, 0, 1, 12) - 10 * 86400000;
+    db.run(
+      "INSERT INTO events(hour,activity,status,sections) VALUES (?, 'Export', 200, 'Info, Summary')",
+      [tenDaysAgo],
+    );
+    const oldId = (
+      db.query('SELECT last_insert_rowid() AS id').get() as { id: number }
+    ).id;
+    db.run(
+      'INSERT INTO export_receipts(visitor,fingerprints,format,revision,event_id,duration_minutes) VALUES (?,?,?,?,?,?)',
+      ['dddd0000eeee1111', JSON.stringify(sections), 'pdf', 1, oldId, 100],
+    );
+
+    // Direct call with invalid duration leaves valid submission intact with null duration.
+    await store.recordExport({
+      ...fourth,
+      visitor: 'e'.repeat(64).slice(0, 16),
+      durationMinutes: 999,
+    });
+
+    const sevenDays = store.read('session', { days: 7, filter: 'All' });
+    expect(sevenDays?.completion).toEqual({ medianMinutes: 15, count: 2 });
+
+    // Verify per-row durations: only visitor a v1 (10) and visitor c v1 (20) are timed.
+    expect(
+      sevenDays?.events.map((row) => ({
+        revision: row.revision,
+        durationMinutes: row.durationMinutes,
+      })),
+    ).toEqual([
+      { revision: 1, durationMinutes: null },
+      { revision: 1, durationMinutes: 20 },
+      { revision: 2, durationMinutes: null },
+      { revision: 1, durationMinutes: null },
+      { revision: 2, durationMinutes: null },
+      { revision: 1, durationMinutes: 10 },
+    ]);
+
+    // Activity filters, visitor filter, and pagination do not affect the overview card.
+    expect(
+      store.read('session', { days: 7, filter: 'Failures' })?.completion,
+    ).toEqual({ medianMinutes: 15, count: 2 });
+    expect(
+      store.read('session', {
+        days: 7,
+        filter: 'Submissions',
+        visitor:
+          sevenDays?.events.find((row) => row.durationMinutes === 10)
+            ?.visitor ?? undefined,
+      })?.completion,
+    ).toEqual({ medianMinutes: 15, count: 2 });
+    for (let i = 0; i < 25; i++)
+      await store.record({
+        activity: 'Skills',
+        status: 200,
+        input: 1,
+        output: 1,
+      });
+    const paged = store.read('session', { days: 7, filter: 'All' });
+    expect(paged?.next).toBeDefined();
+    expect(paged?.completion).toEqual({ medianMinutes: 15, count: 2 });
+    expect(
+      store.read('session', { days: 7, filter: 'All', before: paged?.next })
+        ?.completion,
+    ).toEqual({ medianMinutes: 15, count: 2 });
+
+    // 30-day window includes the 10-day-old completion: [10, 20, 100] -> median 20.
+    expect(store.read('session', { days: 30, filter: 'All' })?.completion).toEqual(
+      { medianMinutes: 20, count: 3 },
+    );
+
+    // 1-day window only sees today's completions: [10, 20] -> median 15.
+    expect(store.read('session', { days: 1, filter: 'All' })?.completion).toEqual(
+      { medianMinutes: 15, count: 2 },
+    );
+
+    // Retention removes events and receipts after 30 days.
+    advance(31 * 86400000);
+    await store.alarm();
+    await store.issue('link-after');
+    store.redeem('link-after', 'session-after');
+    expect(db.query('SELECT * FROM export_receipts').all()).toEqual([]);
+    expect(
+      store.read('session-after', { days: 30, filter: 'All' })?.completion,
+    ).toEqual({ medianMinutes: null, count: 0 });
+  } finally {
+    db.close();
+  }
+});
+
+test('AdminStore migrates legacy SQLite export_receipts tables without duration_minutes', async () => {
+  const db = new Database(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  const now = Date.UTC(2026, 0, 1, 12);
+  db.exec(`
+    CREATE TABLE access (
+      digest TEXT PRIMARY KEY, kind TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, hour INTEGER NOT NULL, activity TEXT NOT NULL,
+      status INTEGER NOT NULL, input INTEGER, output INTEGER, sections TEXT
+    );
+    CREATE TABLE export_receipts (
+      visitor TEXT NOT NULL, fingerprints TEXT NOT NULL, format TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) ON DELETE CASCADE,
+      PRIMARY KEY(visitor, fingerprints)
+    );
+  `);
+  db.run(
+    "INSERT INTO events(hour,activity,status,sections) VALUES (?, 'Export', 200, 'Info')",
+    [now],
+  );
+  db.run(
+    'INSERT INTO export_receipts(visitor,fingerprints,format,revision,event_id) VALUES (?,?,?,?,?)',
+    ['abcd1234efgh5678', '{"info":"' + '1'.repeat(64) + '"}', 'pdf', 1, 1],
+  );
+  try {
+    const store = new AdminStore(
+      {
+        sql: {
+          exec(sql: string, ...params: (string | number | null)[]) {
+            if (sql.includes('CREATE TABLE') || sql.includes('ALTER TABLE'))
+              return db.exec(sql);
+            const statement = db.query(sql);
+            const trimmed = sql.trim();
+            if (
+              trimmed.startsWith('SELECT') ||
+              trimmed.startsWith('PRAGMA') ||
+              sql.includes('RETURNING id')
+            )
+              return { toArray: () => statement.all(...params) };
+            return { rowsWritten: statement.run(...params).changes };
+          },
+        } as unknown as SqlStorage,
+        transactionSync: (fn) => db.transaction(fn)(),
+        getAlarm: async () => null,
+        setAlarm: async () => {},
+      },
+      () => now,
+    );
+    await store.issue('link');
+    store.redeem('link', 'session');
+    const dashboard = store.read('session', { days: 7, filter: 'All' });
+    expect(dashboard?.completion).toEqual({ medianMinutes: null, count: 0 });
+    expect(dashboard?.events[0]?.durationMinutes).toBeNull();
+  } finally {
+    db.close();
   }
 });
