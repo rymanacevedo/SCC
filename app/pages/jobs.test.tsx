@@ -505,6 +505,21 @@ for (const [name, reply, message] of [
   });
 }
 
+test('Retry search resends the search that failed after the form has changed', async () => {
+  const page = openWorkbench();
+  await page.fill('Role focus (optional)', 'Records Clerk');
+  await page.search(refused(502), found(matchedOpening()));
+  await page.fill('Colorado area', 'pueblo');
+  await page.fill('Role focus (optional)', 'Driver');
+  for (const section of ['Experience', 'Skills', 'Education', 'Summary'])
+    await page.press(page.toggle(section));
+  await page.click('Retry search');
+  expect(page.openings()).toHaveLength(1);
+  expect(api.calls).toHaveLength(2);
+  expect(api.calls[1].body).toEqual(api.calls[0].body);
+  expect(page.field<HTMLSelectElement>('Colorado area').value).toBe('pueblo');
+});
+
 for (const [name, reply, message] of [
   ['request limit', refused(429), 'limit reached'],
   ['region restriction', refused(403), "isn't available in your region"],

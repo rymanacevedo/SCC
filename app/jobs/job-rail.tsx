@@ -42,7 +42,7 @@ import {
 type Search =
   | { state: 'idle' }
   | { state: 'searching'; request: JobSearchRequest }
-  | { state: 'failed'; failure: JobSearchFailure }
+  | { state: 'failed'; request: JobSearchRequest; failure: JobSearchFailure }
   | { state: 'done'; request: JobSearchRequest; response: JobSearchResponse };
 
 const panelClass = 'rounded-xl border border-slate-200 bg-white p-6';
@@ -108,15 +108,16 @@ export function JobRail(handle: Handle<{ user: User }>) {
       matchableSections(handle.props.user).filter(isIncluded),
     );
 
-  const isInFlight = (built: BuiltJobSearch) =>
+  const isInFlight = (request: JobSearchRequest) =>
     search.state === 'searching' &&
-    built.ok &&
-    JSON.stringify(built.request) === JSON.stringify(search.request);
+    JSON.stringify(request) === JSON.stringify(search.request);
 
-  async function runSearch() {
+  function searchFromForm() {
     const built = build();
-    if (!built.ok || isInFlight(built)) return;
-    const { request } = built;
+    if (built.ok) void runSearch(built.request);
+  }
+  async function runSearch(request: JobSearchRequest) {
+    if (isInFlight(request)) return;
     sending?.abort();
     sending = new AbortController();
     const signal = AbortSignal.any([handle.signal, sending.signal]);
@@ -126,12 +127,12 @@ export function JobRail(handle: Handle<{ user: User }>) {
     if (signal.aborted) return;
     search = result.ok
       ? { state: 'done', request, response: result.value }
-      : { state: 'failed', failure: jobSearchFailure(result) };
+      : { state: 'failed', request, failure: jobSearchFailure(result) };
     void handle.update();
   }
   function widenSearch() {
     prefer({ workMode: 'any', targetRole: '' });
-    void runSearch();
+    searchFromForm();
   }
 
   return () => {
@@ -140,7 +141,8 @@ export function JobRail(handle: Handle<{ user: User }>) {
     const built = build();
     const guidance = searchGuidance(built);
     const blocked = guidance !== undefined;
-    const inFlight = isInFlight(built);
+    const inFlight = built.ok && isInFlight(built.request);
+    const failed = search.state === 'failed' ? search : undefined;
     const headingId = `${handle.id}-heading`;
     const areaId = `${handle.id}-area`;
     const roleId = `${handle.id}-role`;
@@ -161,7 +163,7 @@ export function JobRail(handle: Handle<{ user: User }>) {
           className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5"
           mix={on<HTMLFormElement>('submit', (event) => {
             event.preventDefault();
-            void runSearch();
+            searchFromForm();
           })}
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -281,15 +283,14 @@ export function JobRail(handle: Handle<{ user: User }>) {
             <Spinner label="Matching Colorado jobs to your Resume…" />
           </div>
         ) : null}
-        {search.state === 'failed' ? (
+        {failed ? (
           <Alert tone="error">
-            <p>{JOB_SEARCH_FAILURE_MESSAGES[search.failure]}</p>
-            {canRetryJobSearch(search.failure) ? (
+            <p>{JOB_SEARCH_FAILURE_MESSAGES[failed.failure]}</p>
+            {canRetryJobSearch(failed.failure) ? (
               <Button
                 variant="outline"
                 className="mt-3 bg-white"
-                disabled={blocked}
-                mix={on('click', () => void runSearch())}
+                mix={on('click', () => void runSearch(failed.request))}
               >
                 Retry search
               </Button>
