@@ -16,6 +16,7 @@ import {
   renderSummaryReport,
   runSummariesEval,
   summarySampleIds,
+  summarySampleSchema,
   type SummarySample,
 } from './summaries-eval.ts';
 
@@ -410,6 +411,42 @@ describe('baseline cache, atomic run state, and report', () => {
     });
     expect(graded.verdict).toBe('pass');
     expect(graded.costs.actualUsd).toBeLessThan(graded.costs.worstCaseUsd!);
+  });
+
+  test('summarySampleSchema parses older and newer reasoningTokens usage', () => {
+    const legacy = summarySampleSchema.parse(
+      completedSample('rich-test', 1, goodRichSummaries, {
+        inputTokens: 1000,
+        outputTokens: 200,
+      }),
+    );
+    expect(legacy.usage).toEqual({ inputTokens: 1000, outputTokens: 200 });
+
+    const withZero = summarySampleSchema.parse(
+      completedSample('rich-test', 1, goodRichSummaries, {
+        inputTokens: 100,
+        outputTokens: 45,
+        reasoningTokens: 0,
+      }),
+    );
+    expect(withZero.usage).toEqual({
+      inputTokens: 100,
+      outputTokens: 45,
+      reasoningTokens: 0,
+    });
+
+    const withPositive = summarySampleSchema.parse(
+      completedSample('rich-test', 1, goodRichSummaries, {
+        inputTokens: 1000,
+        outputTokens: 1558,
+        reasoningTokens: 1014,
+      }),
+    );
+    expect(withPositive.usage).toEqual({
+      inputTokens: 1000,
+      outputTokens: 1558,
+      reasoningTokens: 1014,
+    });
   });
 });
 

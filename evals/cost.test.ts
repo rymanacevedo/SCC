@@ -4,11 +4,12 @@ import {
   assertCostGuardrails,
   estimateMaxRunCost,
   extractUsage,
+  tokenUsageSchema,
   worstCaseCostUsd,
 } from './cost.ts';
 
 describe('extractUsage', () => {
-  test('extracts input, output, and cached input tokens', () => {
+  test('extracts input, output, cached input, and zero reasoning tokens', () => {
     expect(
       extractUsage({
         inputTokens: 1000,
@@ -28,7 +29,51 @@ describe('extractUsage', () => {
       inputTokens: 1000,
       outputTokens: 200,
       cachedInputTokens: 600,
+      reasoningTokens: 0,
     });
+  });
+
+  test('preserves positive reasoningTokens and omits it when undefined', () => {
+    expect(
+      extractUsage({
+        inputTokens: 1000,
+        outputTokens: 1558,
+        totalTokens: 2558,
+        inputTokenDetails: {
+          noCacheTokens: 1000,
+          cacheReadTokens: undefined,
+          cacheWriteTokens: undefined,
+        },
+        outputTokenDetails: {
+          textTokens: 544,
+          reasoningTokens: 1014,
+        },
+      }),
+    ).toEqual({
+      inputTokens: 1000,
+      outputTokens: 1558,
+      reasoningTokens: 1014,
+    });
+
+    const withoutReasoning = extractUsage({
+      inputTokens: 100,
+      outputTokens: 45,
+      totalTokens: 145,
+      inputTokenDetails: {
+        noCacheTokens: 100,
+        cacheReadTokens: undefined,
+        cacheWriteTokens: undefined,
+      },
+      outputTokenDetails: {
+        textTokens: 45,
+        reasoningTokens: undefined,
+      },
+    });
+    expect(withoutReasoning).toEqual({
+      inputTokens: 100,
+      outputTokens: 45,
+    });
+    expect('reasoningTokens' in withoutReasoning!).toBe(false);
   });
 
   test('returns undefined when input or output tokens are missing', () => {
@@ -48,6 +93,28 @@ describe('extractUsage', () => {
         },
       }),
     ).toBeUndefined();
+  });
+  test('tokenUsageSchema parses legacy and reasoning-token usage objects', () => {
+    expect(
+      tokenUsageSchema.parse({ inputTokens: 1000, outputTokens: 200 }),
+    ).toEqual({
+      inputTokens: 1000,
+      outputTokens: 200,
+    });
+    expect(
+      tokenUsageSchema.parse({
+        inputTokens: 100,
+        outputTokens: 45,
+        reasoningTokens: 0,
+      }),
+    ).toEqual({ inputTokens: 100, outputTokens: 45, reasoningTokens: 0 });
+    expect(
+      tokenUsageSchema.parse({
+        inputTokens: 1000,
+        outputTokens: 1558,
+        reasoningTokens: 1014,
+      }),
+    ).toEqual({ inputTokens: 1000, outputTokens: 1558, reasoningTokens: 1014 });
   });
 });
 

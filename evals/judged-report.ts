@@ -61,7 +61,11 @@ function formatUsage(usage: TokenUsage | undefined) {
   const cached = usage.cachedInputTokens
     ? ` (${usage.cachedInputTokens} cached)`
     : '';
-  return `${usage.inputTokens} input${cached} and ${usage.outputTokens} output tokens`;
+  const reasoning =
+    usage.reasoningTokens !== undefined
+      ? ` (${usage.reasoningTokens} reasoning)`
+      : '';
+  return `${usage.inputTokens} input${cached} and ${usage.outputTokens} output${reasoning} tokens`;
 }
 
 function judgeSpend(

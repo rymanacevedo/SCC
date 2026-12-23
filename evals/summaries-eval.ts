@@ -19,6 +19,7 @@ import {
   actualCostUsd,
   extractUsage,
   type TokenUsage,
+  tokenUsageSchema,
   worstCaseCostUsd,
 } from './cost.ts';
 import {
@@ -77,12 +78,6 @@ const ABBREVIATIONS = [
   'jr.',
   'sr.',
 ];
-
-export const tokenUsageSchema = z.object({
-  inputTokens: z.number(),
-  outputTokens: z.number(),
-  cachedInputTokens: z.number().optional(),
-});
 
 export const errorSchema = z.object({
   status: z.literal('error'),

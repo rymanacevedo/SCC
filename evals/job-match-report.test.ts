@@ -84,6 +84,32 @@ test('shows cached token discounts and free-tier judge in actual eval spend', ()
   expect(text).toContain('10000 input (8000 cached) and 2000 output tokens');
 });
 
+test('shows reasoning tokens when reported, including 0, and omits them when undefined', () => {
+  const text = report(
+    samples.map((sample, index): Sample => {
+      if (index === 0)
+        return {
+          ...sample,
+          usage: {
+            inputTokens: 10_000,
+            outputTokens: 1558,
+            reasoningTokens: 1014,
+          },
+        };
+      if (index === 1)
+        return {
+          ...sample,
+          usage: { inputTokens: 100, outputTokens: 45, reasoningTokens: 0 },
+        };
+      return sample;
+    }),
+  );
+
+  expect(text).toContain('10000 input and 1558 output (1014 reasoning) tokens');
+  expect(text).toContain('100 input and 45 output (0 reasoning) tokens');
+  expect(text).toContain('10000 input and 2000 output tokens');
+});
+
 test('names incomplete samples instead of leaving them out', () => {
   const text = report(samples.slice(1));
 

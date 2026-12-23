@@ -111,6 +111,7 @@ describe('runJobMatchEval', () => {
 
     expect(generator.doGenerateCalls).toHaveLength(30);
     expect(generator.doGenerateCalls[0]?.maxOutputTokens).toBe(6000);
+    expect(generator.doGenerateCalls[0]?.reasoning).toBe('low');
   });
 
   test('keeps the raw output that the Worker would have cleaned up', async () => {
@@ -451,6 +452,54 @@ describe('openRun', () => {
       samples,
     );
     expect((await openRun(join(dir, 'two'), identity)).samples).toEqual([]);
+  });
+
+  test('parses saved samples both without and with reasoningTokens', async () => {
+    const dir = await tempDir();
+    const runDir = join(dir, 'compat');
+    const saved = await openRun(runDir, identity);
+    const samples: Sample[] = [
+      {
+        fixture: 'denver-warehouse',
+        repetition: 1,
+        latencyMs: 1000,
+        usage: { inputTokens: 500, outputTokens: 200 },
+        judgeUsage: { inputTokens: 300, outputTokens: 100 },
+        generation: { status: 'completed', analysis: noMatches },
+        judgement: { status: 'completed', scores: topScores },
+      },
+      {
+        fixture: 'denver-warehouse',
+        repetition: 2,
+        latencyMs: 1200,
+        usage: { inputTokens: 500, outputTokens: 1558, reasoningTokens: 1014 },
+        judgeUsage: { inputTokens: 300, outputTokens: 45, reasoningTokens: 0 },
+        generation: { status: 'completed', analysis: noMatches },
+        judgement: { status: 'completed', scores: topScores },
+      },
+    ];
+
+    await saved.save(samples);
+
+    const reopened = await openRun(runDir, identity);
+    expect(reopened.samples[0]?.usage).toEqual({
+      inputTokens: 500,
+      outputTokens: 200,
+    });
+    expect(reopened.samples[0]?.judgeUsage).toEqual({
+      inputTokens: 300,
+      outputTokens: 100,
+    });
+    expect(reopened.samples[1]?.usage).toEqual({
+      inputTokens: 500,
+      outputTokens: 1558,
+      reasoningTokens: 1014,
+    });
+    expect(reopened.samples[1]?.judgeUsage).toEqual({
+      inputTokens: 300,
+      outputTokens: 45,
+      reasoningTokens: 0,
+    });
   });
 
   test.each(['generator', 'judge', 'fingerprint'])(

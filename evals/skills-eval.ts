@@ -21,6 +21,7 @@ import {
   actualCostUsd,
   extractUsage,
   type TokenUsage,
+  tokenUsageSchema,
   worstCaseCostUsd,
 } from './cost.ts';
 import {
@@ -45,7 +46,6 @@ import {
   formatSeconds,
   formatTokenUsage,
   percentile,
-  tokenUsageSchema,
 } from './summaries-eval.ts';
 
 export const SKILLS_SECTION = 'skills';
