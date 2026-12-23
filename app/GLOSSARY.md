@@ -81,6 +81,10 @@ _Avoid_: editor, resume editor, rich-text editor
 A PDF or DOCX rendering of the Outline, produced on demand when the user asks for it.
 _Avoid_: download, generate
 
+**Resume completion time**:
+The active time spent building a new Resume from the first answer to the first click on Export PDF or Export DOCX. Later Exports and edits to a previously saved Resume do not count as new completions.
+_Avoid_: application time, session duration
+
 ## Personal history
 
 **Sign-in email**:
