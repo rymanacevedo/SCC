@@ -118,3 +118,9 @@ _Avoid_: fetcher, proxy, resource route, service
 - **Error telemetry**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#error-telemetry).
 - **User report**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#user-report). The Report an issue dialog sends only the page and the time.
 - **Report sanitizing**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#report-sanitizing). The browser's callers run it once before sending, so no free text leaves the browser.
+
+## Job matching
+
+- **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
+- **Match analysis**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#match-analysis).
+- **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Variant A split workbench renders Matched openings alongside the Preview without mutating the Resume.
