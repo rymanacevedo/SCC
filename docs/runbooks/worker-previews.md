@@ -22,7 +22,10 @@ Previews do not inherit production variables or secrets. The `previews` block in
 Durable Objects, `vars`, the `scc-preview` Flagship app
 `0b0122f0-aa2c-4794-ba3d-f63457b93915`, and `observability.enabled: false`).
 
-Set only the preview-specific values below on Previews Base:
+Set only the preview-specific values below on Previews Base. You can sync
+all secret values from Bitwarden's `scc-preview` project with
+`BWS_ACCESS_TOKEN=... bun run secrets:sync --target preview` (run `--dry-run`
+first; see [the Secrets Manager runbook](./secrets-manager.md)):
 
 1. **Dedicated OpenAI key (secret):** Create a separate API key with a tight
    spend cap and store it on Previews Base:
