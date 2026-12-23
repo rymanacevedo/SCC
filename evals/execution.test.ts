@@ -118,7 +118,7 @@ describe('classifyGenerationFailure', () => {
       'over_limit',
     );
     expect(
-      classifyGenerationFailure(new UpstreamTimeoutError('provider')),
+      classifyGenerationFailure(new UpstreamTimeoutError('provider', 15_000)),
     ).toBe('timeout');
     expect(classifyGenerationFailure(new NoOutputGeneratedError())).toBe(
       'invalid_output',
