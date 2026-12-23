@@ -46,7 +46,7 @@ import {
 import { createAdmin, dashboardSchema, redeemSchema } from './admin.ts';
 import { handleCspReport } from './csp-report.ts';
 import { handleFlagsRequest } from './flags-route.ts';
-import { adminDashboardEnabled, workerFlags } from './flags.ts';
+import { workerFlags } from './flags.ts';
 import {
   jobSearchBodyLimit,
   jsonBodyLimit,
@@ -260,17 +260,15 @@ export function createApiRouter(
   }
   function record(event: GenerationEvent) {
     if (!waitUntil) return;
-    waitUntil(
-      adminDashboardEnabled(env)
-        .then(async (enabled) => {
-          if (enabled)
-            await (env as Env).ADMIN.getByName('dashboard').record(event);
-        })
-        .catch(() => {
-          // oxlint-disable-next-line no-console
-          console.error({ category: 'admin_event_unavailable' });
-        }),
-    );
+    async function write() {
+      try {
+        await (env as Env).ADMIN.getByName('dashboard').record(event);
+      } catch {
+        // oxlint-disable-next-line no-console
+        console.error({ category: 'admin_event_unavailable' });
+      }
+    }
+    waitUntil(write());
   }
   async function recorded<T>(
     activity: Generation,
@@ -479,13 +477,7 @@ export function createApiRouter(
       ],
     },
   );
-  const requirePersonalHistory: Middleware = async (_, next) =>
-    (await workerFlags(env)).personalHistory
-      ? next()
-      : apiError(404, 'Not found');
   const personalHistory = createPersonalHistory(env);
-  const requireAdminDashboard: Middleware = async (_, next) =>
-    (await adminDashboardEnabled(env)) ? next() : apiError(404, 'Not found');
   const admin = createAdmin(env, personalHistory);
   register(
     EXPORT_PATH,
@@ -495,7 +487,6 @@ export function createApiRouter(
     serverErrors('Failed to record export'),
     {
       guards: () => [
-        requireAdminDashboard,
         createBudgetGuard(env, EXPORT_PATH, {
           pool: 'exports',
           dailyUnits: 10000,
@@ -513,7 +504,6 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => admin.link(data, request),
     AUTH_ERROR_POLICY,
-    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.redeem,
@@ -521,7 +511,6 @@ export function createApiRouter(
     authBodyLimit,
     (data) => admin.redeem(data),
     AUTH_ERROR_POLICY,
-    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.dashboard,
@@ -529,7 +518,6 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => admin.dashboard(data, request),
     serverErrors('Failed to read dashboard'),
-    { guards: () => [requireAdminDashboard] },
   );
   register(
     ADMIN_PATHS.logout,
@@ -544,7 +532,6 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => personalHistory.requestCode(data, request),
     AUTH_ERROR_POLICY,
-    { guards: () => [requirePersonalHistory] },
   );
   register(
     AUTH_PATHS.verifyCode,
@@ -552,7 +539,6 @@ export function createApiRouter(
     authBodyLimit,
     (data, request) => personalHistory.verifyCode(data, request),
     AUTH_ERROR_POLICY,
-    { guards: () => [requirePersonalHistory] },
   );
   register(
     AUTH_PATHS.cancelCode,

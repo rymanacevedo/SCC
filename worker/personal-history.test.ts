@@ -17,7 +17,6 @@ import { OWNER_HEADER } from '../shared/schemas/timeline.ts';
 import { CHALLENGE_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
 import {
-  historyFlags,
   contractRequest as bareRequest,
   createMemoryResumeTimeline,
   unlimitedBudget,
@@ -80,7 +79,6 @@ function createTimelines() {
 function environment(overrides: Record<string, unknown> = {}) {
   return {
     ALLOWED_COUNTRIES: 'US',
-    FLAGS: historyFlags,
     EMAIL_HASH_PEPPER: PEPPER,
     RESEND_API_KEY: 're_contract_key',
     TURNSTILE_SITE_KEY: 'public',
@@ -95,20 +93,6 @@ function environment(overrides: Record<string, unknown> = {}) {
 function api(overrides?: Record<string, unknown>) {
   return createApiRouter(environment(overrides));
 }
-
-test('the off flag rejects new sign-ins before sending mail or issuing sessions', async () => {
-  const router = api({ FLAGS: { getBooleanValue: async () => false } });
-  for (const [path, body] of [
-    [AUTH_PATHS.requestCode, { email: EMAIL }],
-    [
-      AUTH_PATHS.verifyCode,
-      { email: EMAIL, challengeId: 'challenge', code: '123456' },
-    ],
-  ] as const) {
-    expect((await router.fetch(contractRequest(path, body))).status).toBe(404);
-  }
-  expect(sent).toHaveLength(0);
-});
 
 beforeEach(() => {
   now = START;
@@ -231,8 +215,9 @@ test('a configured Resend base URL receives the Verification code email instead 
 });
 
 test('requesting a code emails a minimal message and stores only a salted challenge', async () => {
-  const { response, challengeId, code } =
-    await requestCode('  Ada@Example.COM ');
+  const { response, challengeId, code } = await requestCode(
+    '  Ada.Test@Example.COM ',
+  );
   expect(response.status).toBe(200);
   expect(response.headers.get('Set-Cookie')).toBeNull();
   expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -254,7 +239,7 @@ test('requesting a code emails a minimal message and stores only a salted challe
   expect(body.from).toBe(
     'SCC Resume Builder <login@auth.avocadotechgroup.com>',
   );
-  expect(body.to).toEqual([EMAIL]);
+  expect(body.to).toEqual(['ada.test@example.com']);
   expect(body.subject).toBe('Your SCC verification code');
   const shown = `${code.slice(0, 3)} ${code.slice(3)}`;
   expect(body.text).toContain(shown);
@@ -277,7 +262,7 @@ test('requesting a code emails a minimal message and stores only a salted challe
   });
   const dump = JSON.stringify([name, stored]);
   expect(dump).not.toContain(code);
-  expect(dump.toLowerCase()).not.toContain('ada');
+  expect(dump.toLowerCase()).not.toContain('ada.test');
   expect(timelines.alarmAt(name)).toBe(START + 15 * MINUTE_MS);
 });
 

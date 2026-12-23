@@ -212,7 +212,7 @@ export function createUserStorage(
     const saved = save({ ...createEnvelope(), user: parsed.data });
     if (saved.ok) {
       try {
-        clearCompletionTimer(storage(), false);
+        clearCompletionTimer(storage());
       } catch {}
     }
     return saved;

@@ -321,14 +321,7 @@ for (const [name, user, next] of [
   });
 }
 
-test('the admin route checks the current rollout independently of Personal history', async () => {
+test('the admin sign-in page is available without a rollout check', async () => {
   const { router } = setup();
-  const status = async () =>
-    (await router.fetch(builderRequest('/admin'))).status;
-  await withRollout({ personalHistory: true }, async () => {
-    expect(await status()).toBe(404);
-  });
-  await withRollout({ adminDashboard: true }, async () => {
-    expect(await status()).toBe(200);
-  });
+  expect((await router.fetch(builderRequest('/admin'))).status).toBe(200);
 });

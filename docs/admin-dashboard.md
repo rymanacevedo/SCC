@@ -1,15 +1,8 @@
 # SCC admin dashboard
 
-The `adminDashboard` Flagship key defaults to off. Off or unavailable means the page, new links, redemption and dashboard reads return 404 and new activity stops recording. Sign-out and scheduled cleanup remain available. Existing sessions and links retain their normal expiry. Disabling the flag does not clear data already displayed in an open tab. The next dashboard request clears it.
+The sign-in page is public. Dashboard reads require a valid admin session. Generation and Export activity is recorded independently of admin sign-in.
 
-Use the default variation to roll out or pause the feature independently of Personal history.
-
-```sh
-bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 adminDashboard --variation on
-bunx wrangler flagship flags set 60edd5e7-cc0b-4bb1-a9cd-db6decd34208 adminDashboard --variation off
-```
-
-Open `/admin` on the HTTPS origin in `ADMIN_ORIGIN`. The Worker uses the existing Turnstile, email budget, suppression and Resend settings, independently of the Personal history flag. Use the production origin for sign-in. Preview hosts cannot request links for production.
+Open `/admin` on the HTTPS origin in `ADMIN_ORIGIN`. The Worker uses the existing Turnstile, email budget, suppression and Resend settings. Use the production origin for sign-in. Preview hosts cannot request links for production.
 
 The seeded administrator is the SHA-256 digest of the trimmed lowercase address in `worker/admin.ts`, and additional production-only administrators are configured as comma-separated SHA-256 digests of trimmed lowercase addresses in `ADMIN_EMAIL_DIGESTS` (top-level `wrangler.jsonc` `vars`, omitted from `previews.vars`). This keeps literal addresses out of the source. Mailbox access is required. A link expires after 15 minutes. The page clears the URL fragment and exchanges it for a separate one-hour HttpOnly session. Signing out revokes that session. Changing the seed or `ADMIN_EMAIL_DIGESTS` does not revoke outstanding links or sessions.
 
@@ -23,7 +16,7 @@ The seeded administrator is the SHA-256 digest of the trimmed lowercase address 
 - Export reporting is best effort. A network or server error gets one retry. A blocked or offline request can leave a click uncounted. A separate request budget limits the public reporting endpoint. Report failures do not block exports.
 - **Resume completion time** measures active time spent building a new Resume from the first answer (typing, selecting an answer, or accepting a Suggestion) to the first click on Export PDF or Export DOCX, even if rendering fails. Browsing before the first answer is excluded; Preview review, Revisits, and waits for Suggestions count under the same activity rules.
 - The timer pauses immediately when the tab is hidden and counts at most 5 minutes of inactivity after the last interaction while visible, resuming on the next interaction in the visible builder or Preview. A 30-minute visible break contributes 5 minutes; a hidden break contributes zero. Accumulated time persists across same-tab navigation, refresh, and sign-in to save the same Resume while excluding time away, and clears on start over, sign-out, session wipe, or replacement with saved work.
-- Reopened saved Resumes, incomplete measurements, builds already underway when the `adminDashboard` flag is enabled, later revisions, and builds exceeding 8 active hours (discarded before rounding) are excluded. Valid durations are rounded locally to the nearest whole minute with a minimum of 1 (`1`–`480`). Duplicate clicks, format switches, and retries cannot replace the original duration, and a failed report discards the measurement instead of carrying it to a revision.
+- Reopened saved Resumes, incomplete measurements, builds already underway without a timer, later revisions, and builds exceeding 8 active hours (discarded before rounding) are excluded. Valid durations are rounded locally to the nearest whole minute with a minimum of 1 (`1`–`480`). Duplicate clicks, format switches, and retries cannot replace the original duration, and a failed report discards the measurement instead of carrying it to a revision.
 - The browser sends only the integer `durationMinutes` with the existing Export report—no identifiers, precise timestamps, interaction histories, or extra requests. Events remain hour-rounded UTC and expire after 30 days. Existing SQLite rows stay readable with `duration_minutes` defaulting to `NULL` and display as `—` in the Activity log. The overview card reports the median and timed completion count for the selected 1, 7, or 30 UTC calendar days by Export date, unaffected by activity filters or pagination, showing `—` and `No timed completions` when none exist.
 
 Deploy with the v5 SQLite Durable Object migration and the `ADMIN` binding in `wrangler.jsonc`. If reverting the UI, retain the migration and class until the data can be retired deliberately.

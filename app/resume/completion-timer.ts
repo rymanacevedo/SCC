@@ -4,7 +4,6 @@ import {
   MIN_COMPLETION_MINUTES,
 } from '../../shared/exports.ts';
 import { APP_ROUTE_PATTERNS } from '../../shared/routes.ts';
-import { flags } from '../flags.ts';
 
 export const COMPLETION_TIMER_KEY = 'scc:completion-timer';
 export const IDLE_CAP_MS = 5 * 60_000;
@@ -40,22 +39,10 @@ type ReadResult =
   | { kind: 'corrupt' }
   | { kind: 'unavailable' };
 
-const resetListeners = new Set<() => void>();
-
-export function onCompletionTimerReset(listener: () => void): () => void {
-  resetListeners.add(listener);
-  return () => {
-    resetListeners.delete(listener);
-  };
-}
-
-export function clearCompletionTimer(storage: Storage, notify = true) {
+export function clearCompletionTimer(storage: Storage) {
   try {
     storage.removeItem(COMPLETION_TIMER_KEY);
   } catch {}
-  if (notify) {
-    for (const listener of resetListeners) listener();
-  }
 }
 
 export function roundDurationMinutes(ms: number): number | undefined {
@@ -193,10 +180,7 @@ export interface CompletionTimerOptions {
   target?: () => EventTarget;
   navigation?: () => EventTarget | undefined;
   pathname?: () => string;
-  enabled?: () => boolean;
-  subscribeFlags?: (listener: (enabled: boolean) => void) => () => void;
   hasContent?: () => boolean;
-  listenResets?: boolean;
 }
 
 export function createCompletionTimer({
@@ -206,14 +190,9 @@ export function createCompletionTimer({
   target = () => window,
   navigation = () => (window as { navigation?: EventTarget }).navigation,
   pathname = () => window.location.pathname,
-  enabled = () => flags.current().adminDashboard,
-  subscribeFlags = (listener) =>
-    flags.subscribe((next) => listener(next.adminDashboard)),
   hasContent = () => defaultHasContent(storage()),
-  listenResets = false,
 }: CompletionTimerOptions = {}) {
   let stopListening: (() => void) | undefined;
-  let answeredWhileDisabled = false;
 
   const isVisible = () => page().visibilityState === 'visible';
   const onTrackedPath = () => isBuilderOrPreviewPath(pathname());
@@ -249,7 +228,6 @@ export function createCompletionTimer({
   }
 
   function pause() {
-    if (!enabled()) return;
     const current = readState();
     if (current.kind === 'corrupt') {
       markIneligible();
@@ -271,14 +249,6 @@ export function createCompletionTimer({
 
   function recordInteraction(isAnswer: boolean) {
     if (!onTrackedPath()) return;
-    if (!enabled()) {
-      if (isAnswer) {
-        const current = readState();
-        if (current.kind !== 'ok' || current.state.status !== 'running')
-          answeredWhileDisabled = true;
-      }
-      return;
-    }
     if (!isVisible()) return;
     const at = now();
     if (!isValidTime(at)) {
@@ -293,7 +263,7 @@ export function createCompletionTimer({
     }
     if (current.kind === 'absent') {
       if (!isAnswer) return;
-      if (answeredWhileDisabled || hasContent()) {
+      if (hasContent()) {
         markIneligible();
         return;
       }
@@ -319,29 +289,7 @@ export function createCompletionTimer({
     });
   }
 
-  function handleFlagChange(isEnabled: boolean) {
-    if (!isEnabled) {
-      removeState();
-      return;
-    }
-    const current = readState();
-    if (current.kind === 'unavailable') return;
-    if (current.kind === 'corrupt') {
-      markIneligible();
-      return;
-    }
-    if (current.kind === 'absent' && (answeredWhileDisabled || hasContent())) {
-      markIneligible();
-    }
-  }
-
-  function clear() {
-    answeredWhileDisabled = false;
-    removeState();
-  }
-
   function stop(): number | undefined {
-    if (!enabled()) return undefined;
     const current = readState();
     if (current.kind === 'corrupt') {
       markIneligible();
@@ -363,8 +311,7 @@ export function createCompletionTimer({
     stopListening?.();
     const initial = readState();
     if (initial.kind === 'corrupt') {
-      if (enabled()) markIneligible();
-      else removeState();
+      markIneligible();
     } else if (initial.kind === 'ok' && initial.state.status === 'running') {
       // Fresh JS boot (e.g. after refresh): never add time spent away.
       writeState({
@@ -400,12 +347,6 @@ export function createCompletionTimer({
     win.addEventListener('pagehide', pause);
     win.addEventListener('popstate', onNavigate);
     nav?.addEventListener('navigatesuccess', onNavigate);
-    const stopFlags = subscribeFlags(handleFlagChange);
-    const stopResets = listenResets
-      ? onCompletionTimerReset(() => {
-          answeredWhileDisabled = false;
-        })
-      : () => {};
 
     stopListening = () => {
       doc.removeEventListener('input', onAnswerEvent, options);
@@ -417,8 +358,6 @@ export function createCompletionTimer({
       win.removeEventListener('pagehide', pause);
       win.removeEventListener('popstate', onNavigate);
       nav?.removeEventListener('navigatesuccess', onNavigate);
-      stopFlags();
-      stopResets();
     };
   }
 
@@ -432,9 +371,9 @@ export function createCompletionTimer({
     recordActivity: () => recordInteraction(false),
     pause,
     stop,
-    clear,
+    clear: removeState,
   };
 }
 
 export type CompletionTimer = ReturnType<typeof createCompletionTimer>;
-export const completionTimer = createCompletionTimer({ listenResets: true });
+export const completionTimer = createCompletionTimer();
