@@ -139,3 +139,35 @@ covers.
       enforced before creating a challenge or sending email;
     - unverified `request-code` responses reveal nothing about whether the
       address has an existing `Resume timeline` or pending challenge.
+- **Suppressed-address disclosure on `request-code`**
+  (#369, [Worker ADR-0007](worker/docs/adr/0007-email-suppression-per-hash-object.md)).
+  - **Accepted:** `POST /api/auth/request-code` checks `EmailSuppression`
+    before reserving the global daily send unit, creating a `Verification
+    challenge`, or calling Resend, and answers `422` with `code: 'suppressed'`
+    so a person whose address hard-bounced or complained is asked to try a
+    different email address instead of waiting for a code that will never
+    arrive (required by #369). A Turnstile-verified caller can therefore
+    observe whether a `Sign-in email` is currently suppressed.
+  - **Covers:** disclosure findings where `422 { code: 'suppressed' }` on
+    `request-code` lets a Turnstile-verified caller tell whether an address
+    previously bounced or generated a complaint.
+  - **Does not cover:** probing suppression without a fresh `email-code`
+    Turnstile token; bypassing per-network or per-address rate limits;
+    distinguishing a hard bounce from a spam complaint; revealing whether an
+    address has an existing `Resume timeline` or pending `Verification
+    challenge`; storing or logging raw email addresses or suppression reasons;
+    or exposing any separate suppression-lookup route.
+  - **Bounds:**
+    - every `request-code` requires a fresh Turnstile token scoped to action
+      `email-code` and fails closed (`503`) on Turnstile outages;
+    - per-network limits (10/min, 60/hour) and per-address limits (60 s
+      default cooldown, 5/hour, 10/24-hour sliding window) run before the
+      suppression check, and a suppressed refusal refunds only the address's
+      cooldown and count (the network keeps its count);
+    - `EmailSuppression` returns a boolean only, so responses and logs
+      (`email_suppressed_refused`) never distinguish `hard_bounce` from
+      `complaint` or reveal whether a `Resume timeline` exists;
+    - no `Verification challenge` is created, no `EMAIL_DAILY_LIMIT` unit is
+      reserved, and Resend is not called for a suppressed address; a missing
+      `EMAIL_SUPPRESSION` binding or Durable Object error fails closed with
+      `500` after refunding the address's cooldown.
