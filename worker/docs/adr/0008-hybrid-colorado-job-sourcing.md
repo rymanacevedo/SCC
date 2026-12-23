@@ -1,6 +1,6 @@
 # ADR-0008: Hybrid Colorado job sourcing behind a provider-agnostic adapter
 
-- **Status:** Accepted — revised 2026-12-23 (implementation pending)
+- **Status:** Accepted — revised 2026-12-23
 - **Date:** 2026-12-23
 - **Context scope:** Worker (`worker`)
 
@@ -47,7 +47,7 @@ Primary-source research (#326, #327, #393) and live Colorado smoke testing (#394
 - Hard structural zero-hallucination guarantee on titles, employers, salaries, locations, and URLs.
 - Keeps v1 strictly at `$0/mo` fixed cost on stock Cloudflare Workers with zero static-IP egress proxy infrastructure and zero visitor IP/UA forwarding.
 - Delivers full descriptions and `direct_employer` URLs during JSearch's 200 req/mo free quota, then degrades seamlessly to Jooble + USAJOBS via DO-backed cooldowns with zero extra hot-path subrequests.
-- Parallel `Promise.allSettled` retrieval isolates single-provider outages and preserves federal direct-URL Colorado Openings even if both private-sector providers are exhausted or degraded.
+- Querying USAJOBS and the private-sector tier in parallel, with each tier's failures caught on their own, isolates single-provider outages and preserves federal direct-URL Colorado Openings even if both private-sector providers are exhausted or degraded.
 - Provider-agnostic adapter and provenance fields allow Honest Jobs (COFCH) or JSearch Pro to drop in without rewriting the frontend.
 
 **Negative / costs**

@@ -31,10 +31,10 @@ The middleware that replaces CORS now that UI and API share one origin: rejects 
 The per-route byte cap on an `/api/*` JSON request body, sized from the route's schema limits so every valid payload reaches validation while oversized payloads are rejected without buffering (see [ADR-0004](docs/adr/0004-bounded-json-body-limits.md)).
 
 ### Generated output limit
-The server-side size cap enforced on every Section generator's returned items and text before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The server-side size cap enforced on the items and text every Section generator and Match analysis returns, before the Worker responds (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ### Output-token limit
-The per-Section ceiling on tokens a model may produce for one generation, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
+The ceiling on tokens a model may produce for one generation, set per Section and for Match analysis, sized to leave room for reasoning tokens as well as visible output (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 
 ## Reporting
 
@@ -93,7 +93,7 @@ A real, externally retrieved Colorado job opportunity whose factual fields come 
 _Avoid_: listing, posting, job result
 
 ### Job provider
-A deterministic external source adapter that returns normalized Openings for a Colorado query.
+A deterministic external source adapter that returns normalized Openings for a Colorado query. There are three: USAJOBS for federal Openings, and JSearch then Jooble for private-sector ones. Each gets one attempt under its own deadline (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md) and [ADR-0008](docs/adr/0008-hybrid-colorado-job-sourcing.md)).
 _Avoid_: scraper, feed client, job API
 
 ### Provider cooldown
@@ -109,7 +109,7 @@ A normalized Opening that passed the deterministic checks (https link, not expir
 _Avoid_: raw job, prospect
 
 ### Match analysis
-The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts.
+The bounded AI assessment of how a Resume fits an Opening—fit level, fit rationale, matched skills, and qualification gaps—joined to the Opening without altering its source facts. One model call assesses all Candidate openings of a search, with a 15-second deadline and no retry (see [ADR-0003](docs/adr/0003-upstream-bounds-and-cancellation.md)).
 _Avoid_: AI summary, ranking result, job recommendation
 
 ### Matched opening
