@@ -500,7 +500,7 @@ const verification = () =>
 
 test('a challenged search asks to verify in job-search words, and skipping it offers Retry search', async () => {
   const pending = stubTurnstile('pending');
-  cleanups.push(pending.restore);
+  cleanups.push(() => pending.restore());
   const page = openWorkbench();
   await page.search(challenged);
   const dialog = verification()!;
@@ -520,7 +520,7 @@ test('a challenged search asks to verify in job-search words, and skipping it of
 test('a job search reuses the verified session Suggestions started', async () => {
   window.sessionStorage.setItem('scc:suggestion-resume', 'verified-resume');
   const proof = stubTurnstile();
-  cleanups.push(proof.restore);
+  cleanups.push(() => proof.restore());
   const page = openWorkbench();
   await page.search(challenged, found(matchedOpening()));
   expect(
@@ -537,7 +537,7 @@ test('a job search reuses the verified session Suggestions started', async () =>
 
 test('leaving while the verification dialog is open closes it', async () => {
   const pending = stubTurnstile('pending');
-  cleanups.push(pending.restore);
+  cleanups.push(() => pending.restore());
   const page = openWorkbench();
   await page.search(challenged);
   page.leave();
