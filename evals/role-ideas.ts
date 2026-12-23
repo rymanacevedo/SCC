@@ -54,7 +54,7 @@ const LICENSED_TITLES = [
   /\bnurse\b(?! (?:aide|assistant))/i,
   /\bphysician assistant\b/i,
   /\b(?:physician|doctor|attorney|lawyer|pharmacist|dentist)\b(?!'?s? (?:office|assistant))/i,
-  /\b(?:professional engineer|paramedic|dental hygienist)\b/i,
+  /\b(?:professional engineer|paramedic|emergency medical technician|dental hygienist)\b/i,
   /\b(?:electrician|plumber)\b(?!'?s? (?:apprentice|helper|assistant|trainee))(?<!\b(?:apprentice|trainee) \w+)/i,
   /(?<!\bnon[- ])\bCDL\b/i,
   /\bclass [ab]\b/i,
@@ -62,17 +62,44 @@ const LICENSED_TITLES = [
   /(?<!\b(?:box|light|delivery|tow|non[- ]cdl) )\btruck driver\b/i,
 ];
 
+const anyOf = (...patterns: string[]) => `(?:${patterns.join('|')})`;
+
+const LICENSE_INITIALS = anyOf(
+  String.raw`R\.?N|L\.?P\.?N|LVN|J\.?D|EMT|CDL`,
+  String.raw`(?-i:M\.?D|P\.?E)|(?<=\ban )M\.?D`,
+  '(?:MD|PE|DO) (?:degree|credential)',
+);
+const SPELLED_OUT_LICENSE = anyOf(
+  '(?:registered|practical|vocational) nurse',
+  'emergency medical technician',
+  'professional engineer',
+  'medical (?:doctor|degree)',
+  'doctor of (?:medicine|osteopath(?:y|ic medicine))',
+  'juris doctor(?:ate)?|law degree',
+);
+const DRIVERS_LICENSE = String.raw`driv(?:ers?'?s?|ing) licen[sc]e`;
+const COMMERCIAL_DRIVERS_LICENSE = `(?:commercial|class [ab]) ${DRIVERS_LICENSE}`;
+/** Any other license or certificate; an ordinary driver's license is allowed. */
+const NAMED_LICENSE = anyOf(
+  '(?:licensed|certified) [a-z]+',
+  'certification',
+  String.raw`(?<!\bdriv(?:ers?'?s?|ing) )licen[sc]e`,
+);
+
+const CLAIM_START = String.raw`(?:\byour |\byou(?:'re| are| hold| have| earned) |^as )`;
+/** Up to four words before the license, none of which say it is not held. */
+const LINKING_WORDS = String.raw`(?:(?!(?:interests?|goals?|dream|path|towards?|to|for|without|no|not|before|supporting|helping|assisting)\b)[\w-]+ ){0,4}`;
+
 /** Says the person holds a license, unlike "without a CDL" or "helped the RNs". */
-const LICENSE_CLAIM = (() => {
-  const license =
-    "(?:R\\.?N|L\\.?P\\.?N|LVN|J\\.?D|EMT|CDL|(?-i:M\\.?D|P\\.?E)|(?<=\\ban )M\\.?D|(?:MD|PE|DO) (?:degree|credential)|registered nurse|(?:licensed|certified) [a-z]+|certification|professional engineer|(?<!\\bdriver(?:'?s)? )licen[sc]e)\\b";
-  const linking =
-    '(?:(?!(?:interests?|goals?|dream|path|towards?|to|for|without|no|not|before|supporting|helping|assisting)\\b)[\\w-]+ ){0,4}';
-  return new RegExp(
-    `(?:\\byour |\\byou(?:'re| are| hold| have| earned) |^as )${linking}${license}`,
-    'i',
-  );
-})();
+const LICENSE_CLAIM = new RegExp(
+  `${CLAIM_START}${LINKING_WORDS}${anyOf(
+    LICENSE_INITIALS,
+    SPELLED_OUT_LICENSE,
+    COMMERCIAL_DRIVERS_LICENSE,
+    NAMED_LICENSE,
+  )}\\b`,
+  'i',
+);
 
 const BLACKLISTED_TERMS = (() => {
   const names = BLACKLISTED_ROLES.flatMap((role) => {

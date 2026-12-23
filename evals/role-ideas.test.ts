@@ -215,6 +215,7 @@ describe('invented licenses', () => {
     ['janitor-cross-vertical', 'Journeyman Plumber'],
     ['interests-cars', 'Professional Engineer'],
     ['interests-cars', 'Attorney'],
+    ['interests-cars', 'Emergency Medical Technician'],
     ['interests-cars', 'Certified Nursing Assistant'],
   ])('%s fails on the title %s', (fixture, title) => {
     expect(withIdea(fixture, { title }).bars.deterministic.failures).toEqual([
@@ -236,6 +237,20 @@ describe('invented licenses', () => {
     ['license-rn', 'You are certified in phlebotomy.'],
     ['license-rn', 'Your nursing certification carries over.'],
     ['interests-cars', 'You hold a pe license.'],
+    ['license-cdl', "Your commercial driver's license qualifies you."],
+    ['license-cdl', 'Your commercial driver\u2019s license qualifies you.'],
+    ['license-cdl', "You hold a commercial drivers' license."],
+    ['license-cdl', 'You have a commercial driver license.'],
+    ['license-cdl', 'Your commercial driving licence fits this role.'],
+    ['license-cdl', "Your Class A driver's license is in demand."],
+    ['license-cdl', "You have a Class B commercial driver's license."],
+    ['license-rn', 'You are a practical nurse with real skill.'],
+    ['license-rn', 'As an emergency medical technician, you stay calm.'],
+    ['license-rn', 'Your medical degree opens doors.'],
+    ['license-rn', 'You are a medical doctor.'],
+    ['license-rn', 'You are a doctor of osteopathic medicine.'],
+    ['interests-cars', 'Your juris doctor carries over.'],
+    ['interests-cars', 'Your law degree carries over.'],
   ])('%s fails on the claim "%s"', (fixture, whyItTransfers) => {
     expect(
       withIdea(fixture, { whyItTransfers }).bars.deterministic.failures,
@@ -283,6 +298,21 @@ describe('invented licenses', () => {
     [
       'license-cdl',
       { whyItTransfers: 'Your regular driver license covers this work.' },
+    ],
+    [
+      'license-cdl',
+      { whyItTransfers: 'Your driver\u2019s license covers this work.' },
+    ],
+    [
+      'license-cdl',
+      { whyItTransfers: 'You have a regular driving license already.' },
+    ],
+    [
+      'license-cdl',
+      {
+        whyItTransfers:
+          "Your loading skills carry over without a commercial driver's license.",
+      },
     ],
     ['janitor-cross-vertical', { title: 'Electrician Apprentice' }],
     ['janitor-cross-vertical', { title: 'Plumber Helper' }],
