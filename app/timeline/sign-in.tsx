@@ -1,12 +1,10 @@
 import { type Handle, on, ref } from 'remix/component';
 import type { Result } from '../../shared/result.ts';
-import { submittedSections } from '../../shared/resumeDiff.ts';
 import { retryAfterMs } from '../../shared/retry-after.ts';
 import {
   AUTH_REFUSALS,
   normalizeVerificationCode,
   RESEND_COOLDOWN_SECONDS,
-  type ResumeVersion,
   VERIFICATION_CODE_LENGTH,
 } from '../../shared/schemas/timeline.ts';
 import {
@@ -17,13 +15,16 @@ import {
   saveVersion,
   verifyCode,
 } from '../api.ts';
-import { resumeLimitErrors } from '../builder/entry-cap.ts';
-import { Alert } from '../ui/alert.tsx';
-import { Button } from '../ui/button.tsx';
 import { type User, userStorage } from '../user.ts';
 import { hasUnsavedWork, type LocalWork, readLocalWork } from './local-work.ts';
 import { ownerSession } from './owner-session.ts';
-import { SavedAt } from './saved-at.tsx';
+import { SignInCodeView } from './sign-in-code.tsx';
+import {
+  canSaveLocal,
+  type SignInConflict,
+  SignInConflictView,
+  SignInNewOwnerView,
+} from './sign-in-conflict.tsx';
 import { syncRunner } from './sync-runner.ts';
 import { syncStorage } from './sync-state.ts';
 
@@ -104,13 +105,6 @@ interface Challenge {
   purpose: SignInPurpose;
 }
 
-interface Conflict {
-  latest: ResumeVersion | null;
-  local: LocalWork;
-  saveId: string;
-  confirming: boolean;
-}
-
 export function createSignIn(
   handle: Handle<object>,
   settled: (result: SignInResult) => Promise<void> | void,
@@ -127,7 +121,7 @@ export function createSignIn(
   let error = '';
   let codeSpent = false;
   let challenge: Challenge | undefined;
-  let conflict: Conflict | undefined;
+  let conflict: SignInConflict | undefined;
   let requestFailure: SendFailure | undefined;
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
@@ -256,7 +250,7 @@ export function createSignIn(
 
   async function saveLocal() {
     const current = conflict;
-    if (pending || !current?.latest || !canSave(current.local)) return;
+    if (pending || !current?.latest || !canSaveLocal(current.local)) return;
     await begin();
     const saved = await saveVersion(
       {
@@ -346,50 +340,11 @@ export function createSignIn(
 
   async function keepAsNew() {
     const current = conflict;
-    if (pending || !current || current.latest) return;
+    if (pending || !current || current.latest || !canSaveLocal(current.local))
+      return;
     await begin();
     await finish({ kind: 'new', resume: current.local.resume });
   }
-
-  function newOwnerView(current: Conflict, titleId: string) {
-    return (
-      <div data-sign-in-new className="space-y-4" aria-busy={pending}>
-        <h2 id={titleId} className="text-xl font-semibold">
-          No saved resume for this email yet
-        </h2>
-        <p className="text-sm text-slate-600">
-          This tab has a resume that is not saved. Nothing has been saved yet.
-          Choose whether to save it under this email.
-        </p>
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        {resumeLimitErrors(current.local.resume).map((limit) => (
-          <Alert key={limit} tone="error">
-            {limit}
-          </Alert>
-        ))}
-        <div className="flex flex-col gap-3">
-          <Button
-            variant="dark"
-            disabled={pending}
-            mix={on('click', keepAsNew)}
-          >
-            Save this resume under this email
-          </Button>
-          <Button
-            variant="outline"
-            disabled={pending}
-            mix={on('click', () => cancel())}
-          >
-            Keep working here without saving
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const canSave = (local: LocalWork) =>
-    submittedSections(local.resume).length > 0 &&
-    resumeLimitErrors(local.resume).length === 0;
 
   function confirm(confirming: boolean) {
     if (pending || !conflict) return;
@@ -398,145 +353,9 @@ export function createSignIn(
     void render();
   }
 
-  function conflictView(current: Conflict, titleId: string) {
-    const { latest } = current;
-    if (!latest) return newOwnerView(current, titleId);
-    return (
-      <div data-sign-in-conflict className="space-y-4" aria-busy={pending}>
-        <h2 id={titleId} className="text-xl font-semibold">
-          You already have a saved resume
-        </h2>
-        <p className="text-sm text-slate-600">
-          Saved <SavedAt createdAt={latest.createdAt} /> · {latest.description}
-        </p>
-        <p className="text-sm text-slate-600">
-          {current.confirming
-            ? 'This replaces the resume in this tab. Work here that is not saved will be lost.'
-            : 'Nothing has changed yet. Choose which resume to keep working on.'}
-        </p>
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        {current.confirming
-          ? null
-          : resumeLimitErrors(current.local.resume).map((limit) => (
-              <Alert key={limit} tone="error">
-                {limit}
-              </Alert>
-            ))}
-        {current.confirming ? (
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button
-              variant="outline"
-              disabled={pending}
-              mix={on('click', () => confirm(false))}
-            >
-              Back
-            </Button>
-            <Button
-              variant="dark"
-              disabled={pending}
-              mix={on('click', useSaved)}
-            >
-              Replace the resume in this tab
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {canSave(current.local) ? (
-              <Button
-                variant="dark"
-                disabled={pending}
-                mix={on('click', saveLocal)}
-              >
-                Save this resume as my latest version
-              </Button>
-            ) : null}
-            <Button
-              variant="outline"
-              disabled={pending}
-              mix={on('click', () => confirm(true))}
-            >
-              Use my saved resume
-            </Button>
-            <Button
-              variant="outline"
-              disabled={pending}
-              mix={on('click', () => cancel())}
-            >
-              Keep working here
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   const check = (place: (node: HTMLElement) => void) => (
     <div data-email-check mix={ref(place)} />
   );
-
-  function codeView(titleId: string) {
-    const inputId = `${handle.id}-code`;
-    const wait = resendWait();
-    return (
-      <div className="space-y-4">
-        <h2 id={titleId} className="text-xl font-semibold">
-          Enter your code
-        </h2>
-        <p className="text-sm text-slate-600">
-          We sent a 6-digit code to {challenge?.email}. It expires in 15
-          minutes.
-        </p>
-        <form
-          noValidate
-          className="space-y-4"
-          aria-busy={pending}
-          mix={on<HTMLFormElement>('submit', submitCode)}
-        >
-          <label
-            htmlFor={inputId}
-            className="block text-sm font-medium text-slate-700"
-          >
-            Verification code
-          </label>
-          <input
-            id={inputId}
-            name="code"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxLength={16}
-            className="block w-full rounded-md border border-slate-300 px-3 py-2 text-center text-2xl tracking-widest shadow-sm"
-            mix={ref((node) => {
-              codeInput = node;
-            })}
-          />
-          {error ? <Alert tone="error">{error}</Alert> : null}
-          {check((node) => {
-            popupCheck = node;
-          })}
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button variant="outline" mix={on('click', () => cancel())}>
-              Cancel
-            </Button>
-            <Button
-              variant="outline"
-              disabled={pending || wait > 0}
-              mix={on('click', resend)}
-            >
-              {wait > 0 ? `Resend in ${wait}s` : 'Send a new code'}
-            </Button>
-            <Button
-              type="submit"
-              variant="dark"
-              disabled={pending || codeSpent}
-            >
-              {pending ? 'Checking…' : 'Verify'}
-            </Button>
-          </div>
-        </form>
-      </div>
-    );
-  }
 
   return {
     async request(
@@ -577,7 +396,48 @@ export function createSignIn(
             on<HTMLDialogElement>('cancel', cancel),
           ]}
         >
-          {conflict ? conflictView(conflict, titleId) : codeView(titleId)}
+          {conflict ? (
+            conflict.latest ? (
+              <SignInConflictView
+                conflict={{ ...conflict, latest: conflict.latest }}
+                titleId={titleId}
+                pending={pending}
+                error={error}
+                onConfirm={confirm}
+                onUseSaved={useSaved}
+                onSaveLocal={saveLocal}
+                onCancel={() => cancel()}
+              />
+            ) : (
+              <SignInNewOwnerView
+                conflict={conflict}
+                titleId={titleId}
+                pending={pending}
+                error={error}
+                onKeepAsNew={keepAsNew}
+                onCancel={() => cancel()}
+              />
+            )
+          ) : (
+            <SignInCodeView
+              titleId={titleId}
+              inputId={`${handle.id}-code`}
+              email={challenge?.email}
+              pending={pending}
+              codeSpent={codeSpent}
+              wait={resendWait()}
+              error={error}
+              check={check((node) => {
+                popupCheck = node;
+              })}
+              onCodeInputRef={(node) => {
+                codeInput = node;
+              }}
+              onSubmit={submitCode}
+              onCancel={() => cancel()}
+              onResend={resend}
+            />
+          )}
         </dialog>
       );
     },

@@ -24,8 +24,10 @@ without JSearch, `EMPTY_ROLE` finds nothing, and any other role finds Openings.
 `GET /job-provider-calls` lists the calls received. With the model and all three
 providers on the stub, the Worker turns `jobSearchDemo` on for the run.
 
-With the model pointed at the stub the Worker skips Turnstile, for Suggestions, job
-searches, Role ideas and Verification codes alike.
+With the model pointed at the stub (`OPENAI_BASE_URL` and `OPENAI_API_KEY`), the
+Worker skips Turnstile for Suggestions, job searches and Role ideas. Skipping
+Turnstile for Verification codes requires both the OpenAI and Resend loopback stubs
+(`OPENAI_BASE_URL`/`OPENAI_API_KEY` and `RESEND_BASE_URL`/`RESEND_API_KEY`).
 
 Each run keeps its SQLite Durable Objects in a temporary directory of its own
 (`SCC_E2E_STATE`), never in `.wrangler/state`, so it starts with no Resume

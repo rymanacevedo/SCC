@@ -41,11 +41,21 @@ export type SearchScope = Pick<JobSearchRequest, 'area' | 'workMode'> & {
 export function parseSourceDate(value: string | null | undefined) {
   const match = value
     ?.trim()
-    .match(/^(\d{4}-\d{2}-\d{2})(?:T(.+?)(Z|[+-]\d{2}:?\d{2})?)?$/);
+    .match(/^(\d{4})-(\d{2})-(\d{2})(?:T(.+?)(Z|[+-]\d{2}:?\d{2})?)?$/);
   if (!match) return undefined;
-  const [, date, time = '00:00:00', zone = 'Z'] = match;
+  const [, yearText, monthText, dayText, time = '00:00:00', zone = 'Z'] = match;
+  const [year, month, day] = [yearText, monthText, dayText].map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() !== month - 1 ||
+    calendar.getUTCDate() !== day
+  )
+    return undefined;
   const offset = zone.replace(/(\d{2})(\d{2})$/, '$1:$2');
-  const parsed = new Date(`${date}T${time}${offset}`);
+  const parsed = new Date(
+    `${yearText}-${monthText}-${dayText}T${time}${offset}`,
+  );
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
@@ -125,13 +135,23 @@ function preferred(left: CandidateOpening, right: CandidateOpening) {
   );
 }
 
+const normalizedTitle = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}+#]+/gu, ' ')
+    .trim();
+
 function identities(opening: CandidateOpening, area: ColoradoArea) {
   const { employer, title, places, location, sourceUrl } = opening;
   const place =
     places.find((candidate) => inArea(candidate, area)) ??
     places.find(inColorado);
   const company = normalized(employer);
-  const job = [company, normalized(title), normalized(place?.city ?? location)];
+  const job = [
+    company,
+    normalizedTitle(title),
+    normalized(place?.city ?? location),
+  ];
   return [
     `url:${canonicalUrl(sourceUrl)}`,
     ...(company ? [`job:${job.join('|')}`] : []),

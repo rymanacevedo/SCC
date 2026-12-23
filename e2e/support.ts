@@ -57,7 +57,7 @@ export async function waitPath(page: Page, path: string, timeout = 15000) {
 export async function click(page: Page, selector: string) {
   const control = await page.waitForSelector(selector);
   if (!control) throw new Error(`Nothing to click at ${selector}`);
-  await control.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await control.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
   await control.click();
 }
 export async function clickLabel(page: Page, label: string) {
@@ -76,7 +76,7 @@ export async function clickLabel(page: Page, label: string) {
     label,
   );
   const element = control.asElement() as ElementHandle<Element>;
-  await element.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await element.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
   await element.click();
 }
 export async function waitText(page: Page, text: string) {

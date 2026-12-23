@@ -7,10 +7,11 @@ import { ExportControls } from '../resume/export-controls.tsx';
 import type { Outline } from '../resume/outline.ts';
 import { Preview } from '../resume/preview.tsx';
 import { editingPath } from '../steps.ts';
-import { SaveDock } from '../timeline/save-dock.tsx';
+import { SaveDock, SAVE_DOCK_CLEARANCE_CLASS } from '../timeline/save-dock.tsx';
 import { Alert } from '../ui/alert.tsx';
 import { ButtonLink } from '../ui/button.tsx';
 import { cardClass } from '../ui/card.tsx';
+import { classes } from '../ui/classes.ts';
 import { PageHeading } from '../ui/heading.tsx';
 import type { User } from '../user.ts';
 
@@ -41,7 +42,12 @@ export function ResumePage(handle: Handle<ResumeProps>) {
       flags.current().jobSearchDemo &&
       matchableSections(user).length > 0;
     return (
-      <div className="mx-auto max-w-4xl">
+      <div
+        className={classes(
+          'mx-auto max-w-4xl',
+          user && SAVE_DOCK_CLEARANCE_CLASS,
+        )}
+      >
         <PageHeading
           title="Preview"
           subtitle="Check your Resume, then export it as a PDF or Word document."

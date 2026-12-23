@@ -15,7 +15,7 @@ import { verifySvixSignature } from './lib/svix.ts';
 export const RESEND_WEBHOOK_BODY_LIMIT = 64 * 1024;
 const MAX_RECIPIENTS = 50;
 
-const recipients = z.array(z.string()).min(1).max(MAX_RECIPIENTS);
+const recipients = z.array(z.string()).min(1);
 const suppressingEventSchema = z.union([
   z.object({
     type: z.literal('email.bounced'),
@@ -37,7 +37,7 @@ const bareAddress = (recipient: string) =>
 
 function suppression(
   body: string,
-): { reason: SuppressionReason; to: string[] } | undefined {
+): { reason: SuppressionReason; to: string[]; truncated?: number } | undefined {
   let event: unknown;
   try {
     event = JSON.parse(body);
@@ -46,9 +46,13 @@ function suppression(
   }
   const parsed = suppressingEventSchema.safeParse(event);
   if (!parsed.success) return undefined;
+  const all = parsed.data.data.to;
   return {
     reason: parsed.data.type === 'email.bounced' ? 'hard_bounce' : 'complaint',
-    to: parsed.data.data.to,
+    to: all.slice(0, MAX_RECIPIENTS),
+    ...(all.length > MAX_RECIPIENTS
+      ? { truncated: all.length - MAX_RECIPIENTS }
+      : {}),
   };
 }
 
@@ -107,6 +111,7 @@ export function createResendWebhook(env: object) {
       reason: report.reason,
       recipients: keys.size,
       ...(unparsable ? { unparsable } : {}),
+      ...(report.truncated ? { truncated: report.truncated } : {}),
     });
     return acknowledged();
   };

@@ -110,6 +110,11 @@ const areaCities = new Map(
 const isListedCity = (city: string) =>
   [...areaCities.values()].some((cities) => cities.has(normalized(city)));
 
+const sameState = (left?: string, right?: string) => {
+  const code = stateCode(left);
+  return Boolean(code && code === stateCode(right));
+};
+
 function readEntry(
   fields: LocationFields,
   shown: OpeningPlace[],
@@ -125,8 +130,20 @@ function readEntry(
   ].map(parsePlaces);
   const state = stateCode(inState[0]?.state);
   const [own] = inCity;
+  const ownCity = own?.city ?? own?.state;
+  const ownState = own?.city ? own.state : undefined;
+  const ownConflictsState = Boolean(
+    state && ownState && !sameState(ownState, state),
+  );
+  const knownState = state ?? ownState;
   const only = inLocation.length === 1 ? inLocation[0] : undefined;
-  const city = own?.city ?? own?.state ?? only?.city;
+  const canMergeOnly = Boolean(
+    only &&
+    (!ownCity || !only.city || isSameName(only.city, ownCity)) &&
+    (!knownState || !only.state || sameState(only.state, knownState)),
+  );
+  const merged = canMergeOnly ? only : undefined;
+  const city = ownConflictsState ? undefined : (ownCity ?? merged?.city);
   const stateBeside = (places: OpeningPlace[]) =>
     city
       ? places.find((place) => place.state && isSameName(place.city, city))
@@ -136,10 +153,10 @@ function readEntry(
     city,
     state:
       state ??
-      (only?.city && only.state) ??
+      ownState ??
+      (merged?.city && merged.state) ??
       stateBeside(inLocation) ??
-      (own?.city && own.state) ??
-      (!city || isListedCity(city) ? only?.state : undefined) ??
+      (!city || isListedCity(city) ? merged?.state : undefined) ??
       stateBeside(shown) ??
       own?.state,
     unreadable:
@@ -148,7 +165,13 @@ function readEntry(
       ) ||
       (inState.length > 0 && !state),
   };
-  return [place, ...(only ? [] : inLocation)];
+  const extraOwn = ownConflictsState && own ? [own] : [];
+  const extraLocation = only
+    ? canMergeOnly || (!only.city && Boolean(knownState))
+      ? []
+      : [only]
+    : inLocation;
+  return [place, ...extraOwn, ...extraLocation];
 }
 
 /**

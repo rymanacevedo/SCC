@@ -54,8 +54,12 @@ function searchBody(query: JobQuery) {
   };
 }
 
-const NEGATED_MODE =
-  /\b(?:not|no|non)[\s-]+(?:(?:an?|fully|currently)\s+)*(?:remote|hybrid|on[- ]?site)\b/gi;
+const MODE_TERM = String.raw`(?:(?:an?|fully|currently)\s+)*(?:remote|hybrid|on[- ]?site)`;
+const MODE_JOIN = String.raw`(?:\s*\/\s*|,\s*(?:or|nor|and)\s+|\s+(?:or|nor|and)\s+)`;
+const NEGATED_MODE = new RegExp(
+  String.raw`\b(?:not|no|non|neither)[\s-]+${MODE_TERM}(?:(?:,\s*${MODE_TERM})*${MODE_JOIN}${MODE_TERM})*\b`,
+  'gi',
+);
 const HYBRID =
   /\bhybrid\b(?!\s+(?:vehicle|car|truck|engine|electric|batter|cloud|system|power))/i;
 const REMOTE_HEADLINE =

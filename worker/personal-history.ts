@@ -339,6 +339,10 @@ export function createPersonalHistory(env: object) {
           return unauthorized();
         case 'conflict':
           return conflict(outcome.latest);
+        case 'empty':
+          return apiError(400, 'Resume has no content to save', {
+            headers: NO_STORE,
+          });
         case 'full':
           return apiError(409, 'Resume timeline is full', {
             headers: NO_STORE,

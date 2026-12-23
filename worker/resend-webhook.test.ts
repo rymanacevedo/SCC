@@ -483,16 +483,50 @@ test('the webhook never touches a Resume timeline or the network', async () => {
   expect(upstream).toEqual([]);
 });
 
-test('an event with more recipients than one email can have suppresses no one', async () => {
-  const response = await deliver(
-    bounced(
-      Array.from({ length: 51 }, (_, index) => `owner-${index}@example.com`),
-    ),
-  );
+test.each([
+  [
+    'bounce',
+    (recipients: string[]) => bounced(recipients),
+    'hard_bounce',
+    51,
+    1,
+  ],
+  [
+    'complaint',
+    (recipients: string[]) => complained(recipients),
+    'complaint',
+    52,
+    2,
+  ],
+])(
+  'a %s event with more than 50 recipients suppresses the first 50 and logs truncation',
+  async (_kind, build, reason, count, truncated) => {
+    const addresses = Array.from(
+      { length: count },
+      (_, index) => `owner-${index}@example.com`,
+    );
+    const response = await deliver(build(addresses));
 
-  expect(response.status).toBe(200);
-  expect(suppressions.names()).toEqual([]);
-});
+    expect(response.status).toBe(200);
+    const expected = await Promise.all(
+      addresses.slice(0, 50).map(suppressionKey),
+    );
+    expect(suppressions.names().sort()).toEqual(expected.sort());
+    expect(suppressions.names()).not.toContain(
+      await suppressionKey(addresses[50]),
+    );
+    const logs = logged.flatMap((spy) => spy.mock.calls).flat();
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        category: 'email_suppressed',
+        reason,
+        recipients: 50,
+        truncated,
+      }),
+    );
+    expect(everythingKept().toLowerCase()).not.toContain('example.com');
+  },
+);
 
 test('a recipient with a display name is suppressed under its bare address, and an unparsable one is only counted', async () => {
   const response = await deliver(

@@ -65,6 +65,40 @@ test('a storage failure reports that nothing was recorded', () => {
   expect(sync.status(summaryUser)).toBe('not-saved');
 });
 
+test('rebasing clears the pending save so the next plan mints a fresh save id', () => {
+  const sync = createSyncStorage(createStorage());
+  sync.markSaved('version-1', summaryUser);
+  const edited = { ...summaryUser, summary: { summary: 'Updated summary.' } };
+  const first = sync.planSave(edited, () => 'save-1');
+  expect(first).toMatchObject({ saveId: 'save-1', baseVersionId: 'version-1' });
+
+  expect(sync.rebase('version-2')).toBe(true);
+  const second = sync.planSave(edited, () => 'save-2');
+  expect(second).toMatchObject({
+    saveId: 'save-2',
+    previousSaveId: undefined,
+    supersededSaveIds: undefined,
+    baseVersionId: 'version-2',
+  });
+});
+
+test('planSave refuses to send an empty first save, even after an unconfirmed first save loses all Sections', () => {
+  const storage = createSessionStorageMock();
+  const sync = createSyncStorage(() => storage);
+  sync.signIn();
+
+  expect(sync.planSave({}, () => 'empty-0')).toBeUndefined();
+
+  const first = sync.planSave(summaryUser, () => 'save-1');
+  expect(first).toEqual(
+    expect.objectContaining({ saveId: 'save-1', baseVersionId: undefined }),
+  );
+  const rawBefore = storage.getItem(SYNC_KEY);
+
+  expect(sync.planSave({}, () => 'save-2')).toBeUndefined();
+  expect(storage.getItem(SYNC_KEY)).toBe(rawBefore);
+});
+
 function createStorage() {
   const storage = createSessionStorageMock();
   return () => storage;

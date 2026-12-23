@@ -93,7 +93,72 @@ BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production
 BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production
 ```
 
-This updates production via `wrangler secret bulk`.
+This updates production via `wrangler secret bulk` and runs bounded post-upload verification against `wrangler deployments status --json` and `wrangler secret list --format json` (see **Post-upload verification outcomes** below). `secrets:sync` has no interactive confirmation prompts; always review the `--dry-run` plan first.
+
+### Separating administrative credentials and migrating without deletion
+
+Per [ADR-0005](../adr/0005-bitwarden-secrets-manager-sync.md), keep administrative credentials (for example Cloudflare or GitHub admin tokens, DNS/billing keys, or personal/CI tokens) strictly separate from SCC's application secret projects (`scc-local`, `scc-preview`, and `scc-production`).
+
+**Primary path — migrate unrelated entries without deleting them:**
+
+1. Create or choose a separate administrative Bitwarden project (for example `admin-credentials`) with its own Machine Account, never shared with SCC's Machine Accounts.
+2. In Bitwarden Secrets Manager, move the unrelated entry to the administrative project — or copy it into the administrative project, verify every consumer works against the copy, and only then remove its association with the SCC project. Do **not** delete the underlying credential before confirming the destination works.
+3. Re-run `BWS_ACCESS_TOKEN=<token> bun run secrets:sync --target <target> --dry-run` (or `secrets:pull --dry-run`) and confirm only allowlisted SCC keys remain.
+
+**Temporary fallback — reviewed exclusions in `build/secrets-config.json`:**
+
+When an unrelated entry cannot be moved immediately, list its **exact** key name (case-sensitive) under `excludedKeys.<target>` in `build/secrets-config.json`:
+
+```json
+{
+  "organizationId": "106d0faa-2725-44ba-9c50-b4fa0140325e",
+  "projects": {
+    "local": "...",
+    "preview": "...",
+    "production": "..."
+  },
+  "excludedKeys": {
+    "production": ["EXACT_ADMIN_ENTRY_NAME"]
+  }
+}
+```
+
+- Exclusions must be committed and reviewed in a PR.
+- Matching happens by exact key name **before** env-var key-format and value validation, so unrelated non-env entries do not break parsing.
+- Both `secrets:pull` and `secrets:sync` honor reviewed exclusions and report matched entries by **key name only** (never values).
+- Config and validation fail closed if an exclusion list attempts to exclude any key in the target's allowlist or `EMAIL_HASH_PEPPER`.
+- Any unexcluded unexpected key continues to fail closed.
+- Remove each exclusion from `build/secrets-config.json` once the entry is migrated out of the SCC project.
+
+### Post-upload verification outcomes (`--target production` only)
+
+When `--target production` executes a change, `bun run secrets:sync` captures the active deployment baseline via `wrangler deployments status --json` before upload, runs `wrangler secret bulk`, and then polls `wrangler deployments status --json` and `wrangler secret list --format json` within bounded retry/timeout limits. The output distinguishes four states:
+
+| Outcome state | Meaning | CLI exit |
+| --- | --- | --- |
+| `unchanged state` | No upload/delete was planned (or `--dry-run`), or bulk upload reported `No secrets were created or deleted` and the active deployment remained unchanged with expected secret names confirmed. | `0` |
+| `upload accepted` | Cloudflare accepted the bulk upload (reported distinctly before production verification runs, and the terminal state for `--target preview`). | `0` |
+| `verified deployment` | Active production deployment changed relative to the pre-upload baseline **and** the post-upload secret name list confirms every uploaded key is present and every pruned key is absent. | `0` |
+| `inconclusive verification` | Post-upload checks failed, returned invalid/unexpected JSON, timed out, exhausted bounded retries, or could not confirm both the active deployment and expected secret names. | Non-zero (`1`) |
+
+Deployment verification is scoped to `--target production` only. `--target preview` reports `upload accepted` without waiting for a production deployment rollout.
+
+### Recovery before key rotation or revocation
+
+If `bun run secrets:sync --target production` prints `inconclusive verification` or exits non-zero:
+
+1. **Do not revoke or delete the old upstream key/token.**
+2. Inspect the live deployment and secret names (neither command reveals values):
+
+   ```sh
+   bunx wrangler deployments status --json
+   bunx wrangler secret list --format json
+   ```
+
+3. Compare the deployment ID, timestamp, and present/absent secret names against the printed sync plan (names only).
+4. If Cloudflare propagation was delayed or transiently degraded, wait and re-check the two read-only commands above before uploading again.
+5. If a key is missing, malformed, or unexpectedly present, fix the source entry in Bitwarden `scc-production` and re-run `BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production --dry-run` followed by `bun run secrets:sync --target production`. Do not use ad-hoc `wrangler secret put` commands for production secrets.
+6. Only rotate or revoke the previous upstream credential after a sync reports `verified deployment` and a smoke check of the affected flow succeeds.
 
 ### Deletions (`--prune`)
 
@@ -116,6 +181,18 @@ BWS_ACCESS_TOKEN=<token> bun run secrets:sync --target <target> --allow-pepper-r
 
 Only use this flag for an intentional, approved rotation or fresh environment reset.
 
+## Production write enforcement boundary and operator-only steps
+
+- **Reviewed sync path:** Local `bun run secrets:sync --target production` is the single reviewed path for production secret writes. It has no interactive confirmation prompts; inspect `--dry-run` before applying.
+- **GitHub Actions and Sandcastle:** `.github/workflows/ci.yml` and Sandcastle hold zero production Bitwarden or Cloudflare secrets and contain no `wrangler secret` or `secrets:sync` commands. `test/workflows/ci.test.ts` guards `.github/workflows/` against secret-write regressions.
+- **Cloudflare Workers Builds:** Builds and deploys code only (`bunx wrangler deploy` / `npx wrangler preview`); it does not sync secrets from Bitwarden.
+- **Cloudflare MCP scope:** The configured Cloudflare MCP server (`https://mcp.cloudflare.com/mcp`) is for read-only inspection and diagnostics only. Do **not** use Cloudflare MCP to create, update, rotate, or delete production Worker secrets.
+- **Operator-only steps (outside git):**
+  - Creating, reorganizing, and migrating Bitwarden projects and entries.
+  - Creating read-only Machine Accounts scoped to a single Bitwarden project and rotating their access tokens.
+  - Managing Cloudflare API token permissions, Wrangler CLI authentication, and dashboard settings.
+  - Revoking old upstream provider keys after `verified deployment` and a smoke check succeed.
+
 ## Security notes
 
 - **Never paste tokens or secret values** into chat, GitHub issues, PR descriptions, or tickets.
@@ -128,7 +205,8 @@ Only use this flag for an intentional, approved rotation or fresh environment re
 - **Checking secret names on Cloudflare** (never reveals values):
 
   ```sh
-  bunx wrangler secret list
+  bunx wrangler deployments status --json
+  bunx wrangler secret list --format json
   bunx wrangler preview base-config secret list
   bunx wrangler preview secret list --name <branch>
   ```
