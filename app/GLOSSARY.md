@@ -134,11 +134,15 @@ The `/jobs` page, reached from the Preview: the Preview and Export controls besi
 _Avoid_: job board, job research page, variant A
 
 **Role focus**:
-The one text a job search sends to Job providers. It starts as the term the chosen Sections suggest (current job title, other job titles, skills, then degree) and follows the Section toggles until the user types or clears it; after that only the user changes it. Blank searches all jobs.
+The one optional text a job search sends to Job providers. It starts blank and changes only when the user types, edits, clears, or picks a Role idea; blank searches all jobs.
 _Avoid_: keyword, query, target job
 
+**Role idea**:
+A transferable career direction generated on request from the user's chosen Resume Sections and optional interests to help brainstorm beyond past job titles. Picking one fills Role focus for review and never claims a live Opening exists.
+_Avoid_: role suggestion, recommended role, career path
+
 **Shortlist**:
-The Matched openings the user has saved on the Split Workbench, kept in memory by Opening id. It lasts across searches, and the ones missing from the latest results stay readable in their own list. It is cleared when the user leaves the page, and never stored or sent.
+The Matched openings the user has saved on the Split Workbench, kept for the current browser tab across searches and Revisits. Ones missing from the latest results stay readable in their own list; the Shortlist clears with the session or tab and is never sent to the server.
 _Avoid_: favorites, bookmarks, saved jobs
 
 **Job search failure**:
@@ -146,5 +150,6 @@ Why a search on the Split Workbench returned nothing to read. It follows Suggest
 _Avoid_: search error, fallback
 
 - **Opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#opening).
+- **Fair-chance status**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#fair-chance-status).
 - **Match analysis**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#match-analysis).
 - **Matched opening**: see [`worker/GLOSSARY.md`](../worker/GLOSSARY.md#matched-opening). The Split Workbench shows them beside the Preview.
