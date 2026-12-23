@@ -118,10 +118,11 @@ test('Save my local copy as Latest sends it on top of the version the owner revi
   await dock.click('Save my local copy as Latest');
 
   expect(api.calls.at(-1)?.body).toEqual({
-    saveId: api.calls[0].body?.saveId,
+    saveId: expect.any(String),
     baseVersionId: NEWER.id,
     resume: LOCAL,
   });
+  expect(api.calls.at(-1)?.body?.saveId).not.toBe(api.calls[0].body?.saveId);
   expect(dock.status()).toBe('Saved');
   expect(dock.prompt()).toBeNull();
   expect(syncStorage.baseVersionId()).toBe(NEWEST.id);
