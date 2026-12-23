@@ -31,7 +31,26 @@ const API_TOKEN = 'cf-api-token-sentinel-never-leak-987654';
 const SECRET_VALUE_SENTINEL = 'sk-super-secret-value-never-print-111222';
 const TURNSTILE_SITE_SENTINEL = '0x4AAAAAA_PUBLIC_SITE_KEY_VALUE_333';
 
-const DO_BINDINGS = [
+interface MockDoBinding {
+  name: string;
+  class_name: string;
+  script_name?: string;
+}
+
+interface MockTrigger {
+  trigger_uuid: string;
+  trigger_name: string;
+  branch_includes: string[];
+  branch_excludes: string[];
+  path_includes: string[];
+  path_excludes: string[];
+  deploy_command: string;
+  bunVersion?: string | null;
+  bunVersionIsSecret?: boolean;
+  deleted_on?: string | null;
+}
+
+const DO_BINDINGS: readonly MockDoBinding[] = [
   { name: 'ADMIN', class_name: 'AdminDashboard' },
   { name: 'REQUEST_BUDGET', class_name: 'RequestBudget' },
   { name: 'ERROR_DEDUP', class_name: 'ErrorDedup' },
@@ -52,11 +71,7 @@ function createFixtureProject(options?: {
   previewUrls?: boolean;
   productionTracesEnabled?: boolean;
   previewObservabilityEnabled?: boolean;
-  previewDoBindings?: Array<{
-    name: string;
-    class_name: string;
-    script_name?: string;
-  }>;
+  previewDoBindings?: readonly MockDoBinding[];
   previewFlagshipAppId?: string;
   productionVars?: Record<string, string>;
   previewVars?: Record<string, string>;
@@ -116,11 +131,7 @@ function createFixtureProject(options?: {
 function makeEnvRecord(options: {
   secrets: string[];
   plainVars: string[];
-  doBindings?: Array<{
-    name: string;
-    class_name: string;
-    script_name?: string;
-  }>;
+  doBindings?: readonly MockDoBinding[];
   flagshipAppId?: string;
 }): Record<string, unknown> {
   const env: Record<string, unknown> = {};
@@ -147,11 +158,7 @@ function makeEnvRecord(options: {
 function makeBindingsArray(options: {
   secrets: string[];
   plainVars: string[];
-  doBindings?: Array<{
-    name: string;
-    class_name: string;
-    script_name?: string;
-  }>;
+  doBindings?: readonly MockDoBinding[];
   flagshipAppId?: string;
 }): Array<Record<string, unknown>> {
   return [
@@ -214,18 +221,7 @@ const MATCHING_PREVIEW_SECRETS = ['OPENAI_API_KEY', 'TURNSTILE_SECRET_KEY'];
 const MATCHING_PREVIEW_VARS = ['TURNSTILE_SITE_KEY'];
 
 interface MockApiOptions {
-  triggers?: Array<{
-    trigger_uuid: string;
-    trigger_name: string;
-    branch_includes: string[];
-    branch_excludes: string[];
-    path_includes: string[];
-    path_excludes: string[];
-    deploy_command: string;
-    bunVersion?: string | null;
-    bunVersionIsSecret?: boolean;
-    deleted_on?: string | null;
-  }>;
+  triggers?: MockTrigger[];
   triggersStatus?: number;
   triggersRawBody?: string;
   prodSecrets?: string[];
@@ -235,11 +231,7 @@ interface MockApiOptions {
   baseSecrets?: string[];
   baseVars?: string[];
   baseObservabilityEnabled?: boolean;
-  baseDoBindings?: Array<{
-    name: string;
-    class_name: string;
-    script_name?: string;
-  }>;
+  baseDoBindings?: readonly MockDoBinding[];
   baseFlagshipAppId?: string;
   namedPreviewSecrets?: string[];
   namedPreviewVars?: string[];
@@ -258,7 +250,7 @@ interface MockApiOptions {
   rawResponses?: Record<string, () => Response>;
 }
 
-function createMatchingTriggers() {
+function createMatchingTriggers(): MockTrigger[] {
   return [
     {
       trigger_uuid: 'trig-prod',

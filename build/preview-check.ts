@@ -757,8 +757,10 @@ async function fetchFlagshipFlagsViaApi(options: {
   let cursor: string | null = null;
 
   for (let page = 0; page < MAX_FLAGSHIP_PAGES; page += 1) {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-    const res = await cloudflareGet({
+    const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const res: CloudflareGetResult<
+      Array<z.infer<typeof flagshipFlagItemSchema>>
+    > = await cloudflareGet({
       fetchImpl: options.fetchImpl,
       path: `/accounts/${encodeURIComponent(options.accountId)}/flagship/apps/${encodeURIComponent(options.appId)}/flags${query}`,
       apiToken: options.apiToken,
