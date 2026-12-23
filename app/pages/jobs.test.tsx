@@ -353,7 +353,11 @@ test('a saved Matched opening missing from the latest results can still be read,
   expect(savedOpenings(page.container)).toBeUndefined();
   expect(page.text()).toContain('1 saved');
   expect(JSON.stringify(api.calls)).not.toContain('Office Assistant');
-  expect(JSON.stringify({ ...window.sessionStorage })).not.toContain('jooble');
+  const { sessionStorage: storage } = window;
+  const stored = Array.from({ length: storage.length }, (_, index) =>
+    storage.getItem(storage.key(index) ?? ''),
+  );
+  expect(stored.join()).not.toMatch(/jooble|Office Assistant/);
 });
 
 test('saved Matched openings stay readable when the next search fails', async () => {
