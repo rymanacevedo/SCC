@@ -1,16 +1,18 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import {
   builderRequest,
   info,
   summary,
   summaryUser,
 } from '../test/builder-fixtures.ts';
-import { fetchPage } from '../test/page-html.ts';
 import { requestBodyText, requestUrl } from '../test/request-text.ts';
+import { closePages, openPage } from '../test/routed-page.tsx';
 import { createSessionStorageMock } from '../test/storage.ts';
 import { flags } from './flags.ts';
 import { createAppRouter } from './router.tsx';
 import { createUserStorage, STORAGE_KEY } from './user.ts';
+
+afterEach(closePages);
 
 function setup() {
   const mock = createSessionStorageMock();
@@ -255,7 +257,7 @@ async function withRollout(
     globalThis.fetch = original;
   }
 }
-const linksTo = (page: Document, href: string) =>
+const linksTo = (page: Element, href: string) =>
   [...page.querySelectorAll('a')]
     .filter((link) => link.getAttribute('href') === href)
     .map((link) => link.textContent);
@@ -264,12 +266,12 @@ test('while job search is off, the Split Workbench is not found and the Preview 
   const { storage, router } = setup();
   storage.replace(summaryUser);
   await withRollout({ jobSearchDemo: false }, async () => {
-    const jobs = await fetchPage(router, builderRequest('/jobs'));
+    const jobs = await openPage(router, builderRequest('/jobs'));
     expect(jobs.status).toBe(404);
-    expect(jobs.document.body.textContent).not.toContain('Ada Lovelace');
-    const preview = await fetchPage(router, builderRequest('/resume'));
+    expect(jobs.container.textContent).not.toContain('Ada Lovelace');
+    const preview = await openPage(router, builderRequest('/resume'));
     expect(preview.status).toBe(200);
-    expect(linksTo(preview.document, '/jobs')).toEqual([]);
+    expect(linksTo(preview.container, '/jobs')).toEqual([]);
   });
 });
 
@@ -278,18 +280,19 @@ test('while job search is on, the Preview alone leads to the Split Workbench', a
   storage.replace(summaryUser);
   const before = mock.getItem(STORAGE_KEY);
   await withRollout({ jobSearchDemo: true }, async () => {
-    const preview = await fetchPage(router, builderRequest('/resume'));
-    expect(linksTo(preview.document, '/jobs')).toEqual(['Find matching jobs']);
-    const home = await fetchPage(router, builderRequest('/'));
-    expect(linksTo(home.document, '/jobs')).toEqual([]);
+    const preview = await openPage(router, builderRequest('/resume'));
+    expect(linksTo(preview.container, '/jobs')).toEqual(['Find matching jobs']);
+    const home = await openPage(router, builderRequest('/'));
+    expect(linksTo(home.container, '/jobs')).toEqual([]);
 
-    const jobs = await fetchPage(router, builderRequest('/jobs'));
+    const jobs = await openPage(router, builderRequest('/jobs'));
     expect(jobs.status).toBe(200);
     expect(
-      jobs.document.querySelector('[aria-label="Resume Preview"]')?.textContent,
+      jobs.container.querySelector('[aria-label="Resume Preview"]')
+        ?.textContent,
     ).toContain('Ada Lovelace');
-    expect(linksTo(jobs.document, '/resume')).toEqual(['← Preview']);
-    const buttons = [...jobs.document.querySelectorAll('button')].map(
+    expect(linksTo(jobs.container, '/resume')).toEqual(['← Preview']);
+    const buttons = [...jobs.container.querySelectorAll('button')].map(
       (button) => button.textContent,
     );
     expect(buttons).toEqual(
@@ -307,12 +310,12 @@ for (const [name, user, next] of [
     const { storage, router } = setup();
     storage.replace(user);
     await withRollout({ jobSearchDemo: true }, async () => {
-      const jobs = await fetchPage(router, builderRequest('/jobs'));
+      const jobs = await openPage(router, builderRequest('/jobs'));
       expect(jobs.status).toBe(200);
-      expect(linksTo(jobs.document, next)).toHaveLength(1);
-      expect(jobs.document.querySelector('select')).toBeNull();
+      expect(linksTo(jobs.container, next)).toHaveLength(1);
+      expect(jobs.container.querySelector('select')).toBeNull();
       expect(
-        jobs.document.querySelector('[aria-label="Resume Preview"]'),
+        jobs.container.querySelector('[aria-label="Resume Preview"]'),
       ).toBeNull();
     });
   });
