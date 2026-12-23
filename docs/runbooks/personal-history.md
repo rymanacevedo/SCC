@@ -14,12 +14,17 @@ the saved version opens and delete the test data.
 
 ## Secrets
 
-- `EMAIL_HASH_PEPPER`: 32 or more random characters, for example `openssl rand -base64 48`. Set it once with `wrangler secret put EMAIL_HASH_PEPPER` and never rotate it: every Owner key is derived from it, so a new value orphans every Resume timeline.
-- `RESEND_API_KEY`: a Resend key with sending access only, scoped to `auth.avocadotechgroup.com`. Set it with `wrangler secret put RESEND_API_KEY`.
+Add these keys to Bitwarden's `scc-production` project and sync them through the
+reviewed CLI path (`BWS_ACCESS_TOKEN=<scc-production-token> bun run secrets:sync --target production --dry-run`,
+then without `--dry-run`). Wait for `verified deployment` before revoking any
+previous upstream key. See [the Secrets Manager runbook](./secrets-manager.md)
+for setup, tokens, and recovery steps.
 
-- `RESEND_WEBHOOK_SECRET`: the signing secret (`whsec_…`) Resend shows for the webhook below. Set it with `wrangler secret put RESEND_WEBHOOK_SECRET`. Until it is set the webhook answers `500` and Resend keeps retrying; code sending is unaffected.
+- `EMAIL_HASH_PEPPER`: 32 or more random characters, for example `openssl rand -base64 48`. Set it once and never rotate it: every Owner key is derived from it, so a new value orphans every Resume timeline. `secrets:sync` refuses to overwrite or prune it without `--allow-pepper-rotation`.
+- `RESEND_API_KEY`: a Resend key with sending access only, scoped to `auth.avocadotechgroup.com`.
+- `RESEND_WEBHOOK_SECRET`: the signing secret (`whsec_…`) Resend shows for the webhook below. Until it is set the webhook answers `500` and Resend keeps retrying; code sending is unaffected.
 
-For local work put them in `.dev.vars`.
+For local work, add them to `scc-local` and run `bun run secrets:pull`.
 
 ## Optional vars
 

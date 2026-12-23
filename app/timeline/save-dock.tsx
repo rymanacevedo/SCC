@@ -1,4 +1,4 @@
-import { type Handle, navigate as navigateTo, on } from 'remix/component';
+import { type Handle, navigate as navigateTo, on, ref } from 'remix/component';
 import { SECTION_LABELS, submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
 import { resumeLimitErrors } from '../builder/entry-cap.ts';
@@ -52,10 +52,62 @@ export interface SaveDockProps {
   reload?: () => Promise<void>;
 }
 
+export const SAVE_DOCK_HEIGHT_VAR = '--save-dock-height';
+export const SAVE_DOCK_CLEARANCE_CLASS = 'pb-16';
+
+let activeDock: HTMLElement | undefined;
+
+function trackSaveDockHeight(signal: AbortSignal) {
+  let element: HTMLElement | undefined;
+  let observer: ResizeObserver | undefined;
+
+  const clear = () => {
+    observer?.disconnect();
+    observer = undefined;
+    if (element && activeDock === element) {
+      activeDock = undefined;
+      document.documentElement.style.removeProperty(SAVE_DOCK_HEIGHT_VAR);
+    }
+    element = undefined;
+  };
+
+  const sync = () => {
+    if (!element || signal.aborted) return;
+    const height = Math.ceil(element.getBoundingClientRect().height);
+    if (height > 0) {
+      activeDock = element;
+      document.documentElement.style.setProperty(
+        SAVE_DOCK_HEIGHT_VAR,
+        `${height}px`,
+      );
+    } else if (activeDock === element) {
+      activeDock = undefined;
+      document.documentElement.style.removeProperty(SAVE_DOCK_HEIGHT_VAR);
+    }
+  };
+
+  signal.addEventListener('abort', clear);
+
+  return (node: HTMLDivElement) => {
+    if (element === node) {
+      sync();
+      return;
+    }
+    clear();
+    element = node;
+    sync();
+    if (typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(sync);
+      observer.observe(node);
+    }
+  };
+}
+
 export function SaveDock(handle: Handle<SaveDockProps>) {
   let drawerOpen = false;
   let pending = false;
   let emailError = '';
+  const observeDockHeight = trackSaveDockHeight(handle.signal);
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
   handle.queueTask(() => {
@@ -119,6 +171,8 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
       <div
         role="region"
         aria-label="Save status"
+        data-save-dock
+        mix={ref(observeDockHeight)}
         className="sticky bottom-4 z-30 mx-auto mt-8 max-w-4xl rounded-xl border border-slate-300 bg-white/95 px-4 py-3 shadow-lg backdrop-blur"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,3 +1,4 @@
+import { submittedSections } from '../resumeDiff.ts';
 import { z } from '../zod.ts';
 import { USER_LIMITS } from './limits.ts';
 import {
@@ -36,9 +37,21 @@ export const saveIdsSchema = z.object({
 });
 export type SaveIds = z.infer<typeof saveIdsSchema>;
 
-export const saveVersionRequestSchema = z.extend(saveIdsSchema, {
-  resume: UserSchema,
-});
+export const saveVersionRequestSchema = z
+  .extend(saveIdsSchema, {
+    resume: UserSchema,
+  })
+  .check(
+    z.refine(
+      ({ baseVersionId, previousSaveId, supersededSaveIds, resume }) =>
+        Boolean(baseVersionId || previousSaveId || supersededSaveIds?.length) ||
+        submittedSections(resume).length > 0,
+      {
+        message: 'A first Resume version needs at least one Section',
+        path: ['resume'],
+      },
+    ),
+  );
 export type SaveVersionRequest = z.infer<typeof saveVersionRequestSchema>;
 
 export const VERIFICATION_CODE_LENGTH = 6;

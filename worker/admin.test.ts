@@ -277,14 +277,22 @@ test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emai
   const originalFetch = globalThis.fetch;
   const sent: { to: string[]; text: string }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).includes('/turnstile/v0/siteverify')) {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (url.includes('/turnstile/v0/siteverify')) {
       return Response.json({
         success: true,
         hostname: 'scc.example',
         action: EMAIL_CODE_ACTION,
       });
     }
-    const body = JSON.parse(String(init?.body ?? '{}')) as {
+    const body = JSON.parse(
+      typeof init?.body === 'string' ? init.body : '{}',
+    ) as {
       to: string[];
       text: string;
     };

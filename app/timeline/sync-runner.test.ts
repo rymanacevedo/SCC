@@ -521,14 +521,97 @@ test('saving the local copy over a conflict is checked against the Latest that w
   await settle();
   expect(calls).toHaveLength(2);
   expect(calls[1].body).toEqual({
-    saveId: calls[0].body.saveId,
+    saveId: expect.any(String),
     baseVersionId: 'version-2',
     resume: { ...summaryUser, summary: { summary: longer('here') } },
   });
+  expect(calls[1].body.saveId).not.toBe(calls[0].body.saveId);
   expect(app.runner.status()).toBe('saved');
   expect(app.runner.conflict()).toBeUndefined();
   expect(app.sync.baseVersionId()).toBe('version-3');
   expect(app.leaveWarning()).toBe(false);
+});
+
+test('saving over a deleted unconfirmed version mints a fresh save id instead of looping on 412', async () => {
+  const app = setup();
+  app.signedIn();
+  const tombstoned = new Set<string>();
+  replies = ['hang'];
+  await app.submitSummary(longer('here'));
+  const firstSaveId = calls[0].body.saveId as string;
+  await app.fire(TIMEOUT_MS);
+
+  // Another device deleted the committed version, tombstoning firstSaveId.
+  tombstoned.add(firstSaveId);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(requestBodyText(init?.body));
+    calls = [...calls, { path: requestUrl(input), body, signal: init?.signal }];
+    if (tombstoned.has(body.saveId))
+      return Promise.resolve(
+        Response.json({ error: 'private', latest: null }, { status: 412 }),
+      );
+    return Promise.resolve(saved('version-2'));
+  }) as unknown as typeof fetch;
+  try {
+    await app.fireRetry();
+    expect(app.runner.status()).toBe('conflict');
+    expect(app.runner.conflict()).toEqual({ latest: null, again: false });
+
+    app.runner.saveOver(app.runner.conflict()!.latest);
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(calls[2].body.saveId).not.toBe(firstSaveId);
+    expect(calls[2].body.previousSaveId).toBeUndefined();
+    expect(calls[2].body.supersededSaveIds).toBeUndefined();
+    expect(calls[2].body.baseVersionId).toBeUndefined();
+    expect(app.runner.status()).toBe('saved');
+    expect(app.sync.baseVersionId()).toBe('version-2');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+for (const status of [401, 412, 409]) {
+  test(`a ${status} with an edit made in flight pauses immediately without sending another request`, async () => {
+    const app = setup();
+    app.signedIn();
+    replies = ['hang'];
+    await app.submitSummary(summary);
+    await app.submitSummary(longer('In flight.'));
+    expect(calls).toHaveLength(1);
+
+    hanging[0](status === 412 ? stale('version-2') : refused(status));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(app.delays()).toEqual([]);
+    expect(app.runner.status()).toBe(
+      status === 409 ? 'full' : status === 412 ? 'conflict' : 'unsaved',
+    );
+    if (status === 412)
+      expect(app.runner.conflict()).toEqual({
+        latest: newer('version-2'),
+        again: false,
+      });
+  });
+}
+
+test('a 400 validation refusal with an edit made in flight retries with the new edit', async () => {
+  const app = setup();
+  app.signedIn();
+  replies = ['hang', saved('version-2')];
+  await app.submitSummary(summary);
+  await app.submitSummary(longer('Valid now.'));
+  expect(calls).toHaveLength(1);
+
+  hanging[0](refused(400));
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(calls[1].body.resume).toEqual({
+    ...summaryUser,
+    summary: { summary: longer('Valid now.') },
+  });
+  expect(app.runner.status()).toBe('saved');
 });
 
 test('an override that is itself stale asks again with the newer Latest and overwrites nothing', async () => {

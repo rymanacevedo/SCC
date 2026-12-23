@@ -213,7 +213,27 @@ describe('Jooble normalization', () => {
     ],
     [{ snippet: 'This is an on-site position.' }, 'onsite'],
     [{ snippet: 'This is an onsite role. No remote work.' }, 'onsite'],
+    [
+      {
+        snippet:
+          'This is an onsite role. No remote or hybrid work is available.',
+      },
+      'onsite',
+    ],
     [{ snippet: 'This is not a remote position.' }, 'unknown'],
+    [{ snippet: 'No remote or hybrid work is available.' }, 'unknown'],
+    [{ snippet: 'No hybrid or remote work is available.' }, 'unknown'],
+    [{ snippet: 'Not remote or hybrid.' }, 'unknown'],
+    [{ snippet: 'Neither remote nor hybrid work is offered.' }, 'unknown'],
+    [{ snippet: 'No remote/hybrid work is available.' }, 'unknown'],
+    [{ snippet: 'No remote and hybrid work is available.' }, 'unknown'],
+    [
+      { snippet: 'No remote, hybrid, or on-site work is available.' },
+      'unknown',
+    ],
+    [{ snippet: 'Hybrid work is available.' }, 'hybrid'],
+    [{ snippet: 'Not fully remote, hybrid schedule available.' }, 'hybrid'],
+    [{ snippet: 'No remote work. Hybrid work is available.' }, 'hybrid'],
     [{ snippet: 'Choose a remote role or an on-site role.' }, 'unknown'],
     [{ snippet: 'Repairs remote controls and hybrid vehicles.' }, 'unknown'],
     [{ title: 'Hybrid Vehicle Technician' }, 'unknown'],

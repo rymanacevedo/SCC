@@ -22,17 +22,21 @@ Previews do not inherit production variables or secrets. The `previews` block in
 Durable Objects, `vars`, the `scc-preview` Flagship app
 `0b0122f0-aa2c-4794-ba3d-f63457b93915`, and `observability.enabled: false`).
 
-Set only the preview-specific values below on Previews Base. You can sync
-all secret values from Bitwarden's `scc-preview` project with
-`BWS_ACCESS_TOKEN=... bun run secrets:sync --target preview` (run `--dry-run`
+Set only the preview-specific values below. Store preview secrets in Bitwarden's
+`scc-preview` project and sync them through the reviewed CLI path (run `--dry-run`
 first; see [the Secrets Manager runbook](./secrets-manager.md)):
 
-1. **Dedicated OpenAI key (secret):** Create a separate API key with a tight
-   spend cap and store it on Previews Base:
+```sh
+BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --dry-run
+BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview
+```
 
-   ```sh
-   bunx wrangler preview base-config secret put OPENAI_API_KEY
-   ```
+Preview sync reports `upload accepted`; deployment rollout verification is scoped
+to `--target production` only.
+
+1. **Dedicated OpenAI key (secret):** Create a separate API key with a tight
+   spend cap, add it as `OPENAI_API_KEY` in `scc-preview`, and sync it with
+   `bun run secrets:sync --target preview`.
 
 2. **Turnstile widget (variable + secret):** Create or update a **Managed**
    Turnstile widget whose hostname list includes
@@ -41,11 +45,8 @@ first; see [the Secrets Manager runbook](./secrets-manager.md)):
    - In the Cloudflare dashboard (`scc` → **Settings** → **Variables and
      Secrets** → **Previews Base**), add `TURNSTILE_SITE_KEY` as a **plain-text
      variable** (it is not marked secret in `.env.schema`).
-   - Set `TURNSTILE_SECRET_KEY` as a secret:
-
-     ```sh
-     bunx wrangler preview base-config secret put TURNSTILE_SECRET_KEY
-     ```
+   - Add `TURNSTILE_SECRET_KEY` to `scc-preview` and sync it with
+     `bun run secrets:sync --target preview`.
 
 3. **Intentionally leave unset:**
    - `GITHUB_TOKEN`: omitted so `/api/errors` (**Error telemetry**) and
@@ -66,12 +67,13 @@ bunx wrangler preview base-config secret list
 
 The sign-in controls appear on every preview. To test email delivery on a Worker Preview, configure the following settings.
 
-- Set a separate `EMAIL_HASH_PEPPER` (`openssl rand -base64 48`) and a sending
-  `RESEND_API_KEY` on Previews Base with `wrangler preview base-config secret put`.
+- Add a separate `EMAIL_HASH_PEPPER` (`openssl rand -base64 48`) and a sending
+  `RESEND_API_KEY` to `scc-preview` and sync them with
+  `bun run secrets:sync --target preview` (`--dry-run` first).
 - Keep `EMAIL_DAILY_LIMIT` at `10` in `previews.vars`. Each preview has its
   own request budget, so the limit applies per preview per UTC day.
-- For existing previews, check `bunx wrangler preview secret list --name <branch>`
-  and add missing secrets with `bunx wrangler preview secret put <key> --name <branch>`.
+- For existing previews, inspect `bunx wrangler preview secret list --name <branch>`
+  and sync with `BWS_ACCESS_TOKEN=<scc-preview-token> bun run secrets:sync --target preview --preview-name <branch>`.
   Preserve any existing pepper so saved timelines remain accessible.
 - Leave `RESEND_WEBHOOK_SECRET` unset. Any bounce or complaint sent from
   `auth.avocadotechgroup.com` still hits production's Resend webhook, so only

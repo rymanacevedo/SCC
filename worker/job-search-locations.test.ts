@@ -99,15 +99,26 @@ describe('USAJOBS locations', () => {
     ['a city elsewhere in Colorado', 'elsewhere in Colorado', [pueblo]],
     ['a city in Wyoming', 'outside Colorado', [cheyenne]],
     ['Wyoming and Denver', 'in the area', [cheyenne, denver]],
+    ['Denver and Wyoming', 'in the area', [denver, cheyenne]],
     [
       'Wyoming and nationwide',
       'outside Colorado',
       [cheyenne, { LocationName: 'Nationwide' }],
     ],
     [
+      'nationwide and Wyoming',
+      'outside Colorado',
+      [{ LocationName: 'Nationwide' }, cheyenne],
+    ],
+    [
       'Wyoming and negotiable',
       'outside Colorado',
       [cheyenne, { LocationName: NEGOTIABLE }],
+    ],
+    [
+      'negotiable and Wyoming',
+      'outside Colorado',
+      [{ LocationName: NEGOTIABLE }, cheyenne],
     ],
     ['a city and no state', 'outside Colorado', [{ CityName: 'Denver' }]],
     [
@@ -177,6 +188,11 @@ describe('USAJOBS locations', () => {
       'unreadable',
       [{ LocationName: 'Nationwide' }, null],
     ],
+    [
+      'a null entry and nationwide',
+      'unreadable',
+      [null, { LocationName: 'Nationwide' }],
+    ],
     ['Wyoming and a null entry', 'outside Colorado', [cheyenne, null]],
     ['a null entry and Wyoming', 'outside Colorado', [null, cheyenne]],
     [
@@ -184,11 +200,83 @@ describe('USAJOBS locations', () => {
       'outside Colorado',
       [cheyenne, { LocationName: 5 }],
     ],
+    [
+      'a malformed field and Wyoming',
+      'outside Colorado',
+      [{ LocationName: 5 }, cheyenne],
+    ],
     ['Denver and a null entry', 'in the area', [denver, null]],
+    ['a null entry and Denver', 'in the area', [null, denver]],
     [
       'Pueblo and a malformed field',
       'elsewhere in Colorado',
       [pueblo, { LocationName: 5 }],
+    ],
+    [
+      'a malformed field and Pueblo',
+      'elsewhere in Colorado',
+      [{ LocationName: 5 }, pueblo],
+    ],
+    [
+      'a null entry, a malformed field and Wyoming',
+      'outside Colorado',
+      [null, { LocationName: 5 }, cheyenne],
+    ],
+    [
+      'a malformed field, a null entry and Denver',
+      'in the area',
+      [{ LocationName: 5 }, null, denver],
+    ],
+    [
+      'Wyoming, negotiable and Denver',
+      'in the area',
+      [cheyenne, { LocationName: NEGOTIABLE }, denver],
+    ],
+    [
+      'Wyoming, a malformed field and Pueblo',
+      'elsewhere in Colorado',
+      [cheyenne, { LocationName: 5 }, pueblo],
+    ],
+    [
+      'Wyoming city with Denver, CO location',
+      'in the area',
+      [{ CityName: 'Cheyenne, WY', LocationName: 'Denver, CO' }],
+    ],
+    [
+      'Denver, CO city with Cheyenne, WY location',
+      'in the area',
+      [{ CityName: 'Denver, CO', LocationName: 'Cheyenne, WY' }],
+    ],
+    [
+      'Denver city without state beside Boulder, CO location',
+      'elsewhere in Colorado',
+      [{ CityName: 'Denver', LocationName: 'Boulder, CO' }],
+    ],
+    [
+      'Aurora city without state beside Cheyenne, WY location',
+      'outside Colorado',
+      [{ CityName: 'Aurora', LocationName: 'Cheyenne, WY' }],
+    ],
+    [
+      'Cheyenne, WY beside Colorado state code',
+      'elsewhere in Colorado',
+      [{ CityName: 'Cheyenne, WY', CountrySubDivisionCode: 'CO' }],
+    ],
+    [
+      'Colorado state code beside Cheyenne, WY location',
+      'elsewhere in Colorado',
+      [{ CountrySubDivisionCode: 'CO', LocationName: 'Cheyenne, WY' }],
+    ],
+    [
+      'Cheyenne, WY structured beside Colorado location',
+      'outside Colorado',
+      [
+        {
+          CityName: 'Cheyenne',
+          CountrySubDivisionCode: 'WY',
+          LocationName: 'Colorado',
+        },
+      ],
     ],
     [
       'Denver beside malformed fields',
@@ -241,9 +329,21 @@ describe('USAJOBS locations', () => {
     ],
     [
       'Denver, Colorado',
+      'a null entry and Wyoming',
+      'outside Colorado',
+      [null, cheyenne],
+    ],
+    [
+      'Denver, Colorado',
       'Wyoming and an entry with no fields',
       'outside Colorado',
       [cheyenne, {}],
+    ],
+    [
+      'Denver, Colorado',
+      'an entry with no fields and Wyoming',
+      'outside Colorado',
+      [{}, cheyenne],
     ],
     [
       'Colorado',
@@ -259,15 +359,33 @@ describe('USAJOBS locations', () => {
     ],
     [
       'Colorado',
+      'Wyoming and a city alone',
+      'outside Colorado',
+      [cheyenne, { CityName: 'Cheyenne' }],
+    ],
+    [
+      'Colorado',
       'Wyoming and a null entry',
       'outside Colorado',
       [cheyenne, null],
     ],
     [
       'Colorado',
+      'a null entry and Wyoming',
+      'outside Colorado',
+      [null, cheyenne],
+    ],
+    [
+      'Colorado',
       'Wyoming and a negotiable entry',
       'outside Colorado',
       [cheyenne, { LocationName: NEGOTIABLE }],
+    ],
+    [
+      'Colorado',
+      'a negotiable entry and Wyoming',
+      'outside Colorado',
+      [{ LocationName: NEGOTIABLE }, cheyenne],
     ],
     ['Colorado', 'no entries', 'elsewhere in Colorado', []],
     ['Nationwide - Remote', 'no entries', 'no evidence', []],
@@ -440,6 +558,131 @@ describe('JSearch locations', () => {
       'elsewhere in Colorado',
       { job_city: 'Pueblo', job_state: 'CO', job_location: 5 },
     ],
+    [
+      'Cheyenne, WY city beside Denver, CO location',
+      'in the area',
+      { ...blank, job_city: 'Cheyenne, WY', job_location: 'Denver, CO' },
+    ],
+    [
+      'Denver, CO city beside Cheyenne, WY location',
+      'in the area',
+      { ...blank, job_city: 'Denver, CO', job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'Cheyenne, WY structured beside Denver, CO location',
+      'in the area',
+      {
+        ...blank,
+        job_city: 'Cheyenne',
+        job_state: 'WY',
+        job_location: 'Denver, CO',
+      },
+    ],
+    [
+      'Denver, CO structured beside Cheyenne, WY location',
+      'in the area',
+      {
+        ...blank,
+        job_city: 'Denver',
+        job_state: 'CO',
+        job_location: 'Cheyenne, WY',
+      },
+    ],
+    [
+      'Cheyenne city without state beside Denver, CO location',
+      'in the area',
+      { ...blank, job_city: 'Cheyenne', job_location: 'Denver, CO' },
+    ],
+    [
+      'Denver city without state beside Boulder, CO location',
+      'elsewhere in Colorado',
+      { ...blank, job_city: 'Denver', job_location: 'Boulder, CO' },
+    ],
+    [
+      'Aurora city without state beside Cheyenne, WY location',
+      'outside Colorado',
+      { ...blank, job_city: 'Aurora', job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'Cheyenne, WY structured beside Colorado location',
+      'outside Colorado',
+      {
+        ...blank,
+        job_city: 'Cheyenne',
+        job_state: 'WY',
+        job_location: 'Colorado',
+      },
+    ],
+    [
+      'Cheyenne, WY city beside Colorado location',
+      'outside Colorado',
+      { ...blank, job_city: 'Cheyenne, WY', job_location: 'Colorado' },
+    ],
+    [
+      'Cheyenne, WY city beside Colorado state',
+      'elsewhere in Colorado',
+      { ...blank, job_city: 'Cheyenne, WY', job_state: 'CO' },
+    ],
+    [
+      'Colorado state beside Cheyenne, WY location',
+      'elsewhere in Colorado',
+      { ...blank, job_state: 'CO', job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'Aurora, IL structured beside Cheyenne, WY location',
+      'outside Colorado',
+      {
+        ...blank,
+        job_city: 'Aurora',
+        job_state: 'IL',
+        job_location: 'Cheyenne, WY',
+      },
+    ],
+    [
+      'Cheyenne, WY structured beside Aurora, IL location',
+      'outside Colorado',
+      {
+        ...blank,
+        job_city: 'Cheyenne',
+        job_state: 'WY',
+        job_location: 'Aurora, IL',
+      },
+    ],
+    [
+      'a malformed city beside Denver, CO location',
+      'in the area',
+      { ...blank, job_city: 5, job_location: 'Denver, CO' },
+    ],
+    [
+      'a malformed city beside Cheyenne, WY location',
+      'outside Colorado',
+      { ...blank, job_city: 5, job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'a malformed country beside Denver, CO location',
+      'in the area',
+      { ...blank, job_country: 5, job_location: 'Denver, CO' },
+    ],
+    [
+      'a malformed country beside Cheyenne, WY location',
+      'outside Colorado',
+      { ...blank, job_country: 5, job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'Pueblo, CO beside malformed country and location',
+      'elsewhere in Colorado',
+      { job_city: 'Pueblo', job_state: 'CO', job_country: 5, job_location: 5 },
+    ],
+    [
+      'Cheyenne, WY beside malformed country and location',
+      'outside Colorado',
+      {
+        job_city: 'Cheyenne',
+        job_state: 'WY',
+        job_country: 5,
+        job_location: 5,
+      },
+    ],
   ])('%s: %s, remote or not', async (_name, evidence, job) => {
     expect(
       await keptFrom('jsearch', (remote) =>
@@ -556,6 +799,28 @@ describe('Jooble locations', () => {
     ['a list', 'unreadable', ['Denver, CO']],
     ['an object', 'unreadable', { city: 'Cheyenne' }],
     ['punctuation', 'unreadable', ','],
+    ['Wyoming and Denver', 'in the area', 'Cheyenne, WY; Denver, CO'],
+    ['Denver and Wyoming', 'in the area', 'Denver, CO; Cheyenne, WY'],
+    ['Wyoming or Pueblo', 'elsewhere in Colorado', 'Cheyenne, WY | Pueblo, CO'],
+    ['Pueblo or Wyoming', 'elsewhere in Colorado', 'Pueblo, CO | Cheyenne, WY'],
+    ['Wyoming or Aurora, IL', 'outside Colorado', 'Cheyenne, WY or Aurora, IL'],
+    ['Aurora, IL or Wyoming', 'outside Colorado', 'Aurora, IL or Cheyenne, WY'],
+    ['unreadable and Wyoming', 'outside Colorado', '80202; Cheyenne, WY'],
+    ['Wyoming and unreadable', 'outside Colorado', 'Cheyenne, WY; 80202'],
+    ['unreadable and Denver', 'in the area', '80202; Denver, CO'],
+    ['Denver and unreadable', 'in the area', 'Denver, CO; 80202'],
+    [
+      'Wyoming, unreadable and Denver',
+      'in the area',
+      'Cheyenne, WY; -; Denver, CO',
+    ],
+    [
+      'Denver, unreadable and Wyoming',
+      'in the area',
+      'Denver, CO; -; Cheyenne, WY',
+    ],
+    ['Wyoming and nationwide', 'outside Colorado', 'Cheyenne, WY; Nationwide'],
+    ['nationwide and Wyoming', 'outside Colorado', 'Nationwide; Cheyenne, WY'],
   ])('%s: %s, remote or not', async (_name, evidence, location) => {
     expect(
       await keptFrom('jooble', (remote) =>
@@ -565,4 +830,24 @@ describe('Jooble locations', () => {
       ),
     ).toEqual(KEPT[evidence]);
   });
+
+  test.each<[string, string, Kept]>([
+    ['Remote beside Wyoming', 'Remote; Cheyenne, WY', NEITHER],
+    ['Wyoming beside Remote', 'Cheyenne, WY; Remote', NEITHER],
+    ['Remote beside Pueblo', 'Remote; Pueblo, CO', BOTH],
+    ['Pueblo beside Remote', 'Pueblo, CO; Remote', BOTH],
+    ['Remote beside unreadable', 'Remote; -', NEITHER],
+    ['unreadable beside Remote', '-; Remote', NEITHER],
+    ['Wyoming, unreadable and Remote', 'Cheyenne, WY; -; Remote', NEITHER],
+    ['Remote and nationwide', 'Remote; Nationwide', BOTH],
+  ])(
+    '%s (%p) treats the Opening as remote under the location rules',
+    async (_name, location, expected) => {
+      expect(
+        await keptFrom('jooble', () =>
+          joobleBody([joobleJob({ location, title: 'Clerk' })]),
+        ),
+      ).toEqual({ local: expected, remote: expected });
+    },
+  );
 });

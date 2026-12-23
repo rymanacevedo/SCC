@@ -4,9 +4,11 @@ import { render } from 'remix/component/test';
 import { info, summary } from '../../test/builder-fixtures.ts';
 import { requestBodyText } from '../../test/request-text.ts';
 import { BuilderLayout } from '../builder/layout.tsx';
+import { SAVE_DOCK_CLEARANCE_CLASS } from '../timeline/save-dock.tsx';
 import { buttonClass } from '../ui/button.tsx';
 import { ExperienceEntryPage } from './experience-entry.tsx';
 import { InfoPage } from './info.tsx';
+import { ResumePage } from './resume.tsx';
 import { Shell } from './shell.tsx';
 import { SkillsPage } from './skills.tsx';
 import { SummaryPage } from './summary.tsx';
@@ -508,6 +510,47 @@ test('BuilderLayout keeps the form first in DOM order and moves Suggestions left
   const leftAside = suggestionsAside(left);
   expect(leftAside).not.toBeNull();
   expect(leftAside?.className).toContain('md:order-first');
+});
+
+test('BuilderLayout and ResumePage reserve bottom clearance only when SaveDock renders', async () => {
+  const builderHtml = await renderToString(
+    <BuilderLayout
+      user={{}}
+      url={new URL('https://scc.example/info')}
+      values={{}}
+      step="info"
+      title="Info"
+    >
+      <p>Form</p>
+    </BuilderLayout>,
+  );
+  const builderDoc = new DOMParser().parseFromString(builderHtml, 'text/html');
+  expect(builderDoc.querySelector('[data-save-dock]')).not.toBeNull();
+  expect(builderDoc.querySelector('section')?.className).toContain(
+    SAVE_DOCK_CLEARANCE_CLASS,
+  );
+
+  const previewWithUser = await renderToString(
+    <ResumePage outline={[]} user={{}} />,
+  );
+  const previewWithUserDoc = new DOMParser().parseFromString(
+    previewWithUser,
+    'text/html',
+  );
+  expect(previewWithUserDoc.querySelector('[data-save-dock]')).not.toBeNull();
+  expect(previewWithUserDoc.body.firstElementChild?.className).toContain(
+    SAVE_DOCK_CLEARANCE_CLASS,
+  );
+
+  const previewWithoutUser = await renderToString(<ResumePage outline={[]} />);
+  const previewWithoutUserDoc = new DOMParser().parseFromString(
+    previewWithoutUser,
+    'text/html',
+  );
+  expect(previewWithoutUserDoc.querySelector('[data-save-dock]')).toBeNull();
+  expect(previewWithoutUserDoc.body.firstElementChild?.className).not.toContain(
+    SAVE_DOCK_CLEARANCE_CLASS,
+  );
 });
 
 test('Experience entry and Skills place Suggestions on the left while keeping the form first in DOM order', async () => {

@@ -149,7 +149,7 @@ export function createSyncRunner({
       return;
     }
     const reason = pauseFor(result);
-    if (reason && !changed) {
+    if (reason && (reason !== 'rejected' || !changed)) {
       if (reason === 'conflict')
         conflict = { latest: result.latest ?? null, again };
       pause(reason);
@@ -251,7 +251,10 @@ export function createSyncRunner({
     conflict: () => conflict,
     saveOver(reviewed: ResumeVersion | null) {
       if (flight || paused !== 'conflict') return;
-      sync.rebase(reviewed?.id);
+      if (!sync.rebase(reviewed?.id)) {
+        pause(UNSTORED);
+        return;
+      }
       overriding = true;
       trigger();
     },

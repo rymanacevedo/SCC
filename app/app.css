@@ -19,6 +19,19 @@
 }
 
 @layer base {
+  :root {
+    --save-dock-offset: 1rem;
+    --save-dock-gap: 1rem;
+    --save-dock-clearance: calc(
+      var(--save-dock-height, 4.5rem) + var(--save-dock-offset) +
+        var(--save-dock-gap)
+    );
+  }
+
+  html:has([data-save-dock]) {
+    scroll-padding-bottom: var(--save-dock-clearance);
+  }
+
   *,
   ::after,
   ::before,
