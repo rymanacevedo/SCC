@@ -1,14 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  setSystemTime,
-  spyOn,
-  test,
-} from 'bun:test';
+import { describe, expect, jest, mock, test } from 'bun:test';
 import { APICallError } from 'ai';
 import { CHALLENGE_HEADER, RESUME_HEADER } from '../shared/visitor.ts';
 import { withSignal } from '../test/abortable-request.ts';
@@ -21,6 +11,9 @@ import {
   usaJobsBody,
   usaJobsItem,
   type UsaJobsItemOptions,
+  everyMatch,
+  setUpJobSearch,
+  type JobSearchAnswer,
 } from '../test/job-search.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import {
@@ -30,46 +23,7 @@ import {
 } from './lib/budget.ts';
 import { createApiRouter } from './router.ts';
 
-const NOW = new Date('2026-01-10T12:00:00.000Z');
-const originalFetch = globalThis.fetch;
-let log: ReturnType<typeof spyOn<Console, 'log'>>;
-let errorLog: ReturnType<typeof spyOn<Console, 'error'>>;
-
-beforeEach(() => {
-  setSystemTime(NOW);
-  log = spyOn(console, 'log').mockImplementation(() => {});
-  errorLog = spyOn(console, 'error').mockImplementation(() => {});
-});
-afterEach(() => {
-  jest.useRealTimers();
-  setSystemTime();
-  mock.restore();
-  globalThis.fetch = originalFetch;
-});
-
-type Result = {
-  id: string;
-  title: string;
-  sourceUrl: string;
-  match: Record<string, unknown>;
-} & Record<string, unknown>;
-type Body = {
-  results: Result[];
-  attributions: unknown[];
-  error?: string;
-  code?: string;
-  issues?: unknown;
-};
-
-const everyMatch = Array.from({ length: 8 }, (_, index) =>
-  matchFor(String(index)),
-);
-
-function usageLogs() {
-  return log.mock.calls
-    .map(([entry]) => entry as Record<string, unknown>)
-    .filter(({ category }) => category === 'job_search_usage');
-}
+const { errorLog, logged, usageLogs } = setUpJobSearch();
 
 async function search({
   items = [usaJobsItem()],
@@ -94,7 +48,7 @@ async function search({
     response,
     calls,
     model,
-    body: (await response.json()) as Body,
+    body: (await response.json()) as JobSearchAnswer,
   };
 }
 
@@ -455,7 +409,7 @@ describe('Match analysis join', () => {
   test('is a 502 when no returned id maps to a candidate', async () => {
     const { response } = await search({ matches: [matchFor('7')] });
     expect(response.status).toBe(502);
-    expect(errorLog).toHaveBeenCalledWith(
+    expect(errorLog()).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'invalid_grounding' }),
     );
     expect(usageLogs()[0]).toMatchObject({
@@ -544,7 +498,7 @@ describe('upstream failures', () => {
       expect(response.status).toBe(502);
       expect(await response.json()).toEqual({ error: 'Failed to search jobs' });
       expect(model.doGenerateCalls).toHaveLength(0);
-      expect(errorLog).toHaveBeenCalledWith(
+      expect(errorLog()).toHaveBeenCalledWith(
         expect.objectContaining({ category: 'job_providers_failed' }),
       );
       const [{ providers }] = usageLogs() as {
@@ -565,7 +519,7 @@ describe('upstream failures', () => {
     await started.promise;
     jest.advanceTimersByTime(4_000);
     expect((await response).status).toBe(504);
-    expect(errorLog).toHaveBeenCalledWith(
+    expect(errorLog()).toHaveBeenCalledWith(
       expect.objectContaining({
         category: 'timeout',
         upstream: 'usajobs',
@@ -623,7 +577,7 @@ describe('upstream failures', () => {
       ).rejects.toMatchObject({ name: 'AbortError' });
       await Bun.sleep(1);
       expect(upstream?.aborted).toBe(true);
-      expect(errorLog).not.toHaveBeenCalled();
+      expect(errorLog()).not.toHaveBeenCalled();
       expect(usageLogs()).toEqual([expect.objectContaining({ status: 499 })]);
     },
   );
@@ -670,7 +624,7 @@ describe('guards', () => {
         .status,
     ).toBe(400);
     expect((await send(unconfigured)).status).toBe(500);
-    expect(errorLog).toHaveBeenLastCalledWith(
+    expect(errorLog()).toHaveBeenLastCalledWith(
       expect.objectContaining({ category: 'config' }),
     );
     expect(calls).toHaveLength(0);
@@ -881,7 +835,7 @@ describe('observability', () => {
         totalLatencyMs: expect.any(Number),
       },
     ]);
-    const logged = JSON.stringify([log.mock.calls, errorLog.mock.calls]);
+    const output = logged();
     for (const secret of [
       'Secret Role',
       'Private summary',
@@ -889,7 +843,7 @@ describe('observability', () => {
       'registered@example.com',
       'usajobs-key',
     ])
-      expect(logged).not.toContain(secret);
+      expect(output).not.toContain(secret);
   });
 
   test.each([

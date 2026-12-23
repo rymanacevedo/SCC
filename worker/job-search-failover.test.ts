@@ -1,14 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  setSystemTime,
-  spyOn,
-  test,
-} from 'bun:test';
+import { describe, expect, jest, setSystemTime, test } from 'bun:test';
 import { withSignal } from '../test/abortable-request.ts';
 import { createMemoryRequestBudget } from '../test/contract-request.ts';
 import {
@@ -18,16 +8,19 @@ import {
   jobSearchRequest,
   jsearchBody,
   jsearchJob,
-  matchFor,
+  everyMatch,
   stubJobProviders,
   threeProviderEnv,
   usaJobsBody,
   usaJobsItem,
+  setUpJobSearch,
+  type JobSearchAnswer,
+  type Responders,
+  stalled,
 } from '../test/job-search.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { createApiRouter } from './router.ts';
 
-const originalFetch = globalThis.fetch;
 const NOW = Date.parse('2026-01-10T12:00:00.000Z');
 const HOUR = 3_600_000;
 const joobleOnly = {
@@ -35,37 +28,13 @@ const joobleOnly = {
   USAJOBS_USER_AGENT: undefined,
   JSEARCH_API_KEY: undefined,
 };
-let log: ReturnType<typeof spyOn<Console, 'log'>>;
-let errorLog: ReturnType<typeof spyOn<Console, 'error'>>;
+const { errorLog, logged, usage } = setUpJobSearch();
 
-beforeEach(() => {
-  setSystemTime(new Date(NOW));
-  log = spyOn(console, 'log').mockImplementation(() => {});
-  errorLog = spyOn(console, 'error').mockImplementation(() => {});
-});
-afterEach(() => {
-  jest.useRealTimers();
-  setSystemTime();
-  mock.restore();
-  globalThis.fetch = originalFetch;
-});
-
-type Body = {
-  partialSources: boolean;
-  attributions: { provider: string; label: string; url: string }[];
-  results: Record<string, unknown>[];
-};
-type Responders = Parameters<typeof stubJobProviders>[0];
 type SearcherOptions = {
   respond?: Responders;
   env?: object;
   cooldowns?: Record<string, number>;
 };
-
-const usage = () =>
-  log.mock.calls
-    .map(([entry]) => entry as Record<string, unknown>)
-    .findLast(({ category }) => category === 'job_search_usage');
 
 function searcher({
   respond = {},
@@ -83,7 +52,7 @@ function searcher({
     budget.entries.set(`provider-cooldown:${provider}`, until);
   const tasks: Promise<unknown>[] = [];
   const model = createMockJsonModel({
-    matches: Array.from({ length: 8 }, (_, id) => matchFor(String(id))),
+    matches: everyMatch,
   });
   const router = createApiRouter(
     { ...threeProviderEnv, REQUEST_BUDGET: budget, ...env },
@@ -101,7 +70,7 @@ function searcher({
       const response = await router.fetch(
         jobSearchRequest({ ...jobSearchBody, ...body }),
       );
-      return { response, body: (await response.json()) as Body };
+      return { response, body: (await response.json()) as JobSearchAnswer };
     },
   };
 }
@@ -114,7 +83,6 @@ const status =
   (code: number, headers: Record<string, string> = {}) =>
   () =>
     new Response('no', { status: code, headers });
-const stalled = () => new Promise<Response>(() => {});
 
 async function joobleSearch(job: object = {}, body: object = {}) {
   const { send, calls, model } = searcher({
@@ -394,7 +362,7 @@ describe('failover from JSearch to Jooble', () => {
     expect((await send()).response.status).toBe(200);
     write.reject(new Error('unavailable'));
     await Promise.all(tasks);
-    expect(errorLog.mock.calls).toEqual([
+    expect(errorLog().mock.calls).toEqual([
       [{ category: 'provider_cooldown_unavailable', provider: 'jsearch' }],
     ]);
   });
@@ -604,7 +572,7 @@ test.each<[string, (url: URL) => Response]>([
   const { send, tasks } = searcher({ env: joobleOnly, respond: { jooble } });
   expect((await send()).response.status).toBe(502);
   await Promise.all(tasks);
-  const logged = JSON.stringify([log.mock.calls, errorLog.mock.calls]);
+  const output = logged();
   for (const secret of ['jooble-key', 'jooble.org', 'Records Clerk'])
-    expect(logged).not.toContain(secret);
+    expect(output).not.toContain(secret);
 });

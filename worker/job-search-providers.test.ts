@@ -1,60 +1,28 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  setSystemTime,
-  spyOn,
-  test,
-} from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import { withSignal } from '../test/abortable-request.ts';
 import {
   jobSearchBody,
   jobSearchRequest,
   jsearchBody,
   jsearchJob,
-  matchFor,
+  everyMatch,
   stubJobProviders,
   twoProviderEnv,
   usaJobsBody,
   usaJobsItem,
+  setUpJobSearch,
+  type JobSearchAnswer,
+  type Responders,
+  stalled,
 } from '../test/job-search.ts';
 import { createMockJsonModel } from '../test/mock-model.ts';
 import { createApiRouter } from './router.ts';
 
-const originalFetch = globalThis.fetch;
 const jsearchOnly = {
   USAJOBS_API_KEY: undefined,
   USAJOBS_USER_AGENT: undefined,
 };
-let log: ReturnType<typeof spyOn<Console, 'log'>>;
-let errorLog: ReturnType<typeof spyOn<Console, 'error'>>;
-
-beforeEach(() => {
-  setSystemTime(new Date('2026-01-10T12:00:00.000Z'));
-  log = spyOn(console, 'log').mockImplementation(() => {});
-  errorLog = spyOn(console, 'error').mockImplementation(() => {});
-});
-afterEach(() => {
-  jest.useRealTimers();
-  setSystemTime();
-  mock.restore();
-  globalThis.fetch = originalFetch;
-});
-
-type Body = {
-  partialSources: boolean;
-  attributions: { provider: string }[];
-  results: Record<string, unknown>[];
-};
-type Responders = Parameters<typeof stubJobProviders>[0];
-
-const usage = () =>
-  log.mock.calls
-    .map(([entry]) => entry as Record<string, unknown>)
-    .find(({ category }) => category === 'job_search_usage');
+const { errorLog, logged, usage } = setUpJobSearch();
 
 async function search({
   jobs = [],
@@ -75,13 +43,18 @@ async function search({
     ...respond,
   });
   const model = createMockJsonModel({
-    matches: Array.from({ length: 8 }, (_, id) => matchFor(String(id))),
+    matches: everyMatch,
   });
   const response = await createApiRouter(
     { ...twoProviderEnv, ...env },
     { resolveModel: () => model },
   ).fetch(jobSearchRequest({ ...jobSearchBody, ...body }));
-  return { response, calls, model, body: (await response.json()) as Body };
+  return {
+    response,
+    calls,
+    model,
+    body: (await response.json()) as JobSearchAnswer,
+  };
 }
 
 test('a search returns a JSearch Opening with its verbatim facts and no attribution', async () => {
@@ -341,7 +314,6 @@ describe('JSearch normalization', () => {
   });
 });
 
-const stalled = () => new Promise<Response>(() => {});
 const unavailable = () => new Response('no', { status: 503 });
 
 describe('USAJOBS and JSearch together', () => {
@@ -454,7 +426,7 @@ describe('USAJOBS and JSearch together', () => {
   test('is a 504 when both time out', async () => {
     const { response } = await searchWithClock({}, 4_000);
     expect(response.status).toBe(504);
-    expect(errorLog).toHaveBeenCalledWith(
+    expect(errorLog()).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'timeout' }),
     );
     expect(usage()).toMatchObject({
@@ -469,7 +441,7 @@ describe('USAJOBS and JSearch together', () => {
   test('is a 502 when one times out and the other fails', async () => {
     const { response } = await searchWithClock({ usajobs: unavailable }, 3_500);
     expect(response.status).toBe(502);
-    expect(errorLog).toHaveBeenCalledWith(
+    expect(errorLog()).toHaveBeenCalledWith(
       expect.objectContaining({ category: 'job_providers_failed' }),
     );
   });
@@ -559,7 +531,7 @@ describe('USAJOBS and JSearch together', () => {
       jobs: [jsearchJob()],
       respond: { usajobs: unavailable },
     });
-    const logged = JSON.stringify([log.mock.calls, errorLog.mock.calls]);
+    const output = logged();
     for (const secret of [
       'jsearch-key',
       'openwebninja',
@@ -567,6 +539,6 @@ describe('USAJOBS and JSearch together', () => {
       'Front Range Freight',
       'Records Clerk',
     ])
-      expect(logged).not.toContain(secret);
+      expect(output).not.toContain(secret);
   });
 });

@@ -1,4 +1,11 @@
-import { mock } from 'bun:test';
+import {
+  afterEach,
+  beforeEach,
+  jest,
+  mock,
+  setSystemTime,
+  spyOn,
+} from 'bun:test';
 import { contractRequest, unlimitedBudget } from './contract-request.ts';
 
 export * from './job-provider-payloads.ts';
@@ -50,7 +57,10 @@ export const jobSearchRequest = (
   init?: Parameters<typeof contractRequest>[2],
 ) => contractRequest('/api/jobs/search', body, init);
 
-type Respond = (url: URL, init?: RequestInit) => Response | Promise<Response>;
+export type Respond = (
+  url: URL,
+  init?: RequestInit,
+) => Response | Promise<Response>;
 
 const PROVIDER_ORIGINS = {
   usajobs: 'https://data.usajobs.gov',
@@ -58,9 +68,11 @@ const PROVIDER_ORIGINS = {
   jooble: 'https://jooble.org',
 };
 
-export function stubJobProviders(
-  responders: Partial<Record<keyof typeof PROVIDER_ORIGINS, Respond>>,
-) {
+export type Responders = Partial<
+  Record<keyof typeof PROVIDER_ORIGINS, Respond>
+>;
+
+export function stubJobProviders(responders: Responders) {
   const calls: {
     url: URL;
     method?: string;
@@ -101,3 +113,48 @@ export const matchFor = (candidateId: string, overrides: object = {}) => ({
   gapActionSection: null,
   ...overrides,
 });
+
+export const everyMatch = Array.from({ length: 8 }, (_, index) =>
+  matchFor(String(index)),
+);
+
+export const stalled = () => new Promise<Response>(() => {});
+
+export type JobSearchAnswer = {
+  partialSources: boolean;
+  attributions: { provider: string; label: string; url: string }[];
+  results: ({
+    id: string;
+    title: string;
+    provider: string;
+    sourceUrl: string;
+    match: Record<string, unknown>;
+  } & Record<string, unknown>)[];
+};
+
+export function setUpJobSearch() {
+  const originalFetch = globalThis.fetch;
+  let log: ReturnType<typeof spyOn<Console, 'log'>>;
+  let errorLog: ReturnType<typeof spyOn<Console, 'error'>>;
+  beforeEach(() => {
+    setSystemTime(new Date('2026-01-10T12:00:00.000Z'));
+    log = spyOn(console, 'log').mockImplementation(() => {});
+    errorLog = spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    setSystemTime();
+    mock.restore();
+    globalThis.fetch = originalFetch;
+  });
+  const usageLogs = () =>
+    log.mock.calls
+      .map(([entry]) => entry as Record<string, unknown>)
+      .filter(({ category }) => category === 'job_search_usage');
+  return {
+    usageLogs,
+    usage: () => usageLogs().at(-1),
+    errorLog: () => errorLog,
+    logged: () => JSON.stringify([log.mock.calls, errorLog.mock.calls]),
+  };
+}
