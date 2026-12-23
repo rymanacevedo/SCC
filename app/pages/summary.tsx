@@ -37,6 +37,7 @@ export function SummaryPage(handle: Handle<BuilderPageProps>) {
               <button
                 key={`${suggestion.title}:${suggestion.text}`}
                 type="button"
+                data-suggestion-pick
                 className={cardClass(
                   'outlined',
                   'block w-full cursor-pointer text-left transition-colors hover:bg-gray-100',

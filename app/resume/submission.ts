@@ -1,4 +1,7 @@
-import type { ExportReport } from '../../shared/exports.ts';
+import {
+  type ExportReport,
+  isValidDurationMinutes,
+} from '../../shared/exports.ts';
 import { hmacHex } from '../../shared/hash.ts';
 import { EXPORT_PATH } from '../../shared/routes.ts';
 import { flags } from '../flags.ts';
@@ -22,6 +25,7 @@ export async function exportReport(
   outline: Outline,
   format: ExportReport['format'],
   secret: string,
+  durationMinutes?: number,
 ): Promise<ExportReport> {
   const groups = Object.groupBy(outline, (block) => block.section);
   const pairs = await Promise.all(
@@ -40,19 +44,26 @@ export async function exportReport(
     format,
     visitor: await hmacHex(secret, 'export-visitor'),
     sections: Object.fromEntries(pairs),
+    ...(isValidDurationMinutes(durationMinutes) ? { durationMinutes } : {}),
   };
 }
 
 export async function reportExport(
   outline: Outline,
   format: ExportReport['format'],
+  durationMinutes?: number,
 ) {
   try {
     const owner = syncStorage.signedIn() && syncStorage.owner();
     if (!flags.current().adminDashboard && !(await flags.load()).adminDashboard)
       return;
     const body = JSON.stringify(
-      await exportReport(outline, format, owner || guestSecret()),
+      await exportReport(
+        outline,
+        format,
+        owner || guestSecret(),
+        durationMinutes,
+      ),
     );
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
