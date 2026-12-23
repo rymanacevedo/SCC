@@ -36,6 +36,10 @@ _Avoid_: resubmit, return URL, edit flow
 An example the generator offers beside a Builder page for one Section; it becomes resume content only when the user picks it.
 _Avoid_: example, recommendation, AI result
 
+**Summary Suggestion**:
+An editable introduction to the person drawn solely from their Experience as a whole, with a short heading that names a transferable strength. It shows that strength through actions without naming a job title or employer, using only the broad purpose of the work when details are missing.
+_Avoid_: job description, role summary
+
 **Regenerate**:
 Ask for a replacement set of Suggestions after a successful generation. The current set remains available until its replacement arrives. The user's answer changes only when they select a Suggestion or edit it themselves.
 
