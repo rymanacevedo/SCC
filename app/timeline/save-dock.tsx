@@ -2,7 +2,6 @@ import { type Handle, navigate as navigateTo, on } from 'remix/component';
 import { SECTION_LABELS, submittedSections } from '../../shared/resumeDiff.ts';
 import { signInEmailSchema } from '../../shared/schemas/timeline.ts';
 import { resumeLimitErrors } from '../builder/entry-cap.ts';
-import { flags, watchFlags } from '../flags.ts';
 import { Alert } from '../ui/alert.tsx';
 import { Button } from '../ui/button.tsx';
 import { TextLink } from '../ui/link.tsx';
@@ -60,7 +59,6 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
   handle.queueTask(() => {
-    watchFlags(handle);
     handle.signal.addEventListener(
       'abort',
       syncRunner.subscribe(() => {
@@ -115,7 +113,6 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
     const { user } = handle.props;
     const formError = emailError || signIn.requestError();
     const status = syncRunner.status(user);
-    if (status === 'not-saved' && !flags.current().personalHistory) return null;
     const sections = submittedSections(user);
     const errors = resumeLimitErrors(user);
     return (

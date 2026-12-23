@@ -4,7 +4,6 @@ import {
 } from '../../shared/exports.ts';
 import { hmacHex } from '../../shared/hash.ts';
 import { EXPORT_PATH } from '../../shared/routes.ts';
-import { flags } from '../flags.ts';
 import { syncStorage } from '../timeline/sync-state.ts';
 import type { Outline } from './outline.ts';
 
@@ -55,8 +54,6 @@ export async function reportExport(
 ) {
   try {
     const owner = syncStorage.signedIn() && syncStorage.owner();
-    if (!flags.current().adminDashboard && !(await flags.load()).adminDashboard)
-      return;
     const body = JSON.stringify(
       await exportReport(
         outline,

@@ -1,4 +1,4 @@
-import { spyOn, afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { render } from 'remix/component/test';
 import {
   interactions,
@@ -11,7 +11,6 @@ import {
 } from '../../test/api-stub.ts';
 import { summaryUser } from '../../test/builder-fixtures.ts';
 import { readTimeline } from '../api.ts';
-import { flags } from '../flags.ts';
 import { cleanTabRefresh } from '../timeline/clean-tab-refresh.ts';
 import { ownerSession } from '../timeline/owner-session.ts';
 import { syncRunner } from '../timeline/sync-runner.ts';
@@ -31,12 +30,6 @@ const cleanups: (() => void)[] = [];
 
 beforeEach(() => {
   window.sessionStorage.clear();
-  const flag = spyOn(flags, 'current').mockReturnValue({
-    adminDashboard: false,
-    jobSearchDemo: false,
-    personalHistory: true,
-  });
-  cleanups.push(() => flag.mockRestore());
   api = stubApi();
 });
 

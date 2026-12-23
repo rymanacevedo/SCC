@@ -8,7 +8,6 @@ import {
   summaryUser,
 } from '../../test/builder-fixtures.ts';
 import { createSessionStorageMock } from '../../test/storage.ts';
-import { flags } from '../flags.ts';
 import { ResumePage } from '../pages/resume.tsx';
 import { builderPageIds, createAppRouter } from '../router.tsx';
 import { guardInitialUrl } from '../steps.ts';
@@ -278,23 +277,13 @@ test('reportExport retries once with the exact same payload including durationMi
   const originalFetch = globalThis.fetch;
   const bodies: string[] = [];
   globalThis.fetch = (async (
-    input: string | URL | Request,
+    _input: string | URL | Request,
     init?: RequestInit,
   ) => {
-    const url =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    if (url.endsWith('/api/flags')) {
-      return Response.json({ flags: { adminDashboard: true } });
-    }
     bodies.push(typeof init?.body === 'string' ? init.body : '');
     return new Response(null, { status: 503 });
   }) as typeof fetch;
   try {
-    await flags.load();
     await reportExport(outline, 'pdf', 7);
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toBe(bodies[1]);
@@ -303,11 +292,6 @@ test('reportExport retries once with the exact same payload including durationMi
       durationMinutes: 7,
     });
   } finally {
-    globalThis.fetch = (async () =>
-      Response.json({
-        flags: { adminDashboard: false },
-      })) as unknown as typeof fetch;
-    await flags.load();
     globalThis.fetch = originalFetch;
   }
 });
@@ -317,18 +301,9 @@ test('ExportControls stops the completion timer on first click even if rendering
   const createObjectURL = URL.createObjectURL.bind(URL);
   const bodies: string[] = [];
   globalThis.fetch = (async (
-    input: string | URL | Request,
+    _input: string | URL | Request,
     init?: RequestInit,
   ) => {
-    const url =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    if (url.endsWith('/api/flags')) {
-      return Response.json({ flags: { adminDashboard: true } });
-    }
     bodies.push(typeof init?.body === 'string' ? init.body : '');
     return Response.json({ ok: true });
   }) as typeof fetch;
@@ -347,7 +322,6 @@ test('ExportControls stops the completion timer on first click even if rendering
       accountedUntil: startedAt,
     }),
   );
-  await flags.load();
   const view = render(<ResumePage outline={outline} />);
   try {
     const exportPdf = Array.from(view.$$('button')).find(
@@ -375,11 +349,6 @@ test('ExportControls stops the completion timer on first click even if rendering
     expect(JSON.parse(bodies[1]!)).not.toHaveProperty('durationMinutes');
   } finally {
     URL.createObjectURL = createObjectURL;
-    globalThis.fetch = (async () =>
-      Response.json({
-        flags: { adminDashboard: false },
-      })) as unknown as typeof fetch;
-    await flags.load();
     globalThis.fetch = originalFetch;
     window.sessionStorage.clear();
     view.cleanup();

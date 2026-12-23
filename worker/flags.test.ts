@@ -45,24 +45,6 @@ test('a failing key keeps its default while the others still resolve', async () 
   });
 });
 
-test('only the complete Flow setup overrides an off personalHistory flag', async () => {
-  const { env } = stubBinding({ personalHistory: false });
-  const model = {
-    ...env,
-    OPENAI_BASE_URL: 'http://127.0.0.1:8788/v1',
-    OPENAI_API_KEY: 'flow-stub',
-  };
-  const email = {
-    RESEND_BASE_URL: 'http://127.0.0.1:8788',
-    RESEND_API_KEY: 'flow-stub',
-  };
-  expect((await workerFlags(model)).personalHistory).toBe(false);
-  expect((await workerFlags({ ...env, ...email })).personalHistory).toBe(false);
-  expect((await workerFlags({ ...model, ...email })).personalHistory).toBe(
-    true,
-  );
-});
-
 test('only the complete Flow setup overrides an off jobSearchDemo flag', async () => {
   const { env, reads } = stubBinding({ jobSearchDemo: false });
   const stubbed = {
@@ -78,8 +60,7 @@ test('only the complete Flow setup overrides an off jobSearchDemo flag', async (
   };
   const flags = await workerFlags(stubbed);
   expect(flags.jobSearchDemo).toBe(true);
-  expect(flags.personalHistory).toBe(false);
-  expect(reads).toContainEqual(['jobSearchDemo', false]);
+  expect(reads).toEqual([['jobSearchDemo', false]]);
 
   const incomplete = Object.keys(stubbed)
     .filter((key) => key !== 'FLAGS')

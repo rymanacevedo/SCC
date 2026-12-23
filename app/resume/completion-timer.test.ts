@@ -48,17 +48,13 @@ function createFakePage() {
 }
 
 function setup({
-  enabled = true,
   initialStorage,
 }: {
-  enabled?: boolean;
   initialStorage?: Storage;
 } = {}) {
   const storage = initialStorage ?? createSessionStorageMock();
   const env = createFakePage();
   let now = Date.UTC(2026, 0, 1, 12, 0, 0);
-  let flagEnabled = enabled;
-  let flagListener: ((value: boolean) => void) | undefined;
   const makeTimer = () =>
     createCompletionTimer({
       storage: () => storage,
@@ -67,13 +63,6 @@ function setup({
       target: () => env.win,
       navigation: () => env.nav,
       pathname: env.pathname,
-      enabled: () => flagEnabled,
-      subscribeFlags(listener) {
-        flagListener = listener;
-        return () => {
-          flagListener = undefined;
-        };
-      },
     });
   let timer = makeTimer();
   timer.start();
@@ -88,10 +77,6 @@ function setup({
     },
     setClock(value: number) {
       now = value;
-    },
-    setFlag(next: boolean) {
-      flagEnabled = next;
-      flagListener?.(next);
     },
     refresh() {
       timer.destroy();
@@ -300,23 +285,8 @@ test('clears timing on userStorage.clear and excludes reopened saved Resumes on 
   }
 });
 
-test('respects adminDashboard flag: collects nothing while disabled and skips builds already underway when enabled', () => {
-  // Case 1: User starts answering while disabled, then flag flips on mid-build.
-  const midBuild = setup({ enabled: false });
-  try {
-    midBuild.timer.recordAnswer();
-    expect(midBuild.storage.getItem(COMPLETION_TIMER_KEY)).toBeNull();
-    midBuild.advance(2 * MINUTE_MS);
-    midBuild.setFlag(true);
-    midBuild.timer.recordAnswer();
-    midBuild.advance(2 * MINUTE_MS);
-    expect(midBuild.timer.stop()).toBeUndefined();
-  } finally {
-    midBuild.cleanup();
-  }
-
-  // Case 2: Existing user content present when flag enables (no timer key).
-  const existing = setup({ enabled: false });
+test('excludes existing content without a timer', () => {
+  const existing = setup();
   try {
     existing.storage.setItem(
       STORAGE_KEY,
@@ -327,16 +297,16 @@ test('respects adminDashboard flag: collects nothing while disabled and skips bu
         drafts: {},
       }),
     );
-    existing.setFlag(true);
     existing.timer.recordAnswer();
     existing.advance(2 * MINUTE_MS);
     expect(existing.timer.stop()).toBeUndefined();
   } finally {
     existing.cleanup();
   }
+});
 
-  // Case 3: Refresh while timer already running keeps timing when flags.load resolves true.
-  const refreshed = setup({ enabled: true });
+test('preserves running time across refresh with saved content', () => {
+  const refreshed = setup();
   try {
     refreshed.timer.recordAnswer();
     refreshed.advance(2 * MINUTE_MS);
@@ -351,24 +321,11 @@ test('respects adminDashboard flag: collects nothing while disabled and skips bu
     );
     refreshed.env.hidePage();
     refreshed.refresh();
-    refreshed.setFlag(true);
     refreshed.timer.recordActivity();
     refreshed.advance(MINUTE_MS);
     expect(refreshed.timer.stop()).toBe(3);
   } finally {
     refreshed.cleanup();
-  }
-
-  // Case 4: Disabling flag while running clears timing.
-  const disabled = setup({ enabled: true });
-  try {
-    disabled.timer.recordAnswer();
-    disabled.advance(MINUTE_MS);
-    disabled.setFlag(false);
-    expect(disabled.storage.getItem(COMPLETION_TIMER_KEY)).toBeNull();
-    expect(disabled.timer.stop()).toBeUndefined();
-  } finally {
-    disabled.cleanup();
   }
 });
 
