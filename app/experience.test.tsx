@@ -338,7 +338,7 @@ test('Experience Suggestions fail with fixed copy and do not overwrite details; 
     'job-1',
   );
   const add = Array.from(hub.querySelectorAll('a')).find(
-    (link) => link.textContent === '+ Add another position',
+    (link) => link.textContent === 'Add another position',
   )!;
   expect(add.getAttribute('href')).toBe('/experience');
   expect(add.className).toContain('w-full');
@@ -634,7 +634,7 @@ test('Experience Hub Revisited from the Preview keeps the Preview as the target 
     '/experience-summary?returnUrl=%2Fresume',
   );
   const add = Array.from(hub.querySelectorAll('a')).find(
-    (link) => link.textContent === '+ Add another position',
+    (link) => link.textContent === 'Add another position',
   )!;
   expect(add.getAttribute('href')).toBe(
     '/experience?returnUrl=%2Fexperience-summary%3FreturnUrl%3D%252Fresume',
