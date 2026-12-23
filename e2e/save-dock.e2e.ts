@@ -39,7 +39,9 @@ async function assertElementUnobscured(
       const top = Math.max(tr.top, 0);
       const bottom = Math.min(tr.bottom, window.innerHeight);
       const cx = tr.left + tr.width / 2;
-      const cy = allowTall ? bottom - Math.min(20, (bottom - top) / 2) : (tr.top + tr.bottom) / 2;
+      const cy = allowTall
+        ? bottom - Math.min(20, (bottom - top) / 2)
+        : (tr.top + tr.bottom) / 2;
       const hit = document.elementFromPoint(cx, cy);
       const hitSelf = Boolean(
         hit && (hit === target || target.contains(hit) || hit.contains(target)),

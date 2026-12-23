@@ -17,7 +17,8 @@ export function pruneSaveRecords(store: TimelineStore, now: number) {
   const excess = kept.length - SAVE_RECORD_LIMIT;
   if (excess <= 0) return;
   kept.sort((a, b) => a.record.savedAt - b.record.savedAt);
-  for (const { saveId } of kept.slice(0, excess)) store.deleteSaveRecord(saveId);
+  for (const { saveId } of kept.slice(0, excess))
+    store.deleteSaveRecord(saveId);
 }
 
 export function expireState(store: TimelineStore, now: number) {

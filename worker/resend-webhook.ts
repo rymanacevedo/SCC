@@ -37,9 +37,7 @@ const bareAddress = (recipient: string) =>
 
 function suppression(
   body: string,
-):
-  | { reason: SuppressionReason; to: string[]; truncated?: number }
-  | undefined {
+): { reason: SuppressionReason; to: string[]; truncated?: number } | undefined {
   let event: unknown;
   try {
     event = JSON.parse(body);

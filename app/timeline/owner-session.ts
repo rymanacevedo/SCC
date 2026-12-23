@@ -152,7 +152,7 @@ export function createOwnerSession({
   function depart() {
     tell({ type: 'bye' });
     peers.clear();
-    for (const query of [...queries.values()]) query.finish();
+    for (const query of queries.values()) query.finish();
   }
 
   function wipe() {

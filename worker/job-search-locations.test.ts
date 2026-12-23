@@ -803,16 +803,8 @@ describe('Jooble locations', () => {
     ['Denver and Wyoming', 'in the area', 'Denver, CO; Cheyenne, WY'],
     ['Wyoming or Pueblo', 'elsewhere in Colorado', 'Cheyenne, WY | Pueblo, CO'],
     ['Pueblo or Wyoming', 'elsewhere in Colorado', 'Pueblo, CO | Cheyenne, WY'],
-    [
-      'Wyoming or Aurora, IL',
-      'outside Colorado',
-      'Cheyenne, WY or Aurora, IL',
-    ],
-    [
-      'Aurora, IL or Wyoming',
-      'outside Colorado',
-      'Aurora, IL or Cheyenne, WY',
-    ],
+    ['Wyoming or Aurora, IL', 'outside Colorado', 'Cheyenne, WY or Aurora, IL'],
+    ['Aurora, IL or Wyoming', 'outside Colorado', 'Aurora, IL or Cheyenne, WY'],
     ['unreadable and Wyoming', 'outside Colorado', '80202; Cheyenne, WY'],
     ['Wyoming and unreadable', 'outside Colorado', 'Cheyenne, WY; 80202'],
     ['unreadable and Denver', 'in the area', '80202; Denver, CO'],
@@ -827,16 +819,8 @@ describe('Jooble locations', () => {
       'in the area',
       'Denver, CO; -; Cheyenne, WY',
     ],
-    [
-      'Wyoming and nationwide',
-      'outside Colorado',
-      'Cheyenne, WY; Nationwide',
-    ],
-    [
-      'nationwide and Wyoming',
-      'outside Colorado',
-      'Nationwide; Cheyenne, WY',
-    ],
+    ['Wyoming and nationwide', 'outside Colorado', 'Cheyenne, WY; Nationwide'],
+    ['nationwide and Wyoming', 'outside Colorado', 'Nationwide; Cheyenne, WY'],
   ])('%s: %s, remote or not', async (_name, evidence, location) => {
     expect(
       await keptFrom('jooble', (remote) =>

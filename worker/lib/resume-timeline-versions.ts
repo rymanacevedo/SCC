@@ -68,7 +68,13 @@ export function createVersionOperations(
   return {
     async saveVersion(
       session: SessionCredentials,
-      { resume, saveId, previousSaveId, supersededSaveIds = [], baseVersionId }: SaveInput,
+      {
+        resume,
+        saveId,
+        previousSaveId,
+        supersededSaveIds = [],
+        baseVersionId,
+      }: SaveInput,
       { foreground }: ReadOptions = { foreground: true },
     ): Promise<SaveOutcome> {
       const secretHash = await sha256Hex(session.secret);

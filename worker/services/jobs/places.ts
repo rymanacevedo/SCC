@@ -139,8 +139,8 @@ function readEntry(
   const only = inLocation.length === 1 ? inLocation[0] : undefined;
   const canMergeOnly = Boolean(
     only &&
-      (!ownCity || !only.city || isSameName(only.city, ownCity)) &&
-      (!knownState || !only.state || sameState(only.state, knownState)),
+    (!ownCity || !only.city || isSameName(only.city, ownCity)) &&
+    (!knownState || !only.state || sameState(only.state, knownState)),
   );
   const merged = canMergeOnly ? only : undefined;
   const city = ownConflictsState ? undefined : (ownCity ?? merged?.city);

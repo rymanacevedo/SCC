@@ -69,13 +69,19 @@ export function createTimelineStore(kv: TimelineKv) {
   const owner = () => kv.get(OWNER_KEY) as Owner | undefined;
   const challenge = () => kv.get(CHALLENGE_KEY) as Challenge | undefined;
   const sessions = (): SessionEntry[] =>
-    (Array.from(kv.list({ prefix: SESSION_PREFIX })) as [string, Session][]).map(
-      ([key, session]) => ({ id: key.slice(SESSION_PREFIX.length), session }),
-    );
+    (
+      Array.from(kv.list({ prefix: SESSION_PREFIX })) as [string, Session][]
+    ).map(([key, session]) => ({
+      id: key.slice(SESSION_PREFIX.length),
+      session,
+    }));
   const saveRecords = (): SaveRecordEntry[] =>
-    (Array.from(kv.list({ prefix: SAVE_PREFIX })) as [string, SaveRecord][]).map(
-      ([key, record]) => ({ saveId: key.slice(SAVE_PREFIX.length), record }),
-    );
+    (
+      Array.from(kv.list({ prefix: SAVE_PREFIX })) as [string, SaveRecord][]
+    ).map(([key, record]) => ({
+      saveId: key.slice(SAVE_PREFIX.length),
+      record,
+    }));
 
   return {
     owner,

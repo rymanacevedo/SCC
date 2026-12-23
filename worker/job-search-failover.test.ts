@@ -215,7 +215,8 @@ describe('Jooble normalization', () => {
     [{ snippet: 'This is an onsite role. No remote work.' }, 'onsite'],
     [
       {
-        snippet: 'This is an onsite role. No remote or hybrid work is available.',
+        snippet:
+          'This is an onsite role. No remote or hybrid work is available.',
       },
       'onsite',
     ],
@@ -226,7 +227,10 @@ describe('Jooble normalization', () => {
     [{ snippet: 'Neither remote nor hybrid work is offered.' }, 'unknown'],
     [{ snippet: 'No remote/hybrid work is available.' }, 'unknown'],
     [{ snippet: 'No remote and hybrid work is available.' }, 'unknown'],
-    [{ snippet: 'No remote, hybrid, or on-site work is available.' }, 'unknown'],
+    [
+      { snippet: 'No remote, hybrid, or on-site work is available.' },
+      'unknown',
+    ],
     [{ snippet: 'Hybrid work is available.' }, 'hybrid'],
     [{ snippet: 'Not fully remote, hybrid schedule available.' }, 'hybrid'],
     [{ snippet: 'No remote work. Hybrid work is available.' }, 'hybrid'],

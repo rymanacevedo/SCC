@@ -1114,7 +1114,10 @@ test('Sign out from a saved tab warns about work not saved in another tab before
 
 test('SaveDock publishes its rendered height for root scroll-padding and clears it on unmount', async () => {
   const originalResizeObserver = globalThis.ResizeObserver;
-  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  const originalRectDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'getBoundingClientRect',
+  );
   let observerCallback: ResizeObserverCallback | undefined;
   let disconnected = 0;
   let height = 64;
@@ -1145,7 +1148,13 @@ test('SaveDock publishes its rendered height for root scroll-padding and clears 
   const rootStyle = document.documentElement.style;
   cleanups.push(() => {
     globalThis.ResizeObserver = originalResizeObserver;
-    HTMLElement.prototype.getBoundingClientRect = originalRect;
+    if (originalRectDescriptor)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        'getBoundingClientRect',
+        originalRectDescriptor,
+      );
+    else Reflect.deleteProperty(HTMLElement.prototype, 'getBoundingClientRect');
     rootStyle.removeProperty(SAVE_DOCK_HEIGHT_VAR);
   });
 

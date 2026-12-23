@@ -44,9 +44,8 @@ export const saveVersionRequestSchema = z
   .check(
     z.refine(
       ({ baseVersionId, previousSaveId, supersededSaveIds, resume }) =>
-        Boolean(
-          baseVersionId || previousSaveId || supersededSaveIds?.length,
-        ) || submittedSections(resume).length > 0,
+        Boolean(baseVersionId || previousSaveId || supersededSaveIds?.length) ||
+        submittedSections(resume).length > 0,
       {
         message: 'A first Resume version needs at least one Section',
         path: ['resume'],

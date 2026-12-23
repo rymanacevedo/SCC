@@ -508,7 +508,9 @@ test.each([
     const response = await deliver(build(addresses));
 
     expect(response.status).toBe(200);
-    const expected = await Promise.all(addresses.slice(0, 50).map(suppressionKey));
+    const expected = await Promise.all(
+      addresses.slice(0, 50).map(suppressionKey),
+    );
     expect(suppressions.names().sort()).toEqual(expected.sort());
     expect(suppressions.names()).not.toContain(
       await suppressionKey(addresses[50]),

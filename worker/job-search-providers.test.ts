@@ -421,11 +421,14 @@ describe('JSearch normalization', () => {
     ['2024-02-29', '2024-02-29T00:00:00.000Z'],
     ['2028-02-29T23:59:59Z', '2028-02-29T23:59:59.000Z'],
     ['2026-01-20T22:00:00-07:00', '2026-01-21T05:00:00.000Z'],
-  ])('reads posted date %p as %p', async (job_posted_at_datetime_utc, expected) => {
-    expect((await resultFor({ job_posted_at_datetime_utc })).postedAt).toBe(
-      expected,
-    );
-  });
+  ])(
+    'reads posted date %p as %p',
+    async (job_posted_at_datetime_utc, expected) => {
+      expect((await resultFor({ job_posted_at_datetime_utc })).postedAt).toBe(
+        expected,
+      );
+    },
+  );
 
   test('skips malformed jobs and drops http links', async () => {
     const { body } = await search({

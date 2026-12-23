@@ -546,10 +546,7 @@ test('saving over a deleted unconfirmed version mints a fresh save id instead of
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(requestBodyText(init?.body));
-    calls = [
-      ...calls,
-      { path: requestUrl(input), body, signal: init?.signal },
-    ];
+    calls = [...calls, { path: requestUrl(input), body, signal: init?.signal }];
     if (tombstoned.has(body.saveId))
       return Promise.resolve(
         Response.json({ error: 'private', latest: null }, { status: 412 }),

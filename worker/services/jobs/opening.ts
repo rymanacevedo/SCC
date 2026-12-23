@@ -53,7 +53,9 @@ export function parseSourceDate(value: string | null | undefined) {
   )
     return undefined;
   const offset = zone.replace(/(\d{2})(\d{2})$/, '$1:$2');
-  const parsed = new Date(`${yearText}-${monthText}-${dayText}T${time}${offset}`);
+  const parsed = new Date(
+    `${yearText}-${monthText}-${dayText}T${time}${offset}`,
+  );
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 

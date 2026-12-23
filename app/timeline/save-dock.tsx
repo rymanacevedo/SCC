@@ -57,7 +57,7 @@ export const SAVE_DOCK_CLEARANCE_CLASS = 'pb-16';
 
 let activeDock: HTMLElement | undefined;
 
-function trackSaveDockHeight(handle: Handle) {
+function trackSaveDockHeight(signal: AbortSignal) {
   let element: HTMLElement | undefined;
   let observer: ResizeObserver | undefined;
 
@@ -72,7 +72,7 @@ function trackSaveDockHeight(handle: Handle) {
   };
 
   const sync = () => {
-    if (!element || handle.signal.aborted) return;
+    if (!element || signal.aborted) return;
     const height = Math.ceil(element.getBoundingClientRect().height);
     if (height > 0) {
       activeDock = element;
@@ -86,7 +86,7 @@ function trackSaveDockHeight(handle: Handle) {
     }
   };
 
-  handle.signal.addEventListener('abort', clear);
+  signal.addEventListener('abort', clear);
 
   return (node: HTMLDivElement) => {
     if (element === node) {
@@ -107,7 +107,7 @@ export function SaveDock(handle: Handle<SaveDockProps>) {
   let drawerOpen = false;
   let pending = false;
   let emailError = '';
-  const observeDockHeight = trackSaveDockHeight(handle);
+  const observeDockHeight = trackSaveDockHeight(handle.signal);
 
   const render = () => (handle.signal.aborted ? undefined : handle.update());
   handle.queueTask(() => {
