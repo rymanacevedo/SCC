@@ -5,10 +5,13 @@
 - `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
   `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
   `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
-  workflow. Pre-commit runs `bun lint --no-script --staged --type-aware --fix`
-  and `bun fmt --no-script --staged`. Pushes run no local checks. The
-  dependency boundary check, typecheck and full test suite run in CI on
-  non-draft pull requests. Agents do not run full local validation to
+  workflow. Pre-commit runs `bun lint --no-script --staged --type-aware --fix`,
+  `bun fmt --no-script --staged`, and `bun check --no-script` on
+  `tsconfig.json` and `tsconfig.worker.json` (running `bun run types` first
+  only when `worker-configuration.d.ts` is missing or `wrangler.jsonc` is
+  staged). Pushes run no local checks. The dependency boundary check,
+  environment check, full test suite and build run in CI on non-draft pull
+  requests. Agents do not run full local validation to
   compensate for missing pre-push hooks or skipped draft CI; see `AGENTS.md`.
 - `build/doc-only.sh` is the one doc-only classifier. When every changed
   path is on its allowlist, pre-commit keeps only the secret-filename guard
