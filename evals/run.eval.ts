@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { LanguageModel } from 'ai';
 import { JOB_MATCH_MAX_OUTPUT_TOKENS } from '../worker/services/job-match.ts';
 import { resolveEvalCacheRoot } from './cache.ts';
 import { assertCostGuardrails, estimateMaxRunCost } from './cost.ts';
@@ -13,15 +14,29 @@ import { skillFixtures } from './fixtures/skills.ts';
 import { summaryFixtures } from './fixtures/summaries.ts';
 import { renderReport } from './job-match-report.ts';
 import {
-  JUDGE_MAX_OUTPUT_TOKENS as JOB_MATCH_JUDGE_MAX_OUTPUT_TOKENS,
   measurementFingerprint,
   openRun,
-  parseRunOptions,
   readJudgeInstructions,
   runJobMatchEval,
 } from './job-match-run.ts';
-import { gradeRun, REPETITIONS as JOB_MATCH_REPETITIONS } from './job-match.ts';
-import { createJudgeModel, findModelEntry } from './roster.ts';
+import { gradeRun } from './job-match.ts';
+import {
+  type EvalFixture,
+  type GradeInput,
+  REPETITIONS,
+} from './judged-eval.ts';
+import {
+  JUDGE_MAX_OUTPUT_TOKENS,
+  type JudgedRunInput,
+  judgedUsage,
+  parseJudgedRunOptions,
+  type RunIdentity,
+} from './judged-run.ts';
+import {
+  createJudgeModel,
+  findModelEntry,
+  type ModelRosterEntry,
+} from './roster.ts';
 import {
   assertSkillsJudgePolicy,
   captureSkillsBaseline,
@@ -57,8 +72,6 @@ import {
 
 const EXIT_CODES = { pass: 0, fail: 1, inconclusive: 2 } as const;
 const REPOSITORY = join(import.meta.dir, '..');
-const JOB_MATCH_GEN_MAX_INPUT_TOKENS = 4_000;
-const JOB_MATCH_JUDGE_MAX_INPUT_TOKENS = 4_500;
 
 export type RunCliDependencies = {
   repository?: string;
@@ -70,6 +83,28 @@ export type RunCliDependencies = {
     need: EvalCredentialNeed,
   ) => Promise<Partial<EvalEnvironment>>;
   resolveCacheRoot?: (repoDir: string) => Promise<string>;
+  /** Tests pass mock models here; judged Evals only. */
+  createGenerator?: CreateGenerator;
+  createJudge?: CreateJudge;
+};
+
+type CreateGenerator = (
+  entry: ModelRosterEntry,
+  environment: EvalEnvironment,
+) => LanguageModel;
+type CreateJudge = (
+  modelId: string,
+  environment: EvalEnvironment,
+) => LanguageModel;
+
+type JudgedCommandContext = {
+  repository: string;
+  now: Date;
+  stdout: (text: string) => void;
+  loadCredentials: NonNullable<RunCliDependencies['loadCredentials']>;
+  resolveCache: (repoDir: string) => Promise<string>;
+  createGenerator: CreateGenerator;
+  createJudge: CreateJudge;
 };
 
 function formatPreflightEstimate({
@@ -122,10 +157,169 @@ function requiredCredentials({
 function usageMessage(): string {
   return [
     'Usage:',
-    '  bun run evals job-match --judge <id> [--model <id>] [--run <name>] [--smoke] [--max-cost <usd>] [--judge-concurrency <n>] [--allow-paid-judge]',
+    ...judgedCommands.map(({ name }) => `  ${judgedUsage(name)}`),
     '  bun run evals summaries [--model <id>] [--run <name>] [--smoke] [--max-cost <usd>] [--concurrency <n>] [--capture-baseline | --baseline <key>]',
     '  bun run evals skills --judge <id> [--model <id>] [--run <name>] [--smoke] [--max-cost <usd>] [--concurrency <n>] [--judge-concurrency <n>] [--allow-paid-judge] [--capture-baseline | --baseline <key>]',
   ].join('\n');
+}
+
+/** One Eval whose raw output is graded by checks, a judge, cost and latency. */
+type JudgedEval<Fixture extends EvalFixture, Sample> = {
+  name: string;
+  fixtures: Fixture[];
+  maxTokens: {
+    generationInput: number;
+    generationOutput: number;
+    judgeInput: number;
+  };
+  readInstructions: () => Promise<string>;
+  fingerprint: (instructions: string) => Promise<string>;
+  open: (
+    directory: string,
+    identity: RunIdentity,
+  ) => Promise<{
+    samples: Sample[];
+    save: (samples: Sample[]) => Promise<void>;
+  }>;
+  run: (input: JudgedRunInput<Fixture, Sample>) => Promise<Sample[]>;
+  render: (
+    input: GradeInput<Fixture, Sample> & { identity: RunIdentity },
+  ) => string;
+  grade: (input: GradeInput<Fixture, Sample>) => {
+    verdict: keyof typeof EXIT_CODES;
+  };
+};
+
+const judgedCommand = <Fixture extends EvalFixture, Sample>(
+  suite: JudgedEval<Fixture, Sample>,
+) => ({
+  name: suite.name,
+  run: (argv: string[], context: JudgedCommandContext) =>
+    runJudgedCommand(suite, argv, context),
+});
+
+const judgedCommands = [
+  judgedCommand({
+    name: 'job-match',
+    fixtures: jobMatchFixtures,
+    maxTokens: {
+      generationInput: 4_000,
+      generationOutput: JOB_MATCH_MAX_OUTPUT_TOKENS,
+      judgeInput: 4_500,
+    },
+    readInstructions: readJudgeInstructions,
+    fingerprint: measurementFingerprint,
+    open: openRun,
+    run: runJobMatchEval,
+    render: renderReport,
+    grade: gradeRun,
+  }),
+];
+
+async function runJudgedCommand<Fixture extends EvalFixture, Sample>(
+  suite: JudgedEval<Fixture, Sample>,
+  argv: string[],
+  {
+    repository,
+    now,
+    stdout,
+    loadCredentials,
+    resolveCache,
+    createGenerator,
+    createJudge,
+  }: JudgedCommandContext,
+): Promise<number> {
+  const options = parseJudgedRunOptions(suite.name, argv, now);
+  const generatorEntry = findModelEntry(options.generator);
+  if (!generatorEntry) {
+    throw new Error(`${options.generator} is not in the roster.`);
+  }
+  const fixtures = options.smoke
+    ? suite.fixtures.filter((fixture) => fixture.smoke)
+    : suite.fixtures;
+  const repetitions = options.smoke ? 1 : REPETITIONS;
+  const skipJudge = options.smoke;
+  const judgeEntry = !skipJudge ? findModelEntry(options.judge) : undefined;
+  const judgeFreeTier = judgeEntry?.freeTierEligible === true;
+  const generationCalls = fixtures.length * repetitions;
+  const judgeCalls = skipJudge ? 0 : generationCalls;
+
+  const estimate = estimateMaxRunCost({
+    generationCalls,
+    maxInputTokensPerGen: suite.maxTokens.generationInput,
+    maxOutputTokensPerGen: suite.maxTokens.generationOutput,
+    generatorPricing: generatorEntry.pricing,
+    judgeCalls,
+    maxInputTokensPerJudge: suite.maxTokens.judgeInput,
+    maxOutputTokensPerJudge: JUDGE_MAX_OUTPUT_TOKENS,
+    judgePricing: judgeEntry?.pricing,
+    judgeFreeTier,
+  });
+
+  stdout(
+    formatPreflightEstimate({
+      suite: suite.name,
+      generator: options.generator,
+      judge: skipJudge ? 'skipped' : options.judge,
+      generationCalls,
+      judgeCalls,
+      judgeFreeTier,
+      estimate,
+      maxCostUsd: options.maxCostUsd,
+    }),
+  );
+
+  assertCostGuardrails({
+    estimatedUsd: estimate.totalUsd,
+    maxCostUsd: options.maxCostUsd,
+    judgeCalls,
+    judgeFreeTier,
+    allowPaidJudge: options.allowPaidJudge,
+  });
+
+  const environment = (await loadCredentials(
+    repository,
+    requiredCredentials({
+      generatorProvider: generatorEntry.provider,
+      judgeActive: !skipJudge,
+    }),
+  )) as EvalEnvironment;
+  const instructions = await suite.readInstructions();
+  const identity = {
+    generator: options.generator,
+    judge: skipJudge ? 'skipped' : options.judge,
+    fingerprint: await suite.fingerprint(instructions),
+  };
+  const cacheRoot = await resolveCache(repository);
+  const directory = join(cacheRoot, suite.name, options.run);
+  const { samples: saved, save } = await suite.open(directory, identity);
+  const samples = await suite.run({
+    generator: createGenerator(generatorEntry, environment),
+    judge: skipJudge ? undefined : createJudge(options.judge, environment),
+    instructions,
+    fixtures,
+    samples: saved,
+    save,
+    repetitions,
+    skipJudge,
+    judgeConcurrency: options.judgeConcurrency,
+  });
+  const graded = {
+    samples,
+    fixtures,
+    pricing: generatorEntry.pricing,
+    repetitions,
+    skipJudge,
+    judgePricing: judgeEntry?.pricing,
+    judgeFreeTier,
+  };
+  const report = join(directory, 'report.md');
+  await writeFile(report, suite.render({ identity, ...graded }));
+  const { verdict } = suite.grade(graded);
+  stdout(
+    `Automated verdict: ${verdict}. A human verdict is still needed.\nReport: ${report}\nRun name: ${options.run}\n`,
+  );
+  return EXIT_CODES[verdict];
 }
 
 export async function runCli(
@@ -145,101 +339,20 @@ export async function runCli(
       throw new Error(usageMessage());
     }
 
-    if (command === 'job-match') {
-      const options = parseRunOptions(argv, now);
-      const generatorEntry = findModelEntry(options.generator);
-      if (!generatorEntry) {
-        throw new Error(`${options.generator} is not in the roster.`);
-      }
-      const fixtures = options.smoke
-        ? jobMatchFixtures.filter((fixture) => fixture.smoke)
-        : jobMatchFixtures;
-      const repetitions = options.smoke ? 1 : JOB_MATCH_REPETITIONS;
-      const skipJudge = options.smoke;
-      const judgeEntry = !skipJudge ? findModelEntry(options.judge) : undefined;
-      const judgeFreeTier = judgeEntry?.freeTierEligible === true;
-      const generationCalls = fixtures.length * repetitions;
-      const judgeCalls = skipJudge ? 0 : generationCalls;
-
-      const estimate = estimateMaxRunCost({
-        generationCalls,
-        maxInputTokensPerGen: JOB_MATCH_GEN_MAX_INPUT_TOKENS,
-        maxOutputTokensPerGen: JOB_MATCH_MAX_OUTPUT_TOKENS,
-        generatorPricing: generatorEntry.pricing,
-        judgeCalls,
-        maxInputTokensPerJudge: JOB_MATCH_JUDGE_MAX_INPUT_TOKENS,
-        maxOutputTokensPerJudge: JOB_MATCH_JUDGE_MAX_OUTPUT_TOKENS,
-        judgePricing: judgeEntry?.pricing,
-        judgeFreeTier,
-      });
-
-      stdout(
-        formatPreflightEstimate({
-          suite: 'job-match',
-          generator: options.generator,
-          judge: skipJudge ? 'skipped' : options.judge,
-          generationCalls,
-          judgeCalls,
-          judgeFreeTier,
-          estimate,
-          maxCostUsd: options.maxCostUsd,
-        }),
-      );
-
-      assertCostGuardrails({
-        estimatedUsd: estimate.totalUsd,
-        maxCostUsd: options.maxCostUsd,
-        judgeCalls,
-        judgeFreeTier,
-        allowPaidJudge: options.allowPaidJudge,
-      });
-
-      const environment = (await loadCredentials(
+    const judged = judgedCommands.find(({ name }) => name === command);
+    if (judged)
+      return await judged.run(argv, {
         repository,
-        requiredCredentials({
-          generatorProvider: generatorEntry.provider,
-          judgeActive: !skipJudge,
-        }),
-      )) as EvalEnvironment;
-      const instructions = await readJudgeInstructions();
-      const identity = {
-        generator: options.generator,
-        judge: skipJudge ? 'skipped' : options.judge,
-        fingerprint: await measurementFingerprint(instructions),
-      };
-      const cacheRoot = await resolveCache(repository);
-      const directory = join(cacheRoot, 'job-match', options.run);
-      const { samples: saved, save } = await openRun(directory, identity);
-      const samples = await runJobMatchEval({
-        generator: generatorEntry.createModel(environment),
-        judge: skipJudge
-          ? undefined
-          : createJudgeModel(options.judge)(environment),
-        instructions,
-        fixtures,
-        samples: saved,
-        save,
-        repetitions,
-        skipJudge,
-        judgeConcurrency: options.judgeConcurrency,
+        now,
+        stdout,
+        loadCredentials,
+        resolveCache,
+        createGenerator:
+          deps.createGenerator ?? ((entry, env) => entry.createModel(env)),
+        createJudge:
+          deps.createJudge ??
+          ((modelId, env) => createJudgeModel(modelId)(env)),
       });
-      const graded = {
-        samples,
-        fixtures,
-        pricing: generatorEntry.pricing,
-        repetitions,
-        skipJudge,
-        judgePricing: judgeEntry?.pricing,
-        judgeFreeTier,
-      };
-      const report = join(directory, 'report.md');
-      await writeFile(report, renderReport({ identity, ...graded }));
-      const { verdict } = gradeRun(graded);
-      stdout(
-        `Automated verdict: ${verdict}. A human verdict is still needed.\nReport: ${report}\nRun name: ${options.run}\n`,
-      );
-      return EXIT_CODES[verdict];
-    }
 
     if (command === 'summaries') {
       const options = parseSummaryRunOptions(argv, now);
