@@ -10,13 +10,17 @@ import {
   type CandidateOpening,
   DESCRIPTION_MAX_LENGTH,
   formatPay,
+  type LocationFields,
+  locationText,
   parseSourceDate,
   type PayPeriod,
-  readPlace,
+  readPlaces,
+  UNREADABLE,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
   type JobQuery,
+  locationField,
   optionalField,
   requestOpenings,
 } from './provider.ts';
@@ -35,22 +39,38 @@ const indicator = optionalField(
 const responseSchema = z.object({
   SearchResult: z.object({ SearchResultItems: z.array(z.unknown()) }),
 });
+const unreadableEntry = z
+  .unknown()
+  .transform((): LocationFields => ({ location: UNREADABLE }));
+const locationEntry = z.union([
+  z
+    .object({
+      LocationName: locationField,
+      CountryCode: locationField,
+      CountrySubDivisionCode: locationField,
+      CityName: locationField,
+    })
+    .transform((entry): LocationFields => ({
+      city: entry.CityName,
+      state: entry.CountrySubDivisionCode,
+      country: entry.CountryCode,
+      location: entry.LocationName,
+    })),
+  unreadableEntry,
+]);
 const itemSchema = z.object({
   MatchedObjectDescriptor: z.object({
     PositionTitle: z.string().trim().min(1),
     OrganizationName: z.string().trim(),
     PositionURI: z.string(),
     PositionLocationDisplay: z.string(),
-    PositionLocation: z
-      .array(
-        z.object({
-          LocationName: optionalField(z.string()),
-          CountryCode: optionalField(z.string()),
-          CountrySubDivisionCode: optionalField(z.string()),
-          CityName: optionalField(z.string()),
-        }),
-      )
-      .catch([]),
+    PositionLocation: z.union([
+      z
+        .array(locationEntry)
+        .nullish()
+        .transform((entries) => entries ?? []),
+      unreadableEntry.transform((entry) => [entry]),
+    ]),
     PositionRemuneration: optionalField(
       z.array(
         z.object({
@@ -95,23 +115,18 @@ function searchUrl(baseUrl: string, { area, workMode, role }: JobQuery) {
   return url;
 }
 
-function placesOf({ PositionLocation, PositionLocationDisplay }: Descriptor) {
-  const locations = PositionLocation.length > 0 ? PositionLocation : [{}];
-  return locations.map(
-    ({
-      LocationName,
-      CityName,
-      CountryCode,
-      CountrySubDivisionCode,
-    }: Partial<Descriptor['PositionLocation'][number]>) =>
-      readPlace({
-        city: CityName,
-        state: CountrySubDivisionCode,
-        country: CountryCode,
-        location: LocationName,
-        display: PositionLocationDisplay,
-      }),
-  );
+function locationOf({
+  PositionLocation: entries,
+  PositionLocationDisplay: display,
+}: Descriptor) {
+  return {
+    location: display,
+    places: readPlaces(entries, display),
+    locationNegotiable: [
+      display,
+      ...entries.map((entry) => locationText(entry.location)),
+    ].some((name) => NEGOTIABLE_LOCATION.test(name)),
+  };
 }
 
 function describe({ UserArea, QualificationSummary }: Descriptor) {
@@ -163,7 +178,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
     {
       title: descriptor.PositionTitle,
       employer: descriptor.OrganizationName,
-      location: descriptor.PositionLocationDisplay,
+      ...locationOf(descriptor),
       workMode: workModeOf(descriptor),
       provider: 'usajobs',
       source: 'USAJOBS',
@@ -174,11 +189,6 @@ function toOpenings(item: unknown): CandidateOpening[] {
       postedAt: parseSourceDate(descriptor.PublicationStartDate),
       closesAt: parseSourceDate(descriptor.ApplicationCloseDate),
       description,
-      places: placesOf(descriptor),
-      locationNegotiable: [
-        descriptor.PositionLocationDisplay,
-        ...descriptor.PositionLocation.map(({ LocationName }) => LocationName),
-      ].some((name) => name && NEGOTIABLE_LOCATION.test(name)),
     },
   ];
 }

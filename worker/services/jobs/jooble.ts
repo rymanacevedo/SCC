@@ -9,12 +9,14 @@ import { plainText } from '../../lib/html.ts';
 import { searchPlace } from './areas.ts';
 import {
   type CandidateOpening,
+  locationText,
   parseSourceDate,
-  readPlace,
+  readPlaces,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
   type JobQuery,
+  locationField,
   optionalField,
   requestOpenings,
 } from './provider.ts';
@@ -30,7 +32,7 @@ const responseSchema = z.object({ jobs: z.array(z.unknown()) });
 const text = optionalField(z.string().trim());
 const jobSchema = z.object({
   title: z.string().trim().min(1),
-  location: text,
+  location: locationField,
   snippet: text,
   salary: text,
   source: text,
@@ -71,7 +73,10 @@ function workModeOf(
   { title, location }: Job,
   description: string,
 ): OpeningWorkMode {
-  const headline = `${title} ${location ?? ''}`.replace(NEGATED_MODE, ' ');
+  const headline = `${title} ${locationText(location)}`.replace(
+    NEGATED_MODE,
+    ' ',
+  );
   const details = description.replace(NEGATED_MODE, ' ');
   if (HYBRID.test(headline) || HYBRID.test(details)) return 'hybrid';
   const remote = REMOTE_HEADLINE.test(headline) || REMOTE_PHRASE.test(details);
@@ -110,7 +115,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
     {
       title: job.title,
       employer: job.company ?? '',
-      location: job.location ?? '',
+      location: locationText(job.location),
       workMode: workModeOf(job, description),
       provider: 'jooble',
       source: job.source || 'Jooble',
@@ -120,7 +125,7 @@ function toOpenings(item: unknown): CandidateOpening[] {
       compensation: payOf(job),
       postedAt: parseSourceDate(job.updated),
       description,
-      places: [readPlace({ location: job.location })],
+      places: readPlaces([{ location: job.location }]),
     },
   ];
 }

@@ -7,7 +7,11 @@ import type {
 } from '../../../shared/schemas/jobs.ts';
 import { searchTerm } from '../../../shared/search-term.ts';
 import { withDeadline } from '../../lib/deadline.ts';
-import type { CandidateOpening } from './opening.ts';
+import {
+  type CandidateOpening,
+  type LocationField,
+  UNREADABLE,
+} from './opening.ts';
 
 export type JobQuery = Pick<JobSearchRequest, 'area' | 'workMode'> & {
   /** Search keywords; absent when the request names no role, so the search covers all jobs. */
@@ -60,6 +64,12 @@ export class JobProvidersFailedError extends Error {
 /** A source field that reads as absent when it is null or malformed. */
 export const optionalField = <T extends z.ZodType>(schema: T) =>
   schema.nullish().catch(undefined);
+
+/** A location field, which reads as `UNREADABLE` and never as absent when malformed. */
+export const locationField = z.union([
+  z.string().trim().nullish(),
+  z.unknown().transform((): LocationField => UNREADABLE),
+]);
 
 /**
  * Makes one attempt at a provider call. Any failure but a timeout or a

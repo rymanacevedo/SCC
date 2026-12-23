@@ -1,0 +1,352 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  everyMatch,
+  joobleBody,
+  joobleJob,
+  jobSearchBody,
+  jobSearchRequest,
+  type JobSearchAnswer,
+  jsearchBody,
+  jsearchJob,
+  setUpJobSearch,
+  stubJobProviders,
+  threeProviderEnv,
+  usaJobsBody,
+  usaJobsItem,
+} from '../test/job-search.ts';
+import { createMockJsonModel } from '../test/mock-model.ts';
+import { createApiRouter } from './router.ts';
+
+setUpJobSearch();
+
+type Evidence =
+  | 'in the area'
+  | 'elsewhere in Colorado'
+  | 'outside Colorado'
+  | 'no evidence'
+  | 'unreadable';
+type Kept = { denver: boolean; colorado: boolean };
+
+const NEITHER: Kept = { denver: false, colorado: false };
+const COLORADO_ONLY: Kept = { denver: false, colorado: true };
+const BOTH: Kept = { denver: true, colorado: true };
+
+const KEPT: Record<Evidence, { local: Kept; remote: Kept }> = {
+  'in the area': { local: BOTH, remote: BOTH },
+  'elsewhere in Colorado': { local: COLORADO_ONLY, remote: BOTH },
+  'outside Colorado': { local: NEITHER, remote: NEITHER },
+  'no evidence': { local: NEITHER, remote: BOTH },
+  unreadable: { local: NEITHER, remote: NEITHER },
+};
+const KEPT_WHEN_NEGOTIABLE: typeof KEPT = {
+  ...KEPT,
+  'no evidence': { local: COLORADO_ONLY, remote: BOTH },
+};
+
+const KEYS = {
+  usajobs: 'USAJOBS_API_KEY',
+  jsearch: 'JSEARCH_API_KEY',
+  jooble: 'JOOBLE_API_KEY',
+} as const;
+
+async function isKept(
+  provider: keyof typeof KEYS,
+  payload: unknown,
+  area: string,
+) {
+  stubJobProviders({ [provider]: () => Response.json(payload) });
+  const others = Object.entries(KEYS)
+    .filter(([name]) => name !== provider)
+    .map(([, key]) => [key, undefined]);
+  const response = await createApiRouter(
+    { ...threeProviderEnv, ...Object.fromEntries(others) },
+    { resolveModel: () => createMockJsonModel({ matches: everyMatch }) },
+  ).fetch(jobSearchRequest({ ...jobSearchBody, area }));
+  expect(response.status).toBe(200);
+  const { results } = (await response.json()) as JobSearchAnswer;
+  return results.length > 0;
+}
+
+async function keptFrom(
+  provider: keyof typeof KEYS,
+  payload: (remote: boolean) => unknown,
+) {
+  const kept = async (remote: boolean): Promise<Kept> => ({
+    denver: await isKept(provider, payload(remote), 'denver-metro'),
+    colorado: await isKept(provider, payload(remote), 'all-colorado'),
+  });
+  return { local: await kept(false), remote: await kept(true) };
+}
+
+describe('USAJOBS locations', () => {
+  const denver = { LocationName: 'Denver, Colorado', CityName: 'Denver' };
+  const pueblo = { LocationName: 'Pueblo, Colorado', CityName: 'Pueblo' };
+  const cheyenne = { LocationName: 'Cheyenne, Wyoming', CityName: 'Cheyenne' };
+  const NEGOTIABLE = 'Location Negotiable After Selection';
+
+  const keptAt = (locations: unknown, display: unknown) =>
+    keptFrom('usajobs', (remote) => {
+      const item = usaJobsItem({ remote });
+      Object.assign(item.MatchedObjectDescriptor, {
+        PositionLocation: locations,
+        PositionLocationDisplay: display,
+      });
+      return usaJobsBody([item]);
+    });
+
+  test.each<[string, Evidence, unknown]>([
+    ['a city in the area', 'in the area', [denver]],
+    ['a city elsewhere in Colorado', 'elsewhere in Colorado', [pueblo]],
+    ['a city in Wyoming', 'outside Colorado', [cheyenne]],
+    ['Wyoming and Denver', 'in the area', [cheyenne, denver]],
+    [
+      'Wyoming and nationwide',
+      'outside Colorado',
+      [cheyenne, { LocationName: 'Nationwide' }],
+    ],
+    [
+      'Wyoming and negotiable',
+      'outside Colorado',
+      [cheyenne, { LocationName: NEGOTIABLE }],
+    ],
+    ['a city and no state', 'outside Colorado', [{ CityName: 'Denver' }]],
+    [
+      'the codes CO and CO in Colombia',
+      'outside Colorado',
+      [
+        {
+          CityName: 'Bogotá',
+          CountrySubDivisionCode: 'CO',
+          CountryCode: 'CO',
+        },
+      ],
+    ],
+    ['no list', 'no evidence', undefined],
+    ['a null list', 'no evidence', null],
+    ['an empty list', 'no evidence', []],
+    ['an entry with no fields', 'no evidence', [{}]],
+    [
+      'an entry of null fields',
+      'no evidence',
+      [{ LocationName: null, CityName: null }],
+    ],
+    [
+      'an entry of empty strings',
+      'no evidence',
+      [{ LocationName: '', CityName: ' ' }],
+    ],
+    ['text for the list', 'unreadable', 'Denver, Colorado'],
+    ['an object for the list', 'unreadable', cheyenne],
+    ['a null entry', 'unreadable', [null]],
+    ['a number for an entry', 'unreadable', [5]],
+    ['text for an entry', 'unreadable', ['Cheyenne, Wyoming']],
+    ['a number for a field', 'unreadable', [{ LocationName: 5 }]],
+    [
+      'an object for a field',
+      'unreadable',
+      [{ CountrySubDivisionCode: { Code: 'WY' } }],
+    ],
+    ['punctuation for a field', 'unreadable', [{ LocationName: ', ' }]],
+    [
+      'nationwide and a null entry',
+      'unreadable',
+      [{ LocationName: 'Nationwide' }, null],
+    ],
+    ['Wyoming and a null entry', 'outside Colorado', [cheyenne, null]],
+    ['a null entry and Wyoming', 'outside Colorado', [null, cheyenne]],
+    [
+      'Wyoming and a malformed field',
+      'outside Colorado',
+      [cheyenne, { LocationName: 5 }],
+    ],
+    ['Denver and a null entry', 'in the area', [denver, null]],
+    [
+      'Pueblo and a malformed field',
+      'elsewhere in Colorado',
+      [pueblo, { LocationName: 5 }],
+    ],
+    [
+      'Denver beside malformed fields',
+      'in the area',
+      [{ ...denver, CountryCode: 5, CountrySubDivisionCode: [] }],
+    ],
+    [
+      'a city and a malformed state',
+      'outside Colorado',
+      [{ CityName: 'Denver', CountrySubDivisionCode: 5 }],
+    ],
+  ])(
+    '%s: %s, negotiable or not, remote or not',
+    async (_name, evidence, locations) => {
+      expect(await keptAt(locations, 'Multiple Locations')).toEqual(
+        KEPT[evidence],
+      );
+      expect(await keptAt(locations, NEGOTIABLE)).toEqual(
+        KEPT_WHEN_NEGOTIABLE[evidence],
+      );
+    },
+  );
+
+  test.each<[string, string, Evidence, unknown[]]>([
+    ['Denver, Colorado', 'no entries', 'in the area', []],
+    ['Cheyenne, Wyoming', 'no entries', 'outside Colorado', []],
+    ['', 'no entries', 'no evidence', []],
+    ['-', 'no entries', 'unreadable', []],
+    ['Denver, Colorado', 'a null entry', 'in the area', [null]],
+    ['Cheyenne, Wyoming', 'a null entry', 'outside Colorado', [null]],
+    ['Nationwide', 'a null entry', 'unreadable', [null]],
+    [
+      'Denver, Colorado',
+      'its city alone',
+      'in the area',
+      [{ CityName: 'Denver' }],
+    ],
+    [
+      'Denver, Colorado',
+      'another city alone',
+      'outside Colorado',
+      [{ CityName: 'Cheyenne' }],
+    ],
+    ['Denver, Colorado', 'Wyoming', 'outside Colorado', [cheyenne]],
+    [
+      'Denver, Colorado',
+      'Wyoming and a null entry',
+      'outside Colorado',
+      [cheyenne, null],
+    ],
+    [
+      'Denver, Colorado',
+      'Wyoming and an entry with no fields',
+      'outside Colorado',
+      [cheyenne, {}],
+    ],
+    [
+      'Cheyenne, Wyoming',
+      'a negotiable entry',
+      'outside Colorado',
+      [{ LocationName: NEGOTIABLE }],
+    ],
+  ])(
+    'the display location %p beside %s: %s',
+    async (display, _name, evidence, locations) => {
+      expect(await keptAt(locations, display)).toEqual(KEPT[evidence]);
+    },
+  );
+
+  test.each([[undefined], [null], [5]])(
+    'an Opening with the display location %p is dropped',
+    async (display) => {
+      expect(await keptAt([denver], display)).toEqual({
+        local: NEITHER,
+        remote: NEITHER,
+      });
+    },
+  );
+});
+
+describe('JSearch locations', () => {
+  const blank = {
+    job_city: null,
+    job_state: null,
+    job_country: 'US',
+    job_location: null,
+  };
+  test.each<[string, Evidence, object]>([
+    ['a city in the area', 'in the area', {}],
+    [
+      'a city elsewhere in Colorado',
+      'elsewhere in Colorado',
+      { job_city: 'Pueblo', job_state: 'CO', job_location: 'Pueblo, CO' },
+    ],
+    [
+      'a city in Wyoming',
+      'outside Colorado',
+      { job_city: 'Cheyenne', job_state: 'WY', job_location: 'Cheyenne, WY' },
+    ],
+    [
+      'a city and no state',
+      'outside Colorado',
+      { ...blank, job_city: 'Denver' },
+    ],
+    [
+      'the codes CO and CO in Colombia',
+      'outside Colorado',
+      { job_city: 'Bogotá', job_state: 'CO', job_country: 'CO' },
+    ],
+    [
+      'missing fields',
+      'no evidence',
+      {
+        job_city: undefined,
+        job_state: undefined,
+        job_country: undefined,
+        job_location: undefined,
+      },
+    ],
+    ['null fields', 'no evidence', { ...blank, job_country: null }],
+    [
+      'empty fields',
+      'no evidence',
+      { job_city: '', job_state: ' ', job_country: '', job_location: '' },
+    ],
+    ['a number for the state', 'unreadable', { ...blank, job_state: 5 }],
+    ['an object for the city', 'unreadable', { ...blank, job_city: {} }],
+    [
+      'a list for the location',
+      'unreadable',
+      { ...blank, job_location: ['Cheyenne, WY'] },
+    ],
+    ['a number for the country', 'unreadable', { ...blank, job_country: 5 }],
+    [
+      'anywhere and a malformed state',
+      'unreadable',
+      { ...blank, job_location: 'Anywhere', job_state: 5 },
+    ],
+    [
+      'Wyoming and a malformed state',
+      'outside Colorado',
+      { ...blank, job_location: 'Cheyenne, WY', job_state: 5 },
+    ],
+    [
+      'Denver and a malformed state',
+      'in the area',
+      { ...blank, job_location: 'Denver, CO', job_state: 5 },
+    ],
+    [
+      'Pueblo and a malformed location',
+      'elsewhere in Colorado',
+      { job_city: 'Pueblo', job_state: 'CO', job_location: 5 },
+    ],
+  ])('%s: %s, remote or not', async (_name, evidence, job) => {
+    expect(
+      await keptFrom('jsearch', (remote) =>
+        jsearchBody([jsearchJob({ ...job, job_is_remote: remote })]),
+      ),
+    ).toEqual(KEPT[evidence]);
+  });
+});
+
+describe('Jooble locations', () => {
+  test.each<[string, Evidence, unknown]>([
+    ['a city in the area', 'in the area', 'Denver, CO'],
+    ['a city elsewhere in Colorado', 'elsewhere in Colorado', 'Pueblo, CO'],
+    ['a city in Wyoming', 'outside Colorado', 'Cheyenne, WY'],
+    ['a city and no state', 'outside Colorado', 'Denver'],
+    ['a missing location', 'no evidence', undefined],
+    ['a null location', 'no evidence', null],
+    ['an empty location', 'no evidence', ''],
+    ['a blank location', 'no evidence', '  '],
+    ['a number', 'unreadable', 5],
+    ['a list', 'unreadable', ['Denver, CO']],
+    ['an object', 'unreadable', { city: 'Cheyenne' }],
+    ['punctuation', 'unreadable', ','],
+  ])('%s: %s, remote or not', async (_name, evidence, location) => {
+    expect(
+      await keptFrom('jooble', (remote) =>
+        joobleBody([
+          joobleJob({ location, title: remote ? 'Clerk (Remote)' : 'Clerk' }),
+        ]),
+      ),
+    ).toEqual(KEPT[evidence]);
+  });
+});

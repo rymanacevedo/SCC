@@ -9,14 +9,15 @@ import {
   type CandidateOpening,
   canonicalUrl,
   formatPay,
-  isUnitedStates,
+  locationText,
   parseSourceDate,
-  readPlace,
+  readPlaces,
 } from './opening.ts';
 import {
   type JobProviderAdapter,
   type JobProviderError,
   type JobQuery,
+  locationField,
   optionalField,
   requestOpenings,
 } from './provider.ts';
@@ -57,10 +58,10 @@ const jobSchema = z.object({
   job_description: text,
   job_posted_at_datetime_utc: text,
   job_offer_expiration_datetime_utc: text,
-  job_location: text,
-  job_city: text,
-  job_state: text,
-  job_country: text,
+  job_location: locationField,
+  job_city: locationField,
+  job_state: locationField,
+  job_country: locationField,
   job_min_salary: amount,
   job_max_salary: amount,
   job_salary_period: period,
@@ -111,14 +112,16 @@ function toOpenings(item: unknown): CandidateOpening[] {
   const parsed = jobSchema.safeParse(item);
   if (!parsed.success) return [];
   const job = parsed.data;
-  if (job.job_country && !isUnitedStates(job.job_country)) return [];
   return [
     {
       title: job.job_title,
       employer: job.employer_name,
       location:
-        job.job_location ||
-        [job.job_city, job.job_state].filter(Boolean).join(', '),
+        locationText(job.job_location) ||
+        [job.job_city, job.job_state]
+          .map(locationText)
+          .filter(Boolean)
+          .join(', '),
       workMode: job.job_is_remote ? 'remote' : 'unknown',
       provider: 'jsearch',
       ...linkOf(job),
@@ -127,13 +130,14 @@ function toOpenings(item: unknown): CandidateOpening[] {
       postedAt: parseSourceDate(job.job_posted_at_datetime_utc),
       closesAt: parseSourceDate(job.job_offer_expiration_datetime_utc),
       description: job.job_description ?? '',
-      places: [
-        readPlace({
+      places: readPlaces([
+        {
           city: job.job_city,
           state: job.job_state,
+          country: job.job_country,
           location: job.job_location,
-        }),
-      ],
+        },
+      ]),
     },
   ];
 }
