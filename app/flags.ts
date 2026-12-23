@@ -23,7 +23,7 @@ function notifyListenerSafely<D extends FlagDefaults>(
 
 export function createFlagClient<D extends FlagDefaults>({
   defaults,
-  fetcher = fetch,
+  fetcher,
   url = FLAGS_PATH,
 }: {
   defaults: D;
@@ -42,7 +42,7 @@ export function createFlagClient<D extends FlagDefaults>({
 
   async function request(): Promise<FlagSet<D>> {
     try {
-      const res = await fetcher(url, {
+      const res = await (fetcher ?? fetch)(url, {
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) throw new Error(`flags: HTTP ${res.status}`);
