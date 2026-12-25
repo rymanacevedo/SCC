@@ -37,12 +37,87 @@
         "no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "zod",
-                "message": "Client code imports `z` from shared/zod.ts (zod/mini); full zod adds startup cost to every page."
+                "regex": "^zod($|/)",
+                "message": "Browser code imports `z` from shared/zod.ts (zod/mini); full zod adds startup cost to every page."
               }
             ]
+          }
+        ],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "ExportNamedDeclaration[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not re-export zod directly."
+          },
+          {
+            "selector": "ExportAllDeclaration[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not re-export zod directly."
+          },
+          {
+            "selector": "ImportExpression[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not dynamically import zod directly."
+          },
+          {
+            "selector": "ImportExpression[source.type=\"TemplateLiteral\"][source.expressions.length=0][source.quasis.0.value.raw=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not dynamically import zod directly."
+          },
+          {
+            "selector": "CallExpression[callee.name=\"require\"][arguments.0.value=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not require zod directly."
+          },
+          {
+            "selector": "CallExpression[callee.name=\"require\"][arguments.0.type=\"TemplateLiteral\"][arguments.0.expressions.length=0][arguments.0.quasis.0.value.raw=/^zod(?:$|\\x2f)/]",
+            "message": "Browser code imports `z` from shared/zod.ts (zod/mini); do not require zod directly."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["shared/zod.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "zod",
+                  "zod/**",
+                  "!zod/mini",
+                  "!zod/v4/locales/en.js"
+                ],
+                "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+              }
+            ]
+          }
+        ],
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "ExportNamedDeclaration[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+          },
+          {
+            "selector": "ExportAllDeclaration[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+          },
+          {
+            "selector": "ImportExpression[source.value=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+          },
+          {
+            "selector": "ImportExpression[source.type=\"TemplateLiteral\"][source.expressions.length=0][source.quasis.0.value.raw=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+          },
+          {
+            "selector": "CallExpression[callee.name=\"require\"][arguments.0.value=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
+          },
+          {
+            "selector": "CallExpression[callee.name=\"require\"][arguments.0.type=\"TemplateLiteral\"][arguments.0.expressions.length=0][arguments.0.quasis.0.value.raw=/^zod(?:$|\\x2f)/]",
+            "message": "shared/zod.ts may import only zod/mini and zod/v4/locales/en.js."
           }
         ]
       }
