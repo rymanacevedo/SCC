@@ -3,7 +3,12 @@ import { TARGET_ALLOWLIST } from './cloudflare.ts';
 
 export type CheckStatus = 'ok' | 'drift' | 'unavailable' | 'unknown';
 export type BuildVerdict = 'WILL BUILD' | 'WILL NOT BUILD' | 'UNKNOWN';
-export type FlagState = 'on' | 'off' | 'not created' | 'unavailable' | 'unknown';
+export type FlagState =
+  | 'on'
+  | 'off'
+  | 'not created'
+  | 'unavailable'
+  | 'unknown';
 export type ScopeName = 'production' | 'previewsBase' | 'namedPreview';
 
 export interface CheckItem {
@@ -211,11 +216,13 @@ export const RUNBOOK_POLICY = {
       'GITHUB_REPO',
       'OPENAI_MODEL',
     ] as const,
-    forbiddenKeys: [...LOCAL_ONLY_KEYS, ...FLOW_TEST_LOOPBACK_VARS] as readonly string[],
-    secretPairs: [['USAJOBS_API_KEY', 'USAJOBS_USER_AGENT']] as readonly (readonly [
-      string,
-      string,
-    ])[],
+    forbiddenKeys: [
+      ...LOCAL_ONLY_KEYS,
+      ...FLOW_TEST_LOOPBACK_VARS,
+    ] as readonly string[],
+    secretPairs: [
+      ['USAJOBS_API_KEY', 'USAJOBS_USER_AGENT'],
+    ] as readonly (readonly [string, string])[],
   },
   preview: {
     requiredSecrets: PREVIEW_REQUIRED_SECRETS,
@@ -313,7 +320,9 @@ export function evaluatePathFilter(input: {
     };
   }
 
-  if (input.paths.length >= RUNBOOK_POLICY.workersBuildsPathBypassLimits.maxFiles) {
+  if (
+    input.paths.length >= RUNBOOK_POLICY.workersBuildsPathBypassLimits.maxFiles
+  ) {
     return {
       matched: true,
       bypassed: true,
@@ -614,9 +623,10 @@ export function evaluateLocalConfig(local: LocalWranglerSnapshot): CheckItem[] {
   });
 
   const prodVarNames = Object.keys(local.productionVars);
-  const prodMissingVars = RUNBOOK_POLICY.production.requiredCommittedVars.filter(
-    (key) => !(key in local.productionVars),
-  );
+  const prodMissingVars =
+    RUNBOOK_POLICY.production.requiredCommittedVars.filter(
+      (key) => !(key in local.productionVars),
+    );
   const prodForbiddenVars = prodVarNames.filter((key) =>
     RUNBOOK_POLICY.production.forbiddenKeys.includes(key),
   );
@@ -638,9 +648,10 @@ export function evaluateLocalConfig(local: LocalWranglerSnapshot): CheckItem[] {
   });
 
   const previewVarNames = Object.keys(local.previewVars);
-  const previewMissingVars = RUNBOOK_POLICY.preview.requiredCommittedVars.filter(
-    (key) => !(key in local.previewVars),
-  );
+  const previewMissingVars =
+    RUNBOOK_POLICY.preview.requiredCommittedVars.filter(
+      (key) => !(key in local.previewVars),
+    );
   const previewForbiddenVars = previewVarNames.filter((key) =>
     RUNBOOK_POLICY.preview.forbiddenKeys.includes(key),
   );
@@ -718,9 +729,7 @@ export function evaluateTriggersAgainstPolicy(
         );
       }
       if (matchesFeatureBranch) {
-        branchProblems.push(
-          `matches feature branch "${PROBE_FEATURE_BRANCH}"`,
-        );
+        branchProblems.push(`matches feature branch "${PROBE_FEATURE_BRANCH}"`);
       }
       checks.push({
         id: `triggers.preview.${trigger.uuid}.branches`,
@@ -817,7 +826,8 @@ export function worstStatus(statuses: readonly CheckStatus[]): CheckStatus {
 
 export function computeExitCode(statuses: readonly CheckStatus[]): 0 | 1 | 2 {
   if (statuses.includes('drift')) return 1;
-  if (statuses.includes('unavailable') || statuses.includes('unknown')) return 2;
+  if (statuses.includes('unavailable') || statuses.includes('unknown'))
+    return 2;
   return 0;
 }
 
@@ -1082,9 +1092,7 @@ export function evaluateScopeConfig(options: {
       if (hasFirst !== hasSecond) {
         const present = hasFirst ? first : second;
         const missing = hasFirst ? second : first;
-        secretSummary.halfPairs.push(
-          `${present} set without ${missing}`,
-        );
+        secretSummary.halfPairs.push(`${present} set without ${missing}`);
       }
     }
 
@@ -1155,10 +1163,7 @@ export function evaluateScopeConfig(options: {
     plainVarSummary.present = varNames;
     const requiredPlainVars =
       options.scope === 'production'
-        ? [
-            ...policy.requiredRemotePlainVars,
-            ...policy.requiredCommittedVars,
-          ]
+        ? [...policy.requiredRemotePlainVars, ...policy.requiredCommittedVars]
         : [...policy.requiredRemotePlainVars];
     plainVarSummary.requiredMissing = requiredPlainVars.filter(
       (key) => !varSet.has(key),

@@ -16,8 +16,6 @@ import { z } from 'zod';
 import { environmentSchema } from '../worker/lib/environment.ts';
 import {
   type CloudflareTarget,
-  type CommandRequest,
-  type CommandResult,
   type CommandRunner,
   type SecretTarget,
   TARGET_ALLOWLIST,
@@ -285,7 +283,10 @@ function verifyProductionDeployment(options: {
   beforeDeployment: DeploymentSnapshot;
   bulkReportedNoChange: boolean;
   verification?: VerificationOptions;
-}): { outcome: 'verified' | 'unchanged' | 'inconclusive'; verification: VerificationResult } {
+}): {
+  outcome: 'verified' | 'unchanged' | 'inconclusive';
+  verification: VerificationResult;
+} {
   const maxAttempts =
     options.verification?.maxAttempts ?? DEFAULT_VERIFY_MAX_ATTEMPTS;
   const intervalMs =
@@ -353,7 +354,9 @@ function verifyProductionDeployment(options: {
         );
       }
 
-      const afterSecretSet = new Set(parseWranglerSecretNames(listResult.stdout));
+      const afterSecretSet = new Set(
+        parseWranglerSecretNames(listResult.stdout),
+      );
       const missingUploadedKeys = options.plan.toUpload.filter(
         (key) => !afterSecretSet.has(key),
       );
@@ -405,9 +408,7 @@ function verifyProductionDeployment(options: {
 
       const reasons: string[] = [];
       if (!deploymentChanged) {
-        reasons.push(
-          `active deployment remained ${afterDeployment.id}`,
-        );
+        reasons.push(`active deployment remained ${afterDeployment.id}`);
       }
       if (missingUploadedKeys.length > 0) {
         reasons.push(
@@ -476,10 +477,7 @@ function resolveHome(
   return processEnvironment.HOME ?? homedir();
 }
 
-function requireProjectId(
-  config: SecretsConfig,
-  target: SecretTarget,
-): string {
+function requireProjectId(config: SecretsConfig, target: SecretTarget): string {
   const projectId = config.projects[target];
 
   if (!projectId) {
@@ -779,12 +777,10 @@ export function mergeDotEnvFile(
   const preservedLines =
     existingContent === undefined
       ? []
-      : existingContent
-          .split(/\r?\n/u)
-          .filter((line) => {
-            const match = DOTENV_ASSIGNMENT_PATTERN.exec(line);
-            return match === null || !managedKeys.has(match[1]);
-          });
+      : existingContent.split(/\r?\n/u).filter((line) => {
+          const match = DOTENV_ASSIGNMENT_PATTERN.exec(line);
+          return match === null || !managedKeys.has(match[1]);
+        });
 
   while (
     preservedLines.length > 0 &&

@@ -207,17 +207,21 @@ test('each indirect read still names its keys in its file', () => {
   }
 });
 
-test('the environment schema declares every key the repo reads, and no others', () => {
-  const keysRead = new Set([
-    ...workerKeys,
-    ...evalKeys,
-    ...sourceFiles().flatMap((file) => keysReadIn(read(file))),
-    ...INDIRECT_READS.flatMap(({ keys }) => keys),
-  ]);
-  for (const key of OPERATING_SYSTEM_KEYS) keysRead.delete(key);
+test(
+  'the environment schema declares every key the repo reads, and no others',
+  () => {
+    const keysRead = new Set([
+      ...workerKeys,
+      ...evalKeys,
+      ...sourceFiles().flatMap((file) => keysReadIn(read(file))),
+      ...INDIRECT_READS.flatMap(({ keys }) => keys),
+    ]);
+    for (const key of OPERATING_SYSTEM_KEYS) keysRead.delete(key);
 
-  expect(loadedSchema().keys).toEqual([...keysRead].sort());
-}, SPAWN_TIMEOUT);
+    expect(loadedSchema().keys).toEqual([...keysRead].sort());
+  },
+  SPAWN_TIMEOUT,
+);
 
 test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () => {
   expect(evalKeys.filter((key) => !workerKeys.includes(key))).toEqual([
@@ -225,66 +229,88 @@ test('the only key Evals read that the Worker does not is GEMINI_API_KEY', () =>
   ]);
 });
 
-test('the environment schema marks the fifteen credentials as secrets and nothing else', () => {
-  expect(loadedSchema().secretKeys).toEqual([
-    'BWS_ACCESS_TOKEN',
-    'CLOUDFLARE_API_TOKEN',
-    'EMAIL_HASH_PEPPER',
-    'GEMINI_API_KEY',
-    'GH_TOKEN',
-    'GITHUB_TOKEN',
-    'JOOBLE_API_KEY',
-    'JSEARCH_API_KEY',
-    'OPENAI_API_KEY',
-    'RESEND_API_KEY',
-    'RESEND_WEBHOOK_SECRET',
-    'SCC_E2E_WEBHOOK_SECRET',
-    'TURNSTILE_SECRET_KEY',
-    'USAJOBS_API_KEY',
-    'USAJOBS_USER_AGENT',
-  ]);
-}, SPAWN_TIMEOUT);
+test(
+  'the environment schema marks the fifteen credentials as secrets and nothing else',
+  () => {
+    expect(loadedSchema().secretKeys).toEqual([
+      'BWS_ACCESS_TOKEN',
+      'CLOUDFLARE_API_TOKEN',
+      'EMAIL_HASH_PEPPER',
+      'GEMINI_API_KEY',
+      'GH_TOKEN',
+      'GITHUB_TOKEN',
+      'JOOBLE_API_KEY',
+      'JSEARCH_API_KEY',
+      'OPENAI_API_KEY',
+      'RESEND_API_KEY',
+      'RESEND_WEBHOOK_SECRET',
+      'SCC_E2E_WEBHOOK_SECRET',
+      'TURNSTILE_SECRET_KEY',
+      'USAJOBS_API_KEY',
+      'USAJOBS_USER_AGENT',
+    ]);
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('every secret can be synced from Bitwarden or is never stored there', () => {
-  const neverStored = [
-    'BWS_ACCESS_TOKEN',
-    'CLOUDFLARE_API_TOKEN',
-    'SCC_E2E_WEBHOOK_SECRET',
-  ];
-  const synced = new Set(Object.values(TARGET_ALLOWLIST).flat());
+test(
+  'every secret can be synced from Bitwarden or is never stored there',
+  () => {
+    const neverStored = [
+      'BWS_ACCESS_TOKEN',
+      'CLOUDFLARE_API_TOKEN',
+      'SCC_E2E_WEBHOOK_SECRET',
+    ];
+    const synced = new Set(Object.values(TARGET_ALLOWLIST).flat());
 
-  expect([...synced, ...neverStored].sort()).toEqual(loadedSchema().secretKeys);
-}, SPAWN_TIMEOUT);
+    expect([...synced, ...neverStored].sort()).toEqual(
+      loadedSchema().secretKeys,
+    );
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('every Wrangler var is a declared key that is not a secret', () => {
-  const vars = Object.keys(wranglerVars(ROOT));
-  const { keys, secretKeys } = loadedSchema();
-  expect(vars.length).toBeGreaterThan(0);
-  for (const key of vars) {
-    expect(keys).toContain(key);
-    expect(secretKeys).not.toContain(key);
-  }
-}, SPAWN_TIMEOUT);
+test(
+  'every Wrangler var is a declared key that is not a secret',
+  () => {
+    const vars = Object.keys(wranglerVars(ROOT));
+    const { keys, secretKeys } = loadedSchema();
+    expect(vars.length).toBeGreaterThan(0);
+    for (const key of vars) {
+      expect(keys).toContain(key);
+      expect(secretKeys).not.toContain(key);
+    }
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('every Wrangler preview var is a declared key that is not a secret', () => {
-  const vars = Object.keys(wranglerPreviewVars(ROOT));
-  const { keys, secretKeys } = loadedSchema();
-  expect(vars.length).toBeGreaterThan(0);
-  for (const key of vars) {
-    expect(keys).toContain(key);
-    expect(secretKeys).not.toContain(key);
-  }
-}, SPAWN_TIMEOUT);
+test(
+  'every Wrangler preview var is a declared key that is not a secret',
+  () => {
+    const vars = Object.keys(wranglerPreviewVars(ROOT));
+    const { keys, secretKeys } = loadedSchema();
+    expect(vars.length).toBeGreaterThan(0);
+    for (const key of vars) {
+      expect(keys).toContain(key);
+      expect(secretKeys).not.toContain(key);
+    }
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('the environment check accepts committed Wrangler preview vars with stub secrets', () => {
-  const { directory, environment } = project();
-  const run = checkValues(directory, {
-    ...environment,
-    ...wranglerPreviewVars(ROOT),
-    ...STUB_SECRETS,
-  });
-  expect(run.status, run.output).toBe(0);
-}, SPAWN_TIMEOUT);
+test(
+  'the environment check accepts committed Wrangler preview vars with stub secrets',
+  () => {
+    const { directory, environment } = project();
+    const run = checkValues(directory, {
+      ...environment,
+      ...wranglerPreviewVars(ROOT),
+      ...STUB_SECRETS,
+    });
+    expect(run.status, run.output).toBe(0);
+  },
+  SPAWN_TIMEOUT,
+);
 
 const FLOW_TEST_VALUES = {
   ALLOWED_COUNTRIES: 'US',
@@ -480,11 +506,16 @@ const SCHEMA_CASES: SchemaCase[] = [
     false,
     { key: 'ADMIN_EMAIL_DIGESTS', reason: MATCH },
   ),
-  changed('an empty admin email digests value', { ADMIN_EMAIL_DIGESTS: '' }, false, {
-    key: 'ADMIN_EMAIL_DIGESTS',
-    reason: /^Empty env vars: ADMIN_EMAIL_DIGESTS\./m,
-    reportedBy: 'check',
-  }),
+  changed(
+    'an empty admin email digests value',
+    { ADMIN_EMAIL_DIGESTS: '' },
+    false,
+    {
+      key: 'ADMIN_EMAIL_DIGESTS',
+      reason: /^Empty env vars: ADMIN_EMAIL_DIGESTS\./m,
+      reportedBy: 'check',
+    },
+  ),
   changed('an empty base URL', { OPENAI_BASE_URL: '' }, false, {
     key: 'OPENAI_BASE_URL',
     reason: /^Empty env vars: OPENAI_BASE_URL\./m,

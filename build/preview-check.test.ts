@@ -283,7 +283,14 @@ function createMockFetch(options: MockApiOptions = {}): {
   const triggers = options.triggers ?? createMatchingTriggers();
 
   const fetchImpl: FetchLike = async (input, init) => {
-    const url = String(input);
+    let url: string;
+    if (typeof input === 'string') {
+      url = input;
+    } else if (input instanceof URL) {
+      url = input.href;
+    } else {
+      url = input.url;
+    }
     const method = (init?.method ?? 'GET').toUpperCase();
     requests.push({ method, url });
     expect(method).toBe('GET');
@@ -364,7 +371,8 @@ function createMockFetch(options: MockApiOptions = {}): {
     }
 
     if (
-      pathname === `/accounts/${ACCOUNT_ID}/builds/workers/${WORKER_ID}/triggers`
+      pathname ===
+      `/accounts/${ACCOUNT_ID}/builds/workers/${WORKER_ID}/triggers`
     ) {
       if (options.triggersRawBody !== undefined) {
         return new Response(options.triggersRawBody, {
@@ -418,8 +426,7 @@ function createMockFetch(options: MockApiOptions = {}): {
     }
 
     if (
-      pathname ===
-      `/accounts/${ACCOUNT_ID}/flagship/apps/${PROD_APP_ID}/flags`
+      pathname === `/accounts/${ACCOUNT_ID}/flagship/apps/${PROD_APP_ID}/flags`
     ) {
       return cfOk(
         options.prodFlags ?? [
@@ -535,12 +542,16 @@ describe('Workers Builds wildcard and watch-path matching', () => {
     expect(
       matchesWorkersBuildPattern('preview/*', 'preview/team/feature-1'),
     ).toBe(true);
-    expect(matchesWorkersBuildPattern('docs/*', 'docs/runbooks/a.md', { isPath: true })).toBe(
-      true,
-    );
-    expect(matchesWorkersBuildPattern('*.md', 'docs/runbooks/a.md', { isPath: true })).toBe(
-      true,
-    );
+    expect(
+      matchesWorkersBuildPattern('docs/*', 'docs/runbooks/a.md', {
+        isPath: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchesWorkersBuildPattern('*.md', 'docs/runbooks/a.md', {
+        isPath: true,
+      }),
+    ).toBe(true);
   });
 
   test('excludes apply before includes', () => {
@@ -662,7 +673,9 @@ describe('runPreviewCheck', () => {
       paths: ['worker/index.ts'],
       fetchImpl,
       runCommand: () => {
-        throw new Error('git/wrangler should not run when branch & paths passed');
+        throw new Error(
+          'git/wrangler should not run when branch & paths passed',
+        );
       },
     });
 
@@ -985,7 +998,9 @@ describe('runPreviewCheck', () => {
           stderr: '',
         };
       }
-      throw new Error(`Unexpected command: ${request.command} ${request.args.join(' ')}`);
+      throw new Error(
+        `Unexpected command: ${request.command} ${request.args.join(' ')}`,
+      );
     };
 
     const report = await runPreviewCheck({
