@@ -224,8 +224,6 @@ describe('runSkillsEval', () => {
         const text = JSON.stringify(prompt);
         const isFirst = text.includes('<employer></employer>');
         events.push(`gen:${isFirst ? 'janitor' : 'campus-janitor'}`);
-        // First fixture returns already-normalized labels so raw === displayed byte-for-byte.
-        // Second fixture returns unnormalized casing so raw !== displayed and MUST call judge twice.
         const payload: SkillsOutput = isFirst
           ? cleanSkills
           : {
@@ -258,7 +256,6 @@ describe('runSkillsEval', () => {
         judgeCalls += 1;
         events.push(`judge:${judgeCalls}`);
         expect(maxOutputTokens).toBe(SKILLS_JUDGE_MAX_OUTPUT_TOKENS);
-        // Blind judge input must not leak version/baseline/candidate markers.
         const rawPrompt = JSON.stringify(prompt);
         expect(rawPrompt).not.toContain('baseline');
         expect(rawPrompt).not.toContain('candidate');
@@ -303,12 +300,9 @@ describe('runSkillsEval', () => {
       rateLimitBackoff: { sleep: async () => {} },
     });
 
-    // All generations finished before any judge call started.
     expect(events.slice(0, 2).every((e) => e.startsWith('gen:'))).toBe(true);
     expect(events.slice(2).every((e) => e.startsWith('judge:'))).toBe(true);
 
-    // Sample 1: raw judged (1 retry for 429 + 1 success = 2 calls), displayed deduplicated (0 calls).
-    // Sample 2: raw judged (1 call) + displayed judged (1 call) = 2 calls. Total = 4 calls.
     expect(judgeCalls).toBe(4);
 
     const janitor = samples.find((s) => s.fixture === 'janitor')!;
@@ -532,7 +526,6 @@ describe('baseline cache, grading, and report', () => {
         suggestions: cleanSkills,
         replacements: 0,
       },
-      // 3 fixtures at 100% + 1 fixture at 60% -> overall mean = 90%, min fixture = 60% < 80%.
       rawJudgement: {
         status: 'completed',
         scores: makeJudgement(index === 3 ? 3 : 5),

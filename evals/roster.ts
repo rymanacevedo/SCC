@@ -90,7 +90,6 @@ export const modelRoster: ModelRosterEntry[] = [
     modelId: 'gemini-3.8-flash',
     provider: 'gemini',
     freeTierEligible: true,
-    // Pricing absent until published paid rates are verified.
     createModel: createGeminiModel('gemini-3.8-flash'),
   },
   {

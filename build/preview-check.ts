@@ -1118,7 +1118,6 @@ export async function runPreviewCheck(
       previewFlags: prevFlags,
     });
   } else {
-    // api-token mode (strictly GET requests)
     const token = apiToken ?? '';
     let accountId = options.accountId?.trim() || undefined;
     let accountError:
@@ -1220,7 +1219,6 @@ export async function runPreviewCheck(
       const encodedAccount = encodeURIComponent(accountId);
       const encodedWorker = encodeURIComponent(local.workerName);
 
-      // 1. Worker + Previews Base
       const workerRes = await cloudflareGet({
         fetchImpl,
         path: `/accounts/${encodedAccount}/workers/workers/${encodedWorker}`,
@@ -1290,7 +1288,6 @@ export async function runPreviewCheck(
         });
       }
 
-      // 2. Production script settings
       const prodRes = await cloudflareGet({
         fetchImpl,
         path: `/accounts/${encodedAccount}/workers/scripts/${encodedWorker}/settings`,
@@ -1346,7 +1343,6 @@ export async function runPreviewCheck(
         });
       }
 
-      // 3. Named Preview (when requested)
       if (previewName) {
         const previewRes = await cloudflareGet({
           fetchImpl,
@@ -1413,7 +1409,6 @@ export async function runPreviewCheck(
         }
       }
 
-      // 4. Workers Builds triggers
       if (!workerId) {
         triggerUnavailableStatus = workerRes.ok
           ? 'unknown'
@@ -1531,7 +1526,6 @@ export async function runPreviewCheck(
         }
       }
 
-      // 5. Flagship feature flags
       const prodFlags = local.productionFlagshipAppId
         ? await fetchFlagshipFlagsViaApi({
             fetchImpl,

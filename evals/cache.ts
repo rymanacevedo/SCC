@@ -39,9 +39,7 @@ export async function resolveEvalCacheRoot(repoDir: string): Promise<string> {
       const commonGitDir = resolve(repoDir, trimmed);
       return join(dirname(commonGitDir), '.cache', 'evals');
     }
-  } catch {
-    // Fall back to the given directory when git is unavailable.
-  }
+  } catch {}
   return join(repoDir, '.cache', 'evals');
 }
 

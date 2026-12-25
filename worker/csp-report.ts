@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { readBoundedJson } from './lib/body.ts';
 
-// Browser reports can include full URLs, referrers and source text. Only
-// retain a fixed directive name, even when the sender forges a report.
 const reportSchema = z.object({
   'csp-report': z.object({
     'effective-directive': z.enum([

@@ -286,7 +286,6 @@ test('reporting routes enforce independent per-visitor daily limits without Turn
     retryAfter: 62,
   });
 
-  // Exhausting /api/report-issue does not consume /api/errors's independent pool or visitor allowance.
   for (let i = 0; i < 10; i++) {
     const ok = await send('/api/errors');
     expect(ok.status).toBe(200);
@@ -309,7 +308,6 @@ test('reporting routes enforce independent per-visitor daily limits without Turn
   expect(entriesFor('report-issue').get('used')).toBe(3);
   expect(entriesFor('errors').get('used')).toBe(10);
 
-  // Counters reset on the next UTC day.
   advance(61_500);
   expect((await send('/api/report-issue')).status).toBe(200);
   expect((await send('/api/errors')).status).toBe(200);
@@ -320,7 +318,6 @@ test('reporting routes enforce independent per-visitor daily limits without Turn
 test('reporting routes enforce independent global daily caps across visitors without calling GitHub', async () => {
   const { send, entriesFor, github, log } = reportingFixture();
 
-  // Seed /api/report-issue at 19 of 20 global units.
   const userPool = entriesFor('report-issue');
   userPool.set(
     'day',
@@ -340,7 +337,6 @@ test('reporting routes enforce independent global daily caps across visitors wit
     retryAfter: 62,
   });
 
-  // /api/errors remains open until its own 50-unit global cap is reached.
   expect((await send('/api/errors', '192.0.2.11')).status).toBe(200);
   const errorPool = entriesFor('errors');
   errorPool.set('used', 50);

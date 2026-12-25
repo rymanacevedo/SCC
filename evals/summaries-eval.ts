@@ -539,7 +539,6 @@ export async function runSummariesEval({
     return write;
   };
 
-  // Fixture-major order (`f1 rep1, f1 rep2, f2 rep1, f2 rep2`) maximizes implicit prompt caching.
   const ids = summarySampleIds(fixtures, repetitions);
   const fixtureByLabel = new Map(fixtures.map((f) => [f.label, f]));
   const pending = ids.filter((id) => {
@@ -698,7 +697,6 @@ export async function loadSummaryBaseline(
       samples,
     };
   } else {
-    // Fallback: load directly from a previous run directory under the shared cache root.
     const runPath = join(cacheRoot, SUMMARY_SECTION, key, 'results.json');
     const file = Bun.file(runPath);
     if (await file.exists()) {

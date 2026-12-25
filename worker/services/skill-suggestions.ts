@@ -34,7 +34,6 @@ export function prepareSkills(raw: Skills) {
     }
   }
 
-  // Reserve both groups' original choices before filling either group's gaps.
   const expertRecommended: string[] = [];
   const other: string[] = [];
   take(raw.expertRecommended, expertRecommended);

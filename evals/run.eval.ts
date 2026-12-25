@@ -520,7 +520,6 @@ export async function runCli(
         ? findModelEntry(judgePolicy.resolvedJudge)
         : undefined;
       const generationCalls = fixtures.length * repetitions;
-      // Worst case: 2 judge calls per sample (raw + displayed) before deduplication.
       const judgeCalls = skipJudge ? 0 : generationCalls * 2;
 
       const estimate = estimateMaxRunCost({

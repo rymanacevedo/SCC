@@ -28,8 +28,6 @@ type Aggregate = {
 };
 const empty = (): Aggregate => ({ totals: [], minutes: {}, gap: false });
 
-// HyperLogLog with linear counting for small populations. Only the open
-// month needs registers. Never persist an individual hash or a reusable key.
 const precision = 14;
 const size = 1 << precision;
 type Sketch = { secret: string; registers: ArrayBuffer };
@@ -93,7 +91,6 @@ function summary({ totals, minutes, gap }: Aggregate, sketch?: Sketch) {
   if (exports && sketch)
     exports.visitors = Math.min(exports.events, estimate(sketch.registers));
   const count = Object.values(minutes).reduce((sum, n) => sum + n, 0);
-  // Integer property keys iterate in ascending order.
   function at(index: number) {
     for (const [minute, frequency] of Object.entries(minutes)) {
       if (index < frequency) return Number(minute);
@@ -109,8 +106,10 @@ function summary({ totals, minutes, gap }: Aggregate, sketch?: Sketch) {
 
 type Open = { start: number; aggregate: string };
 
-// All calls run inside the owning store's synchronous transaction. Event
-// time is assigned there, so no pending writer can target a closed month.
+/**
+ * All calls run inside the owning store's synchronous transaction. Event
+ * time is assigned there, so no pending writer can target a closed month.
+ */
 export class Monthly {
   constructor(private sql: Sql) {}
 

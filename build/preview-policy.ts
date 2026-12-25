@@ -895,7 +895,6 @@ export function evaluateScopeConfig(options: {
   const checks: CheckItem[] = [];
   const isPreview = options.scope !== 'production';
 
-  // Remote bindings & observability isolation
   if (options.remoteBindings) {
     if (options.remoteBindings.status !== 'ok') {
       checks.push({
@@ -1029,7 +1028,6 @@ export function evaluateScopeConfig(options: {
     }
   }
 
-  // Remote secrets (names only)
   const secretSummary: ScopeEvaluation['secrets'] = {
     status: options.remoteSecrets.status,
     present: [],
@@ -1125,7 +1123,6 @@ export function evaluateScopeConfig(options: {
     });
   }
 
-  // Remote plain-text variables (names only)
   const plainVarSummary: ScopeEvaluation['plainVars'] = {
     status: options.remotePlainVars.status,
     present: [],
@@ -1197,7 +1194,6 @@ export function evaluateScopeConfig(options: {
     });
   }
 
-  // Named Preview vs Previews Base diff
   let diffFromPreviewsBase: PreviewsBaseDiff | undefined;
   if (options.scope === 'namedPreview' && options.previewsBaseSnapshot) {
     const baseSecrets = new Set(options.previewsBaseSnapshot.secretNames ?? []);

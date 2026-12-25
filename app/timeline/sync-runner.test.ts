@@ -541,7 +541,6 @@ test('saving over a deleted unconfirmed version mints a fresh save id instead of
   const firstSaveId = calls[0].body.saveId as string;
   await app.fire(TIMEOUT_MS);
 
-  // Another device deleted the committed version, tombstoning firstSaveId.
   tombstoned.add(firstSaveId);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {

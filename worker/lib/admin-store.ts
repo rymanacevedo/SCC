@@ -99,7 +99,6 @@ export class AdminStore {
     try {
       this.storage.transactionSync(() => record(now));
     } catch (error) {
-      // Record the gap separately after rollback. Storage itself may be down.
       try {
         this.storage.transactionSync(() => this.monthly.record(now, null));
       } catch {
@@ -165,7 +164,6 @@ export class AdminStore {
     sections,
     durationMinutes,
   }: ExportReport) {
-    // Order the keys on the server so retries, reordered JSON and both formats agree.
     const labels = Object.keys(
       SECTION_LABELS,
     ) as (keyof typeof SECTION_LABELS)[];
@@ -303,7 +301,6 @@ export class AdminStore {
     );
     const since =
       selected?.logFrom ?? Math.floor(now / DAY) * DAY - (days - 1) * DAY;
-    // Prior releases recorded timeline saves as Submission. Exclude them until retention clears them.
     const visible = "hour>=? AND activity<>'Submission'";
     const totals = history
       ? (selected?.totals ?? [])

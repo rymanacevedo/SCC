@@ -1,5 +1,5 @@
 export const FLAG_DEFAULTS = {
-  jobSearchDemo: false, // Remove after rollout (rymanacevedo/SCC#337).
+  jobSearchDemo: false,
 } as const satisfies Record<string, false>;
 
 export const FLAGS_PATH = '/api/flags';

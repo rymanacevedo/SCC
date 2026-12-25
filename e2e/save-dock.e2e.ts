@@ -185,14 +185,12 @@ test('sticky SaveDock clears Previous, Next Step, keyboard focus, and Preview at
   try {
     await page.setViewport(VIEWPORT);
 
-    // Non-dock page has no stray root scroll-padding-bottom.
     expect(
       await page.evaluate(
         () => getComputedStyle(document.documentElement).scrollPaddingBottom,
       ),
     ).toMatch(/^(auto|0px)$/);
 
-    // 1. Collapsed SaveDock on Builder page (/info).
     const envelope = seededEnvelope();
     await page.evaluate(
       (data) => sessionStorage.setItem('scc:user', JSON.stringify(data)),
@@ -204,7 +202,6 @@ test('sticky SaveDock clears Previous, Next Step, keyboard focus, and Preview at
     await assertTabWalkClear(page);
     await assertBottomControlsClear(page);
 
-    // 2. Expanded email drawer inside SaveDock on /info.
     await clickLabel(page, 'Save my progress');
     await page.waitForSelector('form[data-save-email]');
     await waitDockPadding(page);
@@ -215,11 +212,9 @@ test('sticky SaveDock clears Previous, Next Step, keyboard focus, and Preview at
       () => !document.querySelector('form[data-save-email]'),
     );
 
-    // 3. Clicking Next Step without center-scroll navigates cleanly.
     await click(page, 'form nav button[type="submit"]');
     await waitPath(page, '/experience-summary');
 
-    // 4. Over-limit alert state inside SaveDock on /info.
     const overCap = {
       ...envelope,
       user: {
@@ -241,7 +236,6 @@ test('sticky SaveDock clears Previous, Next Step, keyboard focus, and Preview at
     await assertTabWalkClear(page, false);
     await assertBottomControlsClear(page);
 
-    // 5. Preview page (/resume) with SaveDock.
     await page.evaluate(
       (data) => sessionStorage.setItem('scc:user', JSON.stringify(data)),
       envelope,
