@@ -3,7 +3,7 @@
 - The rules a reviewer applies by judgement. A rule a tool enforces is not
   repeated here.
 - `bun run check` (`bun fmt --no-script --check`, `bun lint --no-script --type-aware`,
-  `lint:boundaries`), `bun run typecheck` (`bun check --no-script`),
+  `lint:boundaries`, `lint:standards`), `bun run typecheck` (`bun check --no-script`),
   `bun run env:check`, `bun test --parallel` and `bun run build` run in the `ci`
   workflow. Pre-commit runs `bun lint --no-script --staged --type-aware --fix`,
   `bun fmt --no-script --staged`, and `bun check --no-script` on
@@ -68,7 +68,7 @@ Tests verify observable external behavior through public interfaces using indepe
 
 Source: issues #275 and #276, and the ADRs in `docs/adr/` and `<context>/docs/adr/`.
 
-Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. Architectural decisions—choices that are hard to reverse, surprising without context, and the result of a real trade-off—belong in an ADR (extending an existing ADR when it governs the same concern, or adding a concise one per architectural boundary). Platform or library workarounds are pinned by Tests, and operational or dev-tooling invariants that Tests cannot express belong in a runbook under `docs/runbooks/` or `SECURITY-REVIEW.md`.
+Code carries no comments except license headers, `// prettier-ignore`, tool directives and pragmas, doc comments that define a public API contract, and style-only lint suppressions. `build/standards.ts` (`bun run lint:standards`, invoked by `bun run check`) enforces syntax-aware comment checks and package test placement; reviewers still judge whether doc comments describe public API contracts, whether suppressions are style-only, and unsupported formats. Preserved local exceptions for repeat Onboarding: hidden-directory tests under `test/hooks/`, `test/husky/`, and `test/workflows/`, package tests under `packages/<name>/tests/`, and the correctness suppression in `worker/index.ts:1` (`@typescript-eslint/triple-slash-reference`). Architectural decisions—choices that are hard to reverse, surprising without context, and the result of a real trade-off—belong in an ADR (extending an existing ADR when it governs the same concern, or adding a concise one per architectural boundary). Platform or library workarounds are pinned by Tests, and operational or dev-tooling invariants that Tests cannot express belong in a runbook under `docs/runbooks/` or `SECURITY-REVIEW.md`.
 
 ## Review
 

@@ -70,7 +70,8 @@ export const monthId = (time: number) =>
 
 export type Month = Pick<Dashboard, 'totals' | 'completion'> & {
   start: number;
-  end: number; // Exclusive UTC boundary
+  /** Exclusive UTC boundary */
+  end: number;
   trackedFrom: number | null;
   gap: boolean;
   logFrom: number | null;

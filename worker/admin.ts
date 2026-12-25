@@ -17,7 +17,6 @@ import { apiError } from './lib/response.ts';
 import type { createPersonalHistory } from './personal-history.ts';
 import { sendEmail } from './services/resend.ts';
 
-// SHA-256 of the canonical sign-in address. Keep personal addresses out of source.
 const ADMIN_EMAIL_DIGEST =
   '403c57a0a345ebd7c6d83b8af1a4bfec9b9c8238ed9d082b0ba6b6836a8a51e0';
 const noStore = { 'Cache-Control': 'no-store' };

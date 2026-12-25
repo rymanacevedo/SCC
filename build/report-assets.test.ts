@@ -10,7 +10,9 @@ type GenerateBundle = (
 
 test('the plugin publishes the client bundle asset paths as report-assets.json', () => {
   const plugin = reportAssets();
-  const applies = plugin.applyToEnvironment as (env: { name: string }) => boolean;
+  const applies = plugin.applyToEnvironment as (env: {
+    name: string;
+  }) => boolean;
   expect(applies({ name: 'client' })).toBe(true);
   expect(applies({ name: 'scc' })).toBe(false);
   const emitted: unknown[] = [];
@@ -27,7 +29,11 @@ test('the plugin publishes the client bundle asset paths as report-assets.json',
     },
   );
   expect(emitted).toHaveLength(1);
-  const [file] = emitted as { type: string; fileName: string; source: string }[];
+  const [file] = emitted as {
+    type: string;
+    fileName: string;
+    source: string;
+  }[];
   expect(file?.type).toBe('asset');
   expect(file?.fileName).toBe('report-assets.json');
   const list = JSON.parse(file?.source ?? '[]');

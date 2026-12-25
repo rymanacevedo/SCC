@@ -40,7 +40,13 @@ export function wranglerPreviewVars(directory: string): Record<string, string> {
 
 export function localWorkerValues(directory: string): Record<string, string> {
   const { path, vars } = readWranglerConfig(directory);
-  const bindings = unstable_getVarsForDev(path, undefined, vars, undefined, true);
+  const bindings = unstable_getVarsForDev(
+    path,
+    undefined,
+    vars,
+    undefined,
+    true,
+  );
 
   return textValues(
     Object.fromEntries(

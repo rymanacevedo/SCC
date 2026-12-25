@@ -295,7 +295,9 @@ export function parsePreviewCheckArgs(
   };
 }
 
-function toStringRecord(values: Record<string, unknown> | undefined): Record<string, string> {
+function toStringRecord(
+  values: Record<string, unknown> | undefined,
+): Record<string, string> {
   if (!values) return {};
   return Object.fromEntries(
     Object.entries(values).map(([key, value]) => [
@@ -378,7 +380,11 @@ function detectChangedPaths(
   base: string,
   processEnvironment: Record<string, string | undefined>,
   runCommand: CommandRunner,
-): { paths: string[] | null; commitCount?: number; unavailableReason?: string } {
+): {
+  paths: string[] | null;
+  commitCount?: number;
+  unavailableReason?: string;
+} {
   const diffResult = runCommand({
     command: 'git',
     args: ['diff', '--name-only', `${base}...HEAD`],
@@ -438,21 +444,25 @@ async function cloudflareGet<T>(options: {
 }): Promise<CloudflareGetResult<T>> {
   let response: Response;
   try {
-    response = await options.fetchImpl(`${CLOUDFLARE_API_BASE}${options.path}`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${options.apiToken}`,
+    response = await options.fetchImpl(
+      `${CLOUDFLARE_API_BASE}${options.path}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${options.apiToken}`,
+        },
       },
-    });
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
       notFound: false,
       status: 'unavailable',
-      detail: redactValues(`Network error requesting ${options.path}: ${message}`, [
-        options.apiToken,
-      ]),
+      detail: redactValues(
+        `Network error requesting ${options.path}: ${message}`,
+        [options.apiToken],
+      ),
     };
   }
 
@@ -515,11 +525,7 @@ async function cloudflareGet<T>(options: {
   if (!envelope.data.success || response.status === 404) {
     const firstError = envelope.data.errors?.[0];
     const errorCode = firstError?.code;
-    if (
-      response.status === 404 ||
-      errorCode === 10025 ||
-      errorCode === 10222
-    ) {
+    if (response.status === 404 || errorCode === 10025 || errorCode === 10222) {
       return {
         ok: false,
         notFound: true,
@@ -535,7 +541,8 @@ async function cloudflareGet<T>(options: {
       notFound: false,
       status: 'unknown',
       detail: redactValues(
-        firstError?.message ?? `Cloudflare API returned success=false for ${options.path}.`,
+        firstError?.message ??
+          `Cloudflare API returned success=false for ${options.path}.`,
         [options.apiToken],
       ),
     };
@@ -597,8 +604,7 @@ function normalizeEnvRecord(
     } else if (type === 'flagship') {
       flagshipBindings.push({
         name,
-        appId:
-          typeof binding.app_id === 'string' ? binding.app_id : undefined,
+        appId: typeof binding.app_id === 'string' ? binding.app_id : undefined,
       });
     }
   }
@@ -643,8 +649,7 @@ function normalizeBindingsArray(
     } else if (type === 'flagship') {
       flagshipBindings.push({
         name,
-        appId:
-          typeof binding.app_id === 'string' ? binding.app_id : undefined,
+        appId: typeof binding.app_id === 'string' ? binding.app_id : undefined,
       });
     }
   }
@@ -866,7 +871,8 @@ function fetchFlagshipFlagsViaWrangler(options: {
     if (!parsed.success) {
       return {
         status: 'unknown',
-        detail: 'wrangler flagship flags list returned an unexpected JSON shape.',
+        detail:
+          'wrangler flagship flags list returned an unexpected JSON shape.',
       };
     }
     return { status: 'ok', flags: resolveFlagStates(parsed.data.items) };
@@ -915,7 +921,8 @@ export async function runPreviewCheck(
     'HEAD';
 
   const previewName =
-    options.previewName ?? (branch !== 'main' && branch !== 'HEAD' ? branch : null);
+    options.previewName ??
+    (branch !== 'main' && branch !== 'HEAD' ? branch : null);
 
   let changedPaths: string[] | null = null;
   let commitCount: number | undefined;
@@ -1016,13 +1023,19 @@ export async function runPreviewCheck(
       status: 'unavailable',
       detail:
         'Plain-text variable names require CLOUDFLARE_API_TOKEN (Workers Scripts: Read or Workers Metadata Read-Only).',
-      missingPermissions: ['Workers Scripts: Read', 'Workers Metadata Read-Only'],
+      missingPermissions: [
+        'Workers Scripts: Read',
+        'Workers Metadata Read-Only',
+      ],
     };
     const missingApiTokenBindings: RemoteBindingsResult = {
       status: 'unavailable',
       detail:
         'Remote bindings and observability require CLOUDFLARE_API_TOKEN (Workers Scripts: Read or Workers Metadata Read-Only).',
-      missingPermissions: ['Workers Scripts: Read', 'Workers Metadata Read-Only'],
+      missingPermissions: [
+        'Workers Scripts: Read',
+        'Workers Metadata Read-Only',
+      ],
     };
 
     const prodSecrets = fetchSecretsViaWrangler({
@@ -1105,14 +1118,15 @@ export async function runPreviewCheck(
       previewFlags: prevFlags,
     });
   } else {
-    // api-token mode (strictly GET requests)
     const token = apiToken ?? '';
     let accountId = options.accountId?.trim() || undefined;
-    let accountError: {
-      status: 'unavailable' | 'unknown';
-      detail: string;
-      missingPermissions?: string[];
-    } | undefined;
+    let accountError:
+      | {
+          status: 'unavailable' | 'unknown';
+          detail: string;
+          missingPermissions?: string[];
+        }
+      | undefined;
 
     if (!accountId) {
       const accountsRes = await cloudflareGet({
@@ -1153,7 +1167,8 @@ export async function runPreviewCheck(
     if (!accountId) {
       const err = accountError ?? {
         status: 'unavailable' as const,
-        detail: 'Could not determine Cloudflare account ID. Pass CLOUDFLARE_ACCOUNT_ID.',
+        detail:
+          'Could not determine Cloudflare account ID. Pass CLOUDFLARE_ACCOUNT_ID.',
       };
       triggerUnavailableStatus = err.status;
       triggerUnavailableReason = err.detail;
@@ -1204,13 +1219,15 @@ export async function runPreviewCheck(
       const encodedAccount = encodeURIComponent(accountId);
       const encodedWorker = encodeURIComponent(local.workerName);
 
-      // 1. Worker + Previews Base
       const workerRes = await cloudflareGet({
         fetchImpl,
         path: `/accounts/${encodedAccount}/workers/workers/${encodedWorker}`,
         apiToken: token,
         schema: workerResponseSchema,
-        missingPermissions: ['Workers Scripts: Read', 'Workers Metadata Read-Only'],
+        missingPermissions: [
+          'Workers Scripts: Read',
+          'Workers Metadata Read-Only',
+        ],
       });
 
       const workerId = workerRes.ok ? workerRes.data.id : undefined;
@@ -1219,7 +1236,9 @@ export async function runPreviewCheck(
         | undefined;
 
       if (!workerRes.ok) {
-        const failStatus = workerRes.notFound ? 'unavailable' : workerRes.status;
+        const failStatus = workerRes.notFound
+          ? 'unavailable'
+          : workerRes.status;
         const failPerms = workerRes.notFound
           ? undefined
           : workerRes.missingPermissions;
@@ -1254,7 +1273,10 @@ export async function runPreviewCheck(
           scope: 'previewsBase',
           local,
           remoteSecrets: { status: 'ok', names: normalizedBase.secretNames },
-          remotePlainVars: { status: 'ok', names: normalizedBase.plainVarNames },
+          remotePlainVars: {
+            status: 'ok',
+            names: normalizedBase.plainVarNames,
+          },
           remoteBindings: {
             status: 'ok',
             durableObjects: normalizedBase.durableObjects,
@@ -1266,13 +1288,15 @@ export async function runPreviewCheck(
         });
       }
 
-      // 2. Production script settings
       const prodRes = await cloudflareGet({
         fetchImpl,
         path: `/accounts/${encodedAccount}/workers/scripts/${encodedWorker}/settings`,
         apiToken: token,
         schema: scriptSettingsSchema,
-        missingPermissions: ['Workers Scripts: Read', 'Workers Metadata Read-Only'],
+        missingPermissions: [
+          'Workers Scripts: Read',
+          'Workers Metadata Read-Only',
+        ],
       });
 
       if (!prodRes.ok) {
@@ -1305,7 +1329,10 @@ export async function runPreviewCheck(
           scope: 'production',
           local,
           remoteSecrets: { status: 'ok', names: normalizedProd.secretNames },
-          remotePlainVars: { status: 'ok', names: normalizedProd.plainVarNames },
+          remotePlainVars: {
+            status: 'ok',
+            names: normalizedProd.plainVarNames,
+          },
           remoteBindings: {
             status: 'ok',
             durableObjects: normalizedProd.durableObjects,
@@ -1316,7 +1343,6 @@ export async function runPreviewCheck(
         });
       }
 
-      // 3. Named Preview (when requested)
       if (previewName) {
         const previewRes = await cloudflareGet({
           fetchImpl,
@@ -1383,7 +1409,6 @@ export async function runPreviewCheck(
         }
       }
 
-      // 4. Workers Builds triggers
       if (!workerId) {
         triggerUnavailableStatus = workerRes.ok
           ? 'unknown'
@@ -1472,7 +1497,8 @@ export async function runPreviewCheck(
               } else if (entry.is_secret) {
                 bunVersion = {
                   status: 'unknown',
-                  detail: 'BUN_VERSION is stored as a secret build variable and cannot be read.',
+                  detail:
+                    'BUN_VERSION is stored as a secret build variable and cannot be read.',
                 };
               } else {
                 bunVersion = { status: 'ok', value: entry.value ?? undefined };
@@ -1500,7 +1526,6 @@ export async function runPreviewCheck(
         }
       }
 
-      // 5. Flagship feature flags
       const prodFlags = local.productionFlagshipAppId
         ? await fetchFlagshipFlagsViaApi({
             fetchImpl,
@@ -1602,7 +1627,10 @@ function formatChecks(checks: readonly CheckItem[], indent = '  '): string[] {
   });
 }
 
-function formatScopeSection(scope: ScopeEvaluation | null, requestedName: string | null): string[] {
+function formatScopeSection(
+  scope: ScopeEvaluation | null,
+  requestedName: string | null,
+): string[] {
   if (!scope) {
     return [
       '',

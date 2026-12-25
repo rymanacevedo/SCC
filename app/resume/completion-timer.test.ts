@@ -106,7 +106,6 @@ test('roundDurationMinutes rounds to nearest whole minute with min 1 and discard
 test('excludes browsing before first answer, starts on typing/selecting/Suggestion, counts Preview/Revisits/waits', () => {
   const ctx = setup();
   try {
-    // Browsing home and info before answering does not start timer.
     ctx.env.navigate('/');
     ctx.timer.recordActivity();
     ctx.advance(15 * MINUTE_MS);
@@ -115,7 +114,6 @@ test('excludes browsing before first answer, starts on typing/selecting/Suggesti
     ctx.advance(10 * MINUTE_MS);
     expect(ctx.storage.getItem(COMPLETION_TIMER_KEY)).toBeNull();
 
-    // First answer via form input starts timer at 0.
     const form = document.createElement('form');
     form.setAttribute('data-builder-form', '');
     const input = document.createElement('input');
@@ -123,7 +121,6 @@ test('excludes browsing before first answer, starts on typing/selecting/Suggesti
     ctx.env.dispatchDoc('input', input);
     expect(ctx.storage.getItem(COMPLETION_TIMER_KEY)).not.toBeNull();
 
-    // 2 min working, wait 2 min for Suggestions, 1 min Revisit, 1 min on Preview = 6 min.
     ctx.advance(2 * MINUTE_MS);
     ctx.env.navigate('/experience-entry');
     ctx.timer.recordActivity();
@@ -136,7 +133,6 @@ test('excludes browsing before first answer, starts on typing/selecting/Suggesti
     ctx.advance(MINUTE_MS);
     expect(ctx.timer.stop()).toBe(6);
 
-    // First click stopped timer; subsequent clicks, format switches, and revisions yield undefined.
     ctx.advance(5 * MINUTE_MS);
     expect(ctx.timer.stop()).toBeUndefined();
   } finally {
@@ -178,21 +174,16 @@ test('30-minute visible break contributes 5 minutes; hidden break contributes 0 
   try {
     ctx.timer.recordAnswer();
     ctx.advance(MINUTE_MS);
-    // 30-minute visible idle break -> capped at 5 min.
     ctx.advance(30 * MINUTE_MS);
     ctx.timer.recordActivity();
-    // 1 min active, then hide tab for 30 minutes -> adds 0 min.
     ctx.advance(MINUTE_MS);
     ctx.env.setVisibility('hidden');
     ctx.advance(30 * MINUTE_MS);
-    // Tab becomes visible again without interaction -> still paused.
     ctx.env.setVisibility('visible');
     ctx.advance(10 * MINUTE_MS);
-    // Next interaction in visible Preview resumes; 2 more min active.
     ctx.env.navigate('/resume');
     ctx.timer.recordActivity();
     ctx.advance(2 * MINUTE_MS);
-    // Total = 5 (visible break) + 1 (active) + 0 (hidden) + 0 (visible before interaction) + 2 = 8 min.
     expect(ctx.timer.stop()).toBe(8);
   } finally {
     ctx.cleanup();
@@ -204,13 +195,10 @@ test('persists across refresh and sign-in to save the same Resume while excludin
   try {
     ctx.timer.recordAnswer();
     ctx.advance(2 * MINUTE_MS);
-    // Refresh after saving page state; wait 20 minutes away before returning.
     ctx.env.hidePage();
     ctx.advance(20 * MINUTE_MS);
     ctx.refresh();
-    // Even before interacting after refresh, time away is excluded.
     ctx.advance(10 * MINUTE_MS);
-    // Leaving to /timeline pauses and excludes time spent there.
     ctx.timer.recordActivity();
     ctx.advance(MINUTE_MS);
     ctx.env.navigate('/timeline');
@@ -218,7 +206,6 @@ test('persists across refresh and sign-in to save the same Resume while excludin
     ctx.env.navigate('/resume');
     ctx.timer.recordActivity();
     ctx.advance(MINUTE_MS);
-    // Total = 2 + 1 + 1 = 4 min.
     expect(ctx.timer.stop()).toBe(4);
   } finally {
     ctx.cleanup();
@@ -230,8 +217,7 @@ test('fresh boot excludes time away even if pagehide never fired', () => {
   try {
     ctx.timer.recordAnswer();
     ctx.advance(2 * MINUTE_MS);
-    ctx.timer.recordActivity(); // checkpoint accumulatedMs = 2 min
-    // Simulate crash / refresh without pagehide, then 30 min away.
+    ctx.timer.recordActivity();
     ctx.advance(30 * MINUTE_MS);
     ctx.refresh();
     expect(ctx.timer.stop()).toBe(2);
@@ -244,13 +230,12 @@ test('discards measurements exceeding 8 active hours before rounding', () => {
   const ctx = setup();
   try {
     ctx.timer.recordAnswer();
-    // Accumulate 8 hours in 5-minute steps.
     const steps = MAX_ACTIVE_MS / IDLE_CAP_MS;
     for (let i = 0; i < steps; i++) {
       ctx.advance(IDLE_CAP_MS);
       ctx.timer.recordActivity();
     }
-    ctx.advance(1); // 8h + 1ms -> discard before rounding
+    ctx.advance(1);
     expect(ctx.timer.stop()).toBeUndefined();
   } finally {
     ctx.cleanup();
@@ -269,12 +254,10 @@ test('clears timing on userStorage.clear and excludes reopened saved Resumes on 
     userStore.clear();
     expect(ctx.storage.getItem(COMPLETION_TIMER_KEY)).toBeNull();
 
-    // After clear (sign-out / session wipe / start over), a new Resume can be timed again.
     ctx.timer.recordAnswer();
     ctx.advance(2 * MINUTE_MS);
     expect(ctx.timer.stop()).toBe(2);
 
-    // Replacing with a saved Resume clears timing and prevents restarting on the reopened Resume.
     userStore.replace({ summary: { summary: 'Saved summary text' } });
     expect(ctx.storage.getItem(COMPLETION_TIMER_KEY)).toBeNull();
     ctx.timer.recordAnswer();
@@ -344,7 +327,6 @@ test('corrupt state, clock anomalies, and unavailable storage never throw and om
     clock.timer.recordAnswer();
     clock.advance(2 * MINUTE_MS);
     clock.timer.recordActivity();
-    // Clock jumps backwards.
     clock.setClock(Date.UTC(2025, 0, 1));
     expect(clock.timer.stop()).toBeUndefined();
   } finally {

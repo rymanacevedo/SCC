@@ -34,7 +34,7 @@ function activeCooldowns(counters: Counters, now: number) {
   return cooldowns;
 }
 
-// One synchronous transaction per pool. Only admitted requests create entries.
+/** One synchronous transaction per pool. Only admitted requests create entries. */
 export function reserveBudget(
   counters: Counters,
   policy: BudgetPolicy,
@@ -86,8 +86,6 @@ export function reserveBudget(
     } as const;
   }
 
-  // A new resume on a shared workstation needs its own verification. Neither
-  // a client-selected resume ID nor a fabricated cookie grants an allowance.
   const known =
     visitor.session && counters.get(`session:${visitor.session}`) === 1;
   const session = known ? visitor.session : undefined;

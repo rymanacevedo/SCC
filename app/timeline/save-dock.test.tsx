@@ -1174,7 +1174,6 @@ test('SaveDock publishes its rendered height for root scroll-padding and clears 
   observerCallback?.([], {} as ResizeObserver);
   expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('120px');
 
-  // A second mounted dock takes ownership so unmounting the first keeps its height.
   height = 88;
   const second = mount();
   expect(rootStyle.getPropertyValue(SAVE_DOCK_HEIGHT_VAR)).toBe('88px');

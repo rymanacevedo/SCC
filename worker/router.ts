@@ -114,7 +114,6 @@ import {
 
 const GENERATION_POOL = 'openai';
 const generationBodyLimit = jsonBodyLimit(MAX_PROMPT_LENGTH);
-// Each previous Suggestion contains two bounded strings and JSON field delimiters.
 const summaryBodyLimit =
   jsonBodyLimit(
     MAX_PROMPT_LENGTH +
@@ -346,7 +345,6 @@ export function createApiRouter(
             pool: GENERATION_POOL,
             dailyUnits: 500,
             networkRequestsPerMinute: 100,
-            // Reserve the worst case up front, including automatic SDK retries.
             unitsPerRequest: 1 + SECTION_GENERATION_MAX_RETRIES,
             visitorRequests,
           }),

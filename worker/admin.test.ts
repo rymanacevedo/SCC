@@ -297,7 +297,6 @@ test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emai
   });
 
   try {
-    // Mixed-case email matching canonical digest receives a redeemable magic link.
     const allowed = await configured.post(
       ADMIN_PATHS.link,
       { email: ' Beta@example.org ' },
@@ -319,7 +318,6 @@ test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emai
       (await configured.post(ADMIN_PATHS.dashboard, query, cookie)).status,
     ).toBe(200);
 
-    // Unlisted email returns 200 without sending mail or issuing a link.
     const unlisted = await configured.post(
       ADMIN_PATHS.link,
       { email: 'other@example.org' },
@@ -330,7 +328,6 @@ test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emai
     expect(await unlisted.json()).toEqual({ ok: true });
     expect(sent).toHaveLength(1);
 
-    // Without ADMIN_EMAIL_DIGESTS (e.g. previews), extra emails are ignored silently.
     const previewResponse = await withoutDigests.post(
       ADMIN_PATHS.link,
       { email: 'alpha@example.org' },
@@ -342,7 +339,6 @@ test('ADMIN_EMAIL_DIGESTS grants magic-link access only to listed canonical emai
     expect(sent).toHaveLength(1);
     expect(withoutDigests.db.query('SELECT * FROM access').all()).toEqual([]);
 
-    // Malformed ADMIN_EMAIL_DIGESTS fails without sending mail.
     const badConfig = await malformed.post(
       ADMIN_PATHS.link,
       { email: 'alpha@example.org' },
@@ -371,12 +367,10 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
     const third = { visitor: 'c'.repeat(64), format: 'docx', sections };
     const fourth = { visitor: 'd'.repeat(64), format: 'pdf', sections };
 
-    // Empty window has no timed completions.
     expect(
       store.read('session', { days: 7, filter: 'All' })?.completion,
     ).toEqual({ medianMinutes: null, count: 0 });
 
-    // First export for visitor a records 10 minutes; duplicate, format switch, and revision cannot replace or add completion.
     expect(
       (await post(EXPORT_PATH, { ...first, durationMinutes: 10 })).status,
     ).toBe(200);
@@ -402,7 +396,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
       ).status,
     ).toBe(200);
 
-    // Visitor b has an untimed first export; its revision must still have null duration.
     expect((await post(EXPORT_PATH, second)).status).toBe(200);
     expect(
       (
@@ -414,7 +407,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
       ).status,
     ).toBe(200);
 
-    // Visitor c exports 20 min today; visitor d exported 100 min 10 days ago.
     expect(
       (await post(EXPORT_PATH, { ...third, durationMinutes: 20 })).status,
     ).toBe(200);
@@ -431,7 +423,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
       ['dddd0000eeee1111', JSON.stringify(sections), 'pdf', 1, oldId, 100],
     );
 
-    // Direct call with invalid duration leaves valid submission intact with null duration.
     await store.recordExport({
       ...fourth,
       format: 'pdf' as const,
@@ -442,7 +433,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
     const sevenDays = store.read('session', { days: 7, filter: 'All' });
     expect(sevenDays?.completion).toEqual({ medianMinutes: 15, count: 2 });
 
-    // Verify per-row durations: only visitor a v1 (10) and visitor c v1 (20) are timed.
     expect(
       sevenDays?.events.map((row) => ({
         revision: row.revision,
@@ -457,7 +447,6 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
       { revision: 1, durationMinutes: 10 },
     ]);
 
-    // Activity filters, visitor filter, and pagination do not affect the overview card.
     expect(
       store.read('session', { days: 7, filter: 'Failures' })?.completion,
     ).toEqual({ medianMinutes: 15, count: 2 });
@@ -485,17 +474,14 @@ test('completion time records once per visitor, ignores revisions/duplicates/for
         ?.completion,
     ).toEqual({ medianMinutes: 15, count: 2 });
 
-    // 30-day window includes the 10-day-old completion: [10, 20, 100] -> median 20.
     expect(
       store.read('session', { days: 30, filter: 'All' })?.completion,
     ).toEqual({ medianMinutes: 20, count: 3 });
 
-    // 1-day window only sees today's completions: [10, 20] -> median 15.
     expect(
       store.read('session', { days: 1, filter: 'All' })?.completion,
     ).toEqual({ medianMinutes: 15, count: 2 });
 
-    // Retention removes events and receipts after 30 days.
     advance(31 * 86400000);
     await store.alarm();
     await store.issue('link-after');

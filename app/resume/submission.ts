@@ -19,8 +19,10 @@ function guestSecret() {
   return key;
 }
 
-// Use only the text and structure the renderers see. Local ids, hidden fields,
-// file metadata and the requested format do not define a different version.
+/**
+ * Use only the text and structure the renderers see. Local ids, hidden fields,
+ * file metadata and the requested format do not define a different version.
+ */
 export async function exportReport(
   outline: Outline,
   format: ExportReport['format'],
@@ -67,11 +69,7 @@ export async function reportExport(
       try {
         const response = await sendReport(EXPORT_PATH, body);
         if (response.status < 500) return;
-      } catch {
-        /* A retry uses the exact same report. */
-      }
+      } catch {}
     }
-  } catch {
-    /* Analytics must never prevent a local Export. */
-  }
+  } catch {}
 }

@@ -59,69 +59,96 @@ test('local Worker values are the Wrangler vars with .dev.vars laid over them', 
   });
 });
 
-test('the environment check passes on Wrangler vars plus the secrets in .dev.vars', () => {
-  const { directory, environment } = project({ devVars: LOCAL_SECRETS });
+test(
+  'the environment check passes on Wrangler vars plus the secrets in .dev.vars',
+  () => {
+    const { directory, environment } = project({ devVars: LOCAL_SECRETS });
 
-  const run = checkEnvironment(directory, environment);
+    const run = checkEnvironment(directory, environment);
 
-  expect(run.status, run.output).toBe(0);
-}, SPAWN_TIMEOUT);
+    expect(run.status, run.output).toBe(0);
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('the environment check passes with no .dev.vars when the process environment holds the secrets, as in CI', () => {
-  const { directory, environment } = project();
+test(
+  'the environment check passes with no .dev.vars when the process environment holds the secrets, as in CI',
+  () => {
+    const { directory, environment } = project();
 
-  const run = checkEnvironment(directory, { ...environment, ...STUB_SECRETS });
+    const run = checkEnvironment(directory, {
+      ...environment,
+      ...STUB_SECRETS,
+    });
 
-  expect(run.status, run.output).toBe(0);
-}, SPAWN_TIMEOUT);
+    expect(run.status, run.output).toBe(0);
+  },
+  SPAWN_TIMEOUT,
+);
 
-test('the environment check fails on a .dev.vars that lacks a required secret, naming it', () => {
-  const { directory, environment } = project({
-    devVars: 'OPENAI_API_KEY=local-key\n',
-  });
-
-  const run = checkEnvironment(directory, environment);
-
-  expect(run.status, run.output).toBe(1);
-  expect(run.output).toMatch(/Invalid env vars: GITHUB_TOKEN/);
-}, SPAWN_TIMEOUT);
-
-test('the environment check fails on a malformed value in .dev.vars even when the process environment holds a good one', () => {
-  const { directory, environment } = project({
-    devVars: `${LOCAL_SECRETS}OPENAI_BASE_URL=nope\n`,
-  });
-
-  const run = checkEnvironment(directory, {
-    ...environment,
-    OPENAI_BASE_URL: 'https://api.example.com/v1',
-  });
-
-  expect(run.status, run.output).toBe(1);
-  expect(run.output).toMatch(/Invalid env vars: OPENAI_BASE_URL/);
-}, SPAWN_TIMEOUT);
-
-for (const key of ['OPENAI_BASE_URL', 'OPENAI_MODEL']) {
-  test(`the environment check fails on a .dev.vars that sets ${key} to an empty string, naming it`, () => {
+test(
+  'the environment check fails on a .dev.vars that lacks a required secret, naming it',
+  () => {
     const { directory, environment } = project({
-      devVars: `${LOCAL_SECRETS}${key}=\n`,
+      devVars: 'OPENAI_API_KEY=local-key\n',
     });
 
     const run = checkEnvironment(directory, environment);
 
     expect(run.status, run.output).toBe(1);
-    expect(run.output).toMatch(new RegExp(`Empty env vars: ${key}\\.`));
-  }, SPAWN_TIMEOUT);
+    expect(run.output).toMatch(/Invalid env vars: GITHUB_TOKEN/);
+  },
+  SPAWN_TIMEOUT,
+);
+
+test(
+  'the environment check fails on a malformed value in .dev.vars even when the process environment holds a good one',
+  () => {
+    const { directory, environment } = project({
+      devVars: `${LOCAL_SECRETS}OPENAI_BASE_URL=nope\n`,
+    });
+
+    const run = checkEnvironment(directory, {
+      ...environment,
+      OPENAI_BASE_URL: 'https://api.example.com/v1',
+    });
+
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toMatch(/Invalid env vars: OPENAI_BASE_URL/);
+  },
+  SPAWN_TIMEOUT,
+);
+
+for (const key of ['OPENAI_BASE_URL', 'OPENAI_MODEL']) {
+  test(
+    `the environment check fails on a .dev.vars that sets ${key} to an empty string, naming it`,
+    () => {
+      const { directory, environment } = project({
+        devVars: `${LOCAL_SECRETS}${key}=\n`,
+      });
+
+      const run = checkEnvironment(directory, environment);
+
+      expect(run.status, run.output).toBe(1);
+      expect(run.output).toMatch(new RegExp(`Empty env vars: ${key}\\.`));
+    },
+    SPAWN_TIMEOUT,
+  );
 }
 
-test('running Varlock reports a failure to start it instead of throwing', () => {
-  const { directory, environment } = project();
+test(
+  'running Varlock reports a failure to start it instead of throwing',
+  () => {
+    const { directory, environment } = project();
 
-  const run = runVarlock(join(directory, 'missing'), environment);
+    const run = runVarlock(join(directory, 'missing'), environment);
 
-  expect(run.status).toBe(1);
-  expect(run.stdout).toBe('');
-  expect(run.output).toMatch(/Could not run .*varlock: .*ENOENT/);
-}, SPAWN_TIMEOUT);
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.output).toMatch(/Could not run .*varlock: .*ENOENT/);
+  },
+  SPAWN_TIMEOUT,
+);
 
 test('Workers traces stay off, because a Job provider key is in its request URL', () => {
   const { observability } = unstable_readConfig({

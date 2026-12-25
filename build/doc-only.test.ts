@@ -252,7 +252,9 @@ describe('revision range', () => {
       return commit(dir, 'NOTES.md');
     });
     for (const head of reverts) {
-      expect(git(dir, 'merge-base', '--all', 'main', head).split('\n')).toHaveLength(2);
+      expect(
+        git(dir, 'merge-base', '--all', 'main', head).split('\n'),
+      ).toHaveLength(2);
       expect(classify(dir, ['--range', `main...${head}`])).not.toBe(0);
     }
   });

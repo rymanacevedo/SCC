@@ -313,7 +313,6 @@ export function createCompletionTimer({
     if (initial.kind === 'corrupt') {
       markIneligible();
     } else if (initial.kind === 'ok' && initial.state.status === 'running') {
-      // Fresh JS boot (e.g. after refresh): never add time spent away.
       writeState({
         ...initial.state,
         lastInteractionAt: null,

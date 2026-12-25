@@ -767,7 +767,6 @@ export async function runSkillsEval({
   const ids = skillsSampleIds(fixtures, repetitions);
   const fixtureByLabel = new Map(fixtures.map((f) => [f.label, f]));
 
-  // Phase 1: run ALL generations in fixture-major order.
   const pendingGenerations = ids.filter((id) => {
     const existing = samples.find(isSkillsSample(id));
     return !existing || existing.generation.status === 'error';
@@ -784,7 +783,6 @@ export async function runSkillsEval({
     await store(generated);
   });
 
-  // Phase 2: judge only completed samples that passed displayed deterministic checks.
   if (!skipJudge && judge) {
     const judgeSettings: SkillsJudgeSettings = {
       model: resolveModelId(judgeModelId),
@@ -816,7 +814,6 @@ export async function runSkillsEval({
 
         const { raw, suggestions } = current.generation;
 
-        // 1. Judge raw first if not yet completed.
         if (current.rawJudgement?.status !== 'completed') {
           const { judgement, usage } = await judgeSkillsLabels(
             fixture.prompt,
@@ -833,7 +830,6 @@ export async function runSkillsEval({
           await store(current);
         }
 
-        // 2. Judge displayed, deduplicating only on exact canonical serialized input match.
         if (current.displayedJudgement?.status !== 'completed') {
           const rawKey = serializeSkillsJudgeInput({
             history: fixture.prompt,

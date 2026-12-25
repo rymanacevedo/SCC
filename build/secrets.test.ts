@@ -519,9 +519,7 @@ describe('validateTargetSecrets', () => {
 });
 
 describe('mergeDotEnvFile', () => {
-  test(
-    'preserves non-managed keys, comments, and blank lines while replacing managed keys',
-    () => {
+  test('preserves non-managed keys, comments, and blank lines while replacing managed keys', () => {
     const existing = [
       '# Local overrides',
       'TURNSTILE_SITE_KEY=1x00000000000000000000AA',
@@ -557,9 +555,7 @@ describe('mergeDotEnvFile', () => {
 });
 
 describe('planCloudflareSync and formatSyncPlan', () => {
-  test(
-    'uploads EMAIL_HASH_PEPPER on first sync and skips it on subsequent syncs unless rotation is allowed',
-    () => {
+  test('uploads EMAIL_HASH_PEPPER on first sync and skips it on subsequent syncs unless rotation is allowed', () => {
     expect(
       planCloudflareSync({
         target: 'production',
@@ -596,9 +592,7 @@ describe('planCloudflareSync and formatSyncPlan', () => {
     expect(rotated.toUpload).toContain('EMAIL_HASH_PEPPER');
   });
 
-  test(
-    'tracks extra secrets based on prune flag and refuses to prune EMAIL_HASH_PEPPER without rotation flag',
-    () => {
+  test('tracks extra secrets based on prune flag and refuses to prune EMAIL_HASH_PEPPER without rotation flag', () => {
     expect(
       planCloudflareSync({
         target: 'preview',
@@ -736,7 +730,9 @@ describe('readSecretsConfig', () => {
       },
       { local: ['dup-entry', 'dup-entry'] },
     );
-    expect(() => readSecretsConfig(directory)).toThrow(/Duplicate excluded key/);
+    expect(() => readSecretsConfig(directory)).toThrow(
+      /Duplicate excluded key/,
+    );
 
     writeFileSync(
       join(directory, 'build', 'secrets-config.json'),
@@ -983,9 +979,9 @@ describe('syncCloudflareSecrets', () => {
 
       const calls: CommandRequest[] = [];
       const output: string[] = [];
-      const postUploadSecretNames = [
-        ...Object.keys(VALID_PRODUCTION_SECRETS),
-      ].map((name) => ({ name, type: 'secret_text' }));
+      const postUploadSecretNames = Object.keys(VALID_PRODUCTION_SECRETS).map(
+        (name) => ({ name, type: 'secret_text' }),
+      );
       let listCalls = 0;
       let statusCalls = 0;
       const runCommand: CommandRunner = (request) => {
@@ -1428,7 +1424,8 @@ describe('syncCloudflareSecrets', () => {
           if (isWranglerCommand(request, 'secret', 'bulk')) {
             return {
               status: 0,
-              stdout: 'Finished processing secrets file:\nNo secrets were created or deleted',
+              stdout:
+                'Finished processing secrets file:\nNo secrets were created or deleted',
               stderr: '',
             };
           }
