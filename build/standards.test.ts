@@ -33,11 +33,12 @@ function createToolingFixture() {
 }
 
 function runBun(dir: string, args: string[]) {
+  const { GITHUB_ACTIONS: _githubActions, ...env } = process.env;
   const result = Bun.spawnSync(['bun', ...args], {
     cwd: dir,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    env: { ...env, NO_COLOR: '1', FORCE_COLOR: '0' },
   });
   return {
     exitCode: result.exitCode,
