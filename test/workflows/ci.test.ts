@@ -111,8 +111,9 @@ describe('ci workflow contract', () => {
     };
     expect(pkg.packageManager).toBe('bun@1.5.0');
     expect(pkg.scripts.check).toBe(
-      'bun fmt --no-script --check && bun lint --no-script --type-aware && bun run lint:boundaries',
+      'bun fmt --no-script --check && bun lint --no-script --type-aware && bun run lint:boundaries && bun run lint:standards',
     );
+    expect(pkg.scripts['lint:standards']).toBe('bun build/standards.ts');
     expect(pkg.scripts.lint).toBe('bun lint --no-script --type-aware');
     expect(pkg.scripts.format).toBe('bun fmt --no-script');
     expect(pkg.scripts['format:check']).toBe('bun fmt --no-script --check');
