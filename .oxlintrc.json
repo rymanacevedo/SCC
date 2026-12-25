@@ -6,7 +6,6 @@
   },
   "ignorePatterns": [
     "dist",
-    "build",
     ".cache",
     ".ona",
     "bin",
