@@ -40,3 +40,19 @@ with `RESEND_COOLDOWN_SECONDS`, so `timeline.e2e.ts` waits seconds, not minutes.
 the Worker API router. Flow tests are never in hooks.
 Fixtures moved byte-for-byte from the baseline perf tooling. `fixtures.ts` adds
 the new prerequisites only while seeding the versioned storage envelope.
+
+## Exploration (Bombadil trial)
+
+`bun run test:explore [time limit]` (default `5m`) starts the same environment as
+the Flow tests (`environment.ts`) and runs [Bombadil](https://github.com/antithesishq/bombadil)
+against the preview. It clicks, types, scrolls and navigates at random and checks
+the properties in `bombadil/spec.ts` after every action: no HTTP error pages,
+uncaught exceptions, unhandled rejections or console errors; a stored envelope
+always parses; a busy region settles within 15 seconds; the generic error page
+never shows. Now and then it seeds a complete resume and opens a later Step,
+since random text never gets past Info. It stops at the first violation and
+writes the trace to `.cache/bombadil/trace.bin`; the command it prints replays it.
+
+This is a Radar trial (Projects #322), not a CI check. The flow environment sets
+`GITHUB_REPO` to a placeholder, so issue reports made while exploring fail
+instead of filing issues.
