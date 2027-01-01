@@ -42,7 +42,7 @@
   "devDependencies": {
     "@ai-hero/sandcastle": "^0.21",
     "@ai-sdk/google": "^4",
-    "@cloudflare/vite-plugin": "^1.63.1",
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/workers-types": "^5",
     "@happy-dom/global-registrator": "^21",
     "@puppeteer/browsers": "^3.3.3",
