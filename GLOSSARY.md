@@ -24,6 +24,14 @@ _Avoid_: route test, integration test, API test
 A Test that drives the built app in a real browser through a user journey, with the model, the email provider and the Job providers stubbed. The only kind that can prove navigation, history, and the rendering-model must-checks. Runs by explicit path, never under a bare `bun test` or a git hook.
 _Avoid_: e2e, end-to-end test, browser test, smoke test
 
+### Rule
+A statement of how SCC should behave that must hold after every user action, in any order of actions. It describes intended behaviour, so when the app breaks one, the app is wrong, not the **Rule**.
+_Avoid_: invariant, property, spec, assertion
+
+### Exploration
+A run that drives the built app with random user actions, with the same stubs as a **Flow test**, and checks every **Rule** after each action. It is not a **Test**: two runs take different paths, so a clean run shows only that no **Rule** broke on the paths it took.
+_Avoid_: fuzzing, e2e, property test, smoke test
+
 ### Eval
 A measurement of *model/prompt output quality* — not pass/fail on code. Lives in `evals/` (fixtures, model roster, eval environment), calls real models through the generation seam, costs real tokens, and is judged by scorers plus human review. A "failing" eval means a model or prompt performs worse, not that code is broken. Evals compose their own `LanguageModel`s (any provider, via the AI SDK) and never go through HTTP routes or `resolveModel`.
 
@@ -37,7 +45,7 @@ The document that compares the migrated site against the baseline tag, cell by c
 _Avoid_: perf report, comparison, results
 
 ### Gate
-The subset of the Verdict's rules that must pass on a preview deployment before cutover. A Gate failure blocks the cutover; thresholds change only by a map ticket, never by the implementer.
+The subset of the Verdict's scored thresholds that must pass on a preview deployment before cutover. A Gate failure blocks the cutover; thresholds change only by a map ticket, never by the implementer.
 _Avoid_: perf budget, acceptance criteria
 
 ### App script bytes
