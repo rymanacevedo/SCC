@@ -4,6 +4,7 @@ import {
   createJobProvidersStub,
   suggestRoleIdeas,
 } from './job-search-stub.ts';
+import modelFailure from './model-failure.json' with { type: 'json' };
 import { createResendStub } from './resend-stub.ts';
 
 export { summaryResponse };
@@ -37,6 +38,8 @@ function completionResponse(value: unknown) {
 export function serveStub(port: number) {
   const resend = createResendStub();
   const jobProviders = createJobProvidersStub();
+  const failModel = process.env.SCC_STUB_MODEL_FAILURES === '1';
+  let modelRequests = 0;
   return Bun.serve({
     port,
     hostname: '127.0.0.1',
@@ -48,6 +51,12 @@ export function serveStub(port: number) {
       const openings = await jobProviders.handle(req, url);
       if (openings) return openings;
       if (req.method === 'POST' && url.pathname.endsWith('/responses')) {
+        modelRequests += 1;
+        if (failModel && modelRequests % modelFailure.every === 0)
+          return Response.json(
+            { error: { message: modelFailure.message, type: 'server_error' } },
+            { status: 500 },
+          );
         const request = (await req.json()) as {
           input?: unknown;
           text?: {

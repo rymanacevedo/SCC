@@ -40,3 +40,43 @@ with `RESEND_COOLDOWN_SECONDS`, so `timeline.e2e.ts` waits seconds, not minutes.
 the Worker API router. Flow tests are never in hooks.
 Fixtures moved byte-for-byte from the baseline perf tooling. `fixtures.ts` adds
 the new prerequisites only while seeding the versioned storage envelope.
+
+## Exploration (Bombadil trial)
+
+`bun run test:explore [time limit]` (default `5m`) starts the same environment as
+the Flow tests (`environment.ts`) and runs an Exploration with
+[Bombadil](https://github.com/antithesishq/bombadil) against the preview: random
+clicks, typing, scrolling and navigation, plus actions that store a User and open
+a later page or a Revisit. After every action it checks the Rules in
+[`bombadil/RULES.md`](bombadil/RULES.md); `bombadil/spec.ts` holds one check per
+Rule, named after its number. It stops at the first broken Rule and writes the
+trace to `.cache/bombadil/trace.bin`.
+
+How `bombadil/spec.ts` is written:
+
+- The checks restate the intended behaviour instead of importing app logic, so
+  a Rule cannot pass by sharing a bug with the code.
+- Bombadil 0.9.0's browser module lacks `now`, `next` and `eventually` at run
+  time, so they come from the package root. The spec runtime has no `URL`, so
+  the return address is read inside the page.
+- C1 leaves Hub pages out: deleting an entry there changes the User without a
+  submit. C3 watches, in the page, each submit of a Builder page's form: focus
+  must reach the first Field error within 2 seconds unless the User acts first.
+  Going Back to a failed submit shows its Field errors without a submit, so it
+  is not checked.
+- The seeded actions store a User as the Flow tests' `seed` does and open a
+  later page, a Revisit or a hostile return address; random typing never passes
+  Info on its own.
+
+During an Exploration the stub fails every third model request with the
+message in `model-failure.json`, so Suggestion failures, Retry and failed
+Regenerates come up; D3 checks that this message never reaches the page.
+
+The browser runs with Chrome's sandbox, and the runner sends every request
+outside loopback to a closed proxy port, so random clicks on external links
+reach nothing.
+
+This is a Radar trial (Projects #322), not a CI check. The flow environment sets
+`GITHUB_REPO` to a placeholder repository the token has no grant on (the sandbox
+proxy swaps the placeholder token for a real one), so issue reports fail
+instead of filing issues.

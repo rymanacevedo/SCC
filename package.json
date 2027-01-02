@@ -28,7 +28,8 @@
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
     "sandcastle": "bun .sandcastle/main.ts",
-    "prepare": "husky && bun run types"
+    "prepare": "husky && bun run types",
+    "test:explore": "bun e2e/bombadil/run.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4",
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@ai-hero/sandcastle": "^0.21",
     "@ai-sdk/google": "^4",
+    "@antithesishq/bombadil": "0.9.0",
     "@cloudflare/vite-plugin": "^1.63.1",
     "@cloudflare/workers-types": "^5",
     "@happy-dom/global-registrator": "^21",
