@@ -1,10 +1,3 @@
-// The Exploration's checks. Each export named after a number checks that Rule
-// in RULES.md. The checks restate the intended behaviour instead of importing
-// the app's own logic, so a Rule cannot pass by sharing a bug with the code.
-//
-// 0.9.0: the browser module's types offer the temporal operators, but its
-// runtime does not export `now`, `next` or `eventually`; take them from the
-// root.
 import { always, eventually, next } from '@antithesishq/bombadil';
 import {
   type ActionTemplate,
@@ -40,8 +33,6 @@ const PREREQUISITES: Record<string, string[]> = {
   '/summary': ['info', 'experience', 'education', 'skills'],
   '/finish-up': ['info', 'experience', 'education', 'skills', 'summary'],
 };
-// The Section each answering page writes to; Hub pages are left out because
-// deleting an entry there changes the User without a submit.
 const SECTION_OF_PAGE: Record<string, string> = {
   '/info': 'info',
   '/experience': 'experience',
@@ -63,10 +54,6 @@ const PREVIOUS_KEPT = ' Your previous suggestions are still available.';
 const OTHER_SUGGESTION_STATUSES = ['Loading Suggestions…', 'Regenerating…'];
 const LIMIT_NOTICE = "You've added the maximum of";
 
-// --- What each state shows -------------------------------------------------
-
-// The Bombadil 0.9.0 spec runtime has no URL or URLSearchParams, so the
-// return address is read here, in the page.
 const page = extract((state) => {
   const location = state.window.location;
   const value = new URLSearchParams(location.search).get('returnUrl');
@@ -126,19 +113,29 @@ const fieldErrorsTied = extract((state) =>
 const suggestions = extract((state) => {
   const aside = state.document.querySelector('aside[aria-label="Suggestions"]');
   if (!aside) return null;
-  return {
-    statuses: [...aside.querySelectorAll('[role="status"]')].map((node) => ({
+  const view = state.window as Window & { __sccSettledPicks?: string[] };
+  const statuses = [...aside.querySelectorAll('[role="status"]')].map(
+    (node) => ({
       text: node.textContent?.replace(/\s+/g, ' ').trim() ?? '',
       retry: [...(node.parentElement?.querySelectorAll('button') ?? [])].some(
         (button) => button.textContent?.trim() === 'Retry',
       ),
-    })),
-    picks: aside.querySelectorAll('[data-suggestion-pick]').length,
-  };
+    }),
+  );
+  const picks = [...aside.querySelectorAll('[data-suggestion-pick]')].map(
+    (node) => node.textContent?.trim() ?? '',
+  );
+  const failed = statuses.some(({ text }) =>
+    Object.values(FAILURES).some((message) => text.startsWith(message)),
+  );
+  const loading = statuses.some(({ text }) =>
+    OTHER_SUGGESTION_STATUSES.includes(text),
+  );
+  const previous = view.__sccSettledPicks ?? [];
+  if (!failed && !loading) view.__sccSettledPicks = picks;
+  return { statuses, picks, failed, previous };
 });
 
-// Counts clicks on Suggestions in this document. The listener is added the
-// first time a state of the document is read, which is before any action in it.
 const suggestionPicks = extract((state) => {
   const view = state.window as Window & {
     __sccPicks?: number;
@@ -162,9 +159,6 @@ const suggestionPicks = extract((state) => {
   return `${view.__sccDoc}:${view.__sccPicks}`;
 });
 
-// Whether the last action could submit a form: a click on a submit button or
-// Enter. Going back to a failed submit's history entry shows its errors again
-// without a submit, and C3 is about submits.
 const submitted = extract((state) => {
   const action = state.lastAction as
     | {
@@ -185,8 +179,6 @@ const errorPage = extract(
     state.document.querySelector('h1')?.textContent?.trim() ===
     'Something went wrong',
 );
-
-// --- Reading the stored User ------------------------------------------------
 
 function envelope(): StoredRecord | null {
   const raw = stored.current;
@@ -218,8 +210,6 @@ function missingPrerequisites(path: string): string[] {
 }
 
 const returnUrl = () => page.current.returnUrl;
-
-// --- A. The User in the tab -------------------------------------------------
 
 export const A1_storedUserReadsBack = always(() => {
   if (stored.current === null) return true;
@@ -267,8 +257,6 @@ export const A3_entryCapsHold = always(() => {
   );
 });
 
-// --- B. Steps ---------------------------------------------------------------
-
 export const B1_builderPageNeedsEarlierSections = always(() => {
   const path = page.current.path;
   if (missingPrerequisites(path).length === 0) return true;
@@ -279,9 +267,10 @@ export const B1_builderPageNeedsEarlierSections = always(() => {
 
 export const B2_resumeWithNoAnswersGoesHome = always(() => {
   if (page.current.path !== '/resume' || hasAnswer()) return true;
-  return eventually(
-    () => page.current.path !== '/resume' || hasAnswer(),
-  ).within(5, 'seconds');
+  return eventually(() => page.current.path === '/' || hasAnswer()).within(
+    5,
+    'seconds',
+  );
 });
 
 export const B3_revisitLabels = always(() => {
@@ -305,8 +294,6 @@ export const B4_neverLeavesSCC = always(() => {
       (href.startsWith('/') && !href.startsWith('//') && !href.includes('\\')))
   );
 });
-
-// --- C. Field errors and Form errors ---------------------------------------
 
 export const C1_failedSubmitKeepsAnswers = always(() => {
   const path = page.current.path;
@@ -349,21 +336,23 @@ export const C4_savingIsShownAndEnds = always(() => {
 
 export const C5_noGenericErrorPage = always(() => !errorPage.current);
 
-// --- D. Suggestions ---------------------------------------------------------
+const keptByPick = () => {
+  const drafts = { ...storedDrafts() };
+  if (page.current.path === '/experience-entry') delete drafts.experience;
+  return JSON.stringify({ user: storedUser(), drafts });
+};
 
 export const D1_pickingKeepsTheUser = always(() => {
   const picks = suggestionPicks.current;
-  const before = JSON.stringify(storedUser());
+  const before = keptByPick();
   const [document] = picks.split(':');
   return next(() => {
     const [nowDocument, count] = suggestionPicks.current.split(':');
     const picked = nowDocument === document && count !== picks.split(':')[1];
-    return !picked || JSON.stringify(storedUser()) === before;
+    return !picked || keptByPick() === before;
   });
 });
 
-// Awaits #470: a Summary with no Experience shows a generator failure whose
-// Retry cannot succeed, so that one case is not checked yet.
 const awaitingSummaryWithoutExperience = () =>
   page.current.path === '/summary' &&
   !(
@@ -401,17 +390,10 @@ export const D3_failuresUseOurOwnWords = always(() =>
 
 export const D4_failedRegenerateKeepsPrevious = always(() => {
   const panel = suggestions.current;
-  if (!panel?.statuses.some(({ text }) => text.endsWith(PREVIOUS_KEPT.trim())))
-    return true;
-  return panel.picks > 0;
+  if (!panel?.failed || panel.previous.length === 0) return true;
+  return JSON.stringify(panel.picks) === JSON.stringify(panel.previous);
 });
 
-// --- Actions ----------------------------------------------------------------
-
-// Random text never passes Info, so on its own the Exploration stays on the
-// first pages. These actions store a User as the Flow tests' `seed` does and
-// open a page, with or without a Revisit, so Steps, Revisits and return
-// addresses get exercised.
 const info = {
   firstName: 'Ada',
   lastName: 'Lovelace',

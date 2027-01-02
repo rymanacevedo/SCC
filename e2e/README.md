@@ -52,6 +52,25 @@ a later page or a Revisit. After every action it checks the Rules in
 Rule, named after its number. It stops at the first broken Rule and writes the
 trace to `.cache/bombadil/trace.bin`.
 
+How `bombadil/spec.ts` is written:
+
+- The checks restate the intended behaviour instead of importing app logic, so
+  a Rule cannot pass by sharing a bug with the code.
+- Bombadil 0.9.0's browser module lacks `now`, `next` and `eventually` at run
+  time, so they come from the package root. The spec runtime has no `URL`, so
+  the return address is read inside the page.
+- C1 leaves Hub pages out: deleting an entry there changes the User without a
+  submit. C3 counts only real submits: going Back to a failed submit shows its
+  Field errors again without a submit.
+- The seeded actions store a User as the Flow tests' `seed` does and open a
+  later page, a Revisit or a hostile return address; random typing never passes
+  Info on its own.
+
+The browser runs with Chrome's sandbox, and the runner sends every request
+outside loopback to a closed proxy port, so random clicks on external links
+reach nothing.
+
 This is a Radar trial (Projects #322), not a CI check. The flow environment sets
-`GITHUB_REPO` to a placeholder, so issue reports made while exploring fail
+`GITHUB_REPO` to a placeholder repository the token has no grant on (the sandbox
+proxy swaps the placeholder token for a real one), so issue reports fail
 instead of filing issues.

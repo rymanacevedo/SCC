@@ -88,9 +88,6 @@ export async function withFlowEnvironment(
         'OPENAI_API_KEY=flow-stub',
         `OPENAI_BASE_URL=${STUB}/v1`,
         'GITHUB_TOKEN=flow-stub',
-        // The sandbox proxy swaps the placeholder token for a real GitHub App
-        // token, so name a repository that token has no grant on: issue
-        // reports from a flow run then fail with 404 instead of filing issues.
         `GITHUB_REPO=${GITHUB_PLACEHOLDER_REPO}`,
         'RESEND_API_KEY=flow-stub',
         `RESEND_BASE_URL=${STUB}`,
