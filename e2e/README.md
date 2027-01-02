@@ -44,14 +44,13 @@ the new prerequisites only while seeding the versioned storage envelope.
 ## Exploration (Bombadil trial)
 
 `bun run test:explore [time limit]` (default `5m`) starts the same environment as
-the Flow tests (`environment.ts`) and runs [Bombadil](https://github.com/antithesishq/bombadil)
-against the preview. It clicks, types, scrolls and navigates at random and checks
-the properties in `bombadil/spec.ts` after every action: no HTTP error pages,
-uncaught exceptions, unhandled rejections or console errors; a stored envelope
-always parses; a busy region settles within 15 seconds; the generic error page
-never shows. Now and then it seeds a complete resume and opens a later Step,
-since random text never gets past Info. It stops at the first violation and
-writes the trace to `.cache/bombadil/trace.bin`; the command it prints replays it.
+the Flow tests (`environment.ts`) and runs an Exploration with
+[Bombadil](https://github.com/antithesishq/bombadil) against the preview: random
+clicks, typing, scrolling and navigation, plus actions that store a User and open
+a later page or a Revisit. After every action it checks the Rules in
+[`bombadil/RULES.md`](bombadil/RULES.md); `bombadil/spec.ts` holds one check per
+Rule, named after its number. It stops at the first broken Rule and writes the
+trace to `.cache/bombadil/trace.bin`.
 
 This is a Radar trial (Projects #322), not a CI check. The flow environment sets
 `GITHUB_REPO` to a placeholder, so issue reports made while exploring fail
