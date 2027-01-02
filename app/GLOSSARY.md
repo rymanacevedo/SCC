@@ -44,7 +44,7 @@ _Avoid_: job description, role summary
 Ask for a replacement set of Suggestions after a successful generation. The current set remains available until its replacement arrives. The user's answer changes only when they select a Suggestion or edit it themselves.
 
 **Suggestion failure**:
-Why a Builder page could not offer Suggestions. The user can retry immediately after a connection or generator failure. A regional restriction or a request limit hides Retry. The user can always write their own answer.
+Why a Builder page could not offer Suggestions. The user can retry immediately after a connection or generator failure. A regional restriction, a request limit, or a Summary with no Experience to draw from hides Retry, because retrying cannot succeed. The user can always write their own answer.
 _Avoid_: suggestion error, fallback, unavailable
 
 **Field error**:
@@ -74,7 +74,7 @@ Anything that turns the Outline into a surface: the Preview, the PDF Export, the
 _Avoid_: formatter, generator, exporter
 
 **Preview**:
-The read-only on-screen rendering of the Outline on the resume page and in the Split Workbench, with a link from each Section back to its Builder page.
+The read-only on-screen rendering of the Outline on the resume page and in the Split Workbench, with a link from each Section back to its Builder page. It opens once the User holds any answer, even while some Sections are unanswered.
 _Avoid_: editor, resume editor, rich-text editor
 
 **Export**:
