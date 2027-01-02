@@ -6,6 +6,7 @@ import {
   weighted,
 } from '@antithesishq/bombadil/browser';
 import { defaultActions } from '@antithesishq/bombadil/browser/defaults';
+import modelFailure from '../model-failure.json' with { type: 'json' };
 import summaries from '../summaries-fixture.json' with { type: 'json' };
 import user from '../user-fixture.json' with { type: 'json' };
 
@@ -50,9 +51,7 @@ const FAILURES = {
   rateLimited: `Suggestion limit reached. Please try again later. ${WRITE_YOUR_OWN}`,
   generator: `Suggestions couldn't be generated right now. Please try again. ${WRITE_YOUR_OWN}`,
 };
-const PREVIOUS_KEPT = ' Your previous suggestions are still available.';
 const OTHER_SUGGESTION_STATUSES = ['Loading Suggestions…', 'Regenerating…'];
-const LIMIT_NOTICE = "You've added the maximum of";
 
 const page = extract((state) => {
   const location = state.window.location;
@@ -112,8 +111,15 @@ const fieldErrorsTied = extract((state) =>
 
 const suggestions = extract((state) => {
   const aside = state.document.querySelector('aside[aria-label="Suggestions"]');
-  if (!aside) return null;
-  const view = state.window as Window & { __sccSettledPicks?: string[] };
+  if (!aside) {
+    delete (state.window as Window & { __sccSettledPicks?: unknown })
+      .__sccSettledPicks;
+    return null;
+  }
+  const view = state.window as Window & {
+    __sccSettledPicks?: { path: string; picks: string[] };
+  };
+  const path = state.window.location.pathname;
   const statuses = [...aside.querySelectorAll('[role="status"]')].map(
     (node) => ({
       text: node.textContent?.replace(/\s+/g, ' ').trim() ?? '',
@@ -131,8 +137,9 @@ const suggestions = extract((state) => {
   const loading = statuses.some(({ text }) =>
     OTHER_SUGGESTION_STATUSES.includes(text),
   );
-  const previous = view.__sccSettledPicks ?? [];
-  if (!failed && !loading) view.__sccSettledPicks = picks;
+  const settled = view.__sccSettledPicks;
+  const previous = settled?.path === path ? settled.picks : [];
+  if (!failed && !loading) view.__sccSettledPicks = { path, picks };
   return { statuses, picks, failed, previous };
 });
 
@@ -159,19 +166,48 @@ const suggestionPicks = extract((state) => {
   return `${view.__sccDoc}:${view.__sccPicks}`;
 });
 
-const submitted = extract((state) => {
-  const action = state.lastAction as
-    | {
-        Click?: { fingerprint: { inputType: string | null } };
-        PressKey?: { code: number };
-      }
-    | string
-    | null;
-  if (!action || typeof action === 'string') return false;
-  return (
-    action.Click?.fingerprint.inputType === 'submit' ||
-    action.PressKey?.code === 13
-  );
+const focusAfterSubmit = extract((state) => {
+  const view = state.window as Window & { __sccFocusAfterSubmit?: string };
+  if (view.__sccFocusAfterSubmit === undefined) {
+    view.__sccFocusAfterSubmit = 'none';
+    const document = state.document;
+    let submit = 0;
+    const userActed = () => {
+      if (view.__sccFocusAfterSubmit === 'pending')
+        view.__sccFocusAfterSubmit = 'moved';
+    };
+    document.addEventListener('pointerdown', userActed, true);
+    document.addEventListener('keydown', userActed, true);
+    document.addEventListener(
+      'submit',
+      (event) => {
+        if (
+          !(event.target instanceof Element) ||
+          !event.target.matches('form[data-builder-form]')
+        )
+          return;
+        submit += 1;
+        const mine = submit;
+        const started = Date.now();
+        view.__sccFocusAfterSubmit = 'pending';
+        const watch = () => {
+          if (mine !== submit || view.__sccFocusAfterSubmit !== 'pending')
+            return;
+          const first = document.querySelector(
+            'form[data-builder-form] [aria-invalid="true"]',
+          );
+          if (first && document.activeElement === first)
+            view.__sccFocusAfterSubmit = 'ok';
+          else if (Date.now() - started > 2000)
+            view.__sccFocusAfterSubmit = first ? 'bad' : 'ok';
+          else requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      },
+      true,
+    );
+  }
+  return view.__sccFocusAfterSubmit;
 });
 
 const errorPage = extract(
@@ -219,11 +255,14 @@ export const A1_storedUserReadsBack = always(() => {
   return (
     value.version === 1 &&
     typeof value.timestamp === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value.timestamp) &&
     !Number.isNaN(Date.parse(value.timestamp)) &&
     typeof value.user === 'object' &&
     value.user !== null &&
+    !Array.isArray(value.user) &&
     typeof drafts === 'object' &&
     drafts !== null &&
+    !Array.isArray(drafts) &&
     Object.keys(drafts).every(
       (key) => key === 'experience' || key === 'education',
     )
@@ -311,17 +350,9 @@ export const C2_fieldErrorsAreTiedToAnswers = always(
   () => fieldErrorsTied.current,
 );
 
-export const C3_focusOnFirstFieldError = always(() => {
-  const before = JSON.stringify(builderForm.current?.invalid ?? []);
-  return next(() => {
-    const form = builderForm.current;
-    if (!submitted.current || !form || form.invalid.length === 0) return true;
-    if (JSON.stringify(form.invalid) === before) return true;
-    return eventually(
-      () => builderForm.current?.focusOnFirstInvalid === true,
-    ).within(2, 'seconds');
-  });
-});
+export const C3_focusOnFirstFieldError = always(
+  () => focusAfterSubmit.current !== 'bad',
+);
 
 export const C4_savingIsShownAndEnds = always(() => {
   const form = builderForm.current;
@@ -377,15 +408,13 @@ export const D2_retryOnlyWhenItCanSucceed = always(() => {
   });
 });
 
-export const D3_failuresUseOurOwnWords = always(() =>
-  (suggestions.current?.statuses ?? []).every(
-    ({ text }) =>
-      Object.values(FAILURES).some(
-        (message) => text === message || text === message + PREVIOUS_KEPT,
-      ) ||
-      OTHER_SUGGESTION_STATUSES.includes(text) ||
-      text.startsWith(LIMIT_NOTICE),
-  ),
+const workerErrorShown = extract(
+  (state) =>
+    state.document.body?.textContent?.includes(modelFailure.message) ?? false,
+);
+
+export const D3_failuresUseOurOwnWords = always(
+  () => !workerErrorShown.current,
 );
 
 export const D4_failedRegenerateKeepsPrevious = always(() => {

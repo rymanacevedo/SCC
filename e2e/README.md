@@ -60,11 +60,17 @@ How `bombadil/spec.ts` is written:
   time, so they come from the package root. The spec runtime has no `URL`, so
   the return address is read inside the page.
 - C1 leaves Hub pages out: deleting an entry there changes the User without a
-  submit. C3 counts only real submits: going Back to a failed submit shows its
-  Field errors again without a submit.
+  submit. C3 watches, in the page, each submit of a Builder page's form: focus
+  must reach the first Field error within 2 seconds unless the User acts first.
+  Going Back to a failed submit shows its Field errors without a submit, so it
+  is not checked.
 - The seeded actions store a User as the Flow tests' `seed` does and open a
   later page, a Revisit or a hostile return address; random typing never passes
   Info on its own.
+
+During an Exploration the stub fails every third model request with the
+message in `model-failure.json`, so Suggestion failures, Retry and failed
+Regenerates come up; D3 checks that this message never reaches the page.
 
 The browser runs with Chrome's sandbox, and the runner sends every request
 outside loopback to a closed proxy port, so random clicks on external links

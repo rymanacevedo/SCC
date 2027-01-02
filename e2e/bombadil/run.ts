@@ -15,11 +15,13 @@ const OFFLINE_CHROME_FLAGS = [
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
 ];
 
+process.env.SCC_STUB_MODEL_FAILURES = '1';
+
 await withFlowEnvironment(async (flow) => {
   const chrome = resolve(traceDirectory, 'chrome');
   await writeFile(
     chrome,
-    `#!/bin/sh\nexec '${flow.chromePath}' ${OFFLINE_CHROME_FLAGS.map((flag) => `'${flag}'`).join(' ')} "$@"\n`,
+    `#!/bin/sh\nexec "$SCC_CHROME_BIN" ${OFFLINE_CHROME_FLAGS.map((flag) => `'${flag}'`).join(' ')} "$@"\n`,
   );
   await chmod(chrome, 0o755);
   await flow.run(
@@ -37,7 +39,7 @@ await withFlowEnvironment(async (flow) => {
       ORIGIN,
       'e2e/bombadil/spec.ts',
     ],
-    { ...flow.env, CHROME: chrome },
+    { ...flow.env, CHROME: chrome, SCC_CHROME_BIN: flow.chromePath },
     (seconds + 120) * 1000,
   );
 });

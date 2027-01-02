@@ -48,7 +48,8 @@ exception, no unhandled promise rejection, nothing logged as a console error.
   page it changes only that Draft.
 - **D2.** Retry appears with a Suggestion failure only when retrying can
   succeed. Checked, except Summary with no Experience, which waits for #470.
-- **D3.** A Suggestion failure never shows the Worker's own error text.
+- **D3.** A Suggestion failure never shows the Worker's own error text. Checked:
+  the stub's model error text never appears on the page.
 - **D4.** After a failed Regenerate, the previous Suggestions stay visible.
 
 ## Batch two, not written yet

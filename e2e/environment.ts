@@ -7,7 +7,7 @@ import pin from './browser.json' with { type: 'json' };
 export const ORIGIN = 'http://localhost:5199';
 export const STUB = 'http://127.0.0.1:8788';
 const RESEND_COOLDOWN_SECONDS = '2';
-const GITHUB_PLACEHOLDER_REPO = 'flow-stub/flow-stub';
+const GITHUB_PLACEHOLDER_REPO = 'scc-flow-stub-/none';
 
 export type FlowEnvironment = {
   /** Environment for commands run against the preview. */
